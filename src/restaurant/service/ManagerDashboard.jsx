@@ -1,56 +1,191 @@
 import React, { useState } from "react";
+import { guestName, statusLabel, tableStatusLabel } from "./serviceShared";
 
-export default function ManagerDashboard({ restaurant, orderMenu = [], dispatch = null }) {
+function metric(label, value) {
+  return { label, value: Number.isFinite(value) ? value : 0 };
+}
+
+export default function ManagerDashboard({
+  restaurant,
+  orderMenu = [],
+  dispatch = null,
+  onEditFloor = null,
+  canEditFloor = false,
+  onRole = null,
+}) {
   const state = restaurant.state;
-  const tables = state.tables || [];
-  const occupied = tables.filter((table) => table.status === "occupied" || table.status === "assigned");
-  const available = tables.filter((table) => table.status === "open" && !table.hold);
-  const cleaning = tables.filter((table) => table.hold === "cleaning" || table.status === "cleaning");
+  const tables = (state.tables || []).filter((table) => !table.removed);
+  const occupied = tables.filter((table) => table.status === "occupied");
+  const available = tables.filter((table) => table.status === "open" && table.active !== false);
+  const reserved = tables.filter((table) => table.status === "assigned");
+  const combined = tables.filter((table) => table.status === "combined");
+  const blocked = tables.filter((table) => table.status === "blocked" || table.active === false);
   const openSessions = (state.sessions || []).filter((session) => session.status === "open");
   const reservations = state.reservations || [];
+  const upcoming = reservations.filter((row) => row.status === "booked");
   const arrivals = reservations.filter((row) => row.status === "arrived");
-  const seated = reservations.filter((row) => row.status === "seated");
-  const waiting = (state.waitlist || []).filter((row) => row.status === "waiting");
+  const openOrders = (state.orders || []).filter((order) => openSessions.some((session) => session.id === order.sessionId));
   const tickets = state.tickets || [];
-  const kitchenOpen = tickets.filter((ticket) => ticket.status !== "served");
-  const awaitingService = tickets.filter((ticket) => ticket.status === "ready");
-  const unpaid = (state.bills || []).filter((bill) => bill.status === "open" && bill.paid !== true);
-  const closedVisits = (state.visits || []).filter((visit) => visit.status === "completed");
-  const cancelledOnOpen = (state.orders || [])
-    .filter((order) => openSessions.some((session) => session.id === order.sessionId))
+  const kitchenOpen = tickets.filter((ticket) => !["served", "cancelled"].includes(ticket.status));
+  const delayed = tickets.filter((ticket) => ticket.status === "queued" || ticket.status === "preparing");
+  const unpaid = (state.bills || []).filter((bill) => bill.status === "open");
+  const cancelledOnOpen = openOrders
     .flatMap((order) => order.items || [])
     .filter((item) => item.status === "cancelled");
+  const unverified = tables.filter((table) => table.active !== false && table.capacity !== "verified" && table.capacity !== "operational");
+  const covers = openSessions.reduce((sum, session) => {
+    const reservation = reservations.find((row) => row.id === session.reservationId)
+      || reservations.find((row) => row.tableId === session.tableId && row.status === "seated");
+    return sum + (Number.isFinite(reservation?.partySize) ? reservation.partySize : 0);
+  }, 0);
 
-  const figures = [
-    ["Occupied tables", occupied.length],
-    ["Available tables", available.length],
-    ["Cleaning tables", cleaning.length],
-    ["Open dining sessions", openSessions.length],
-    ["Reservations", reservations.length],
-    ["Arrivals", arrivals.length],
-    ["Seated reservations", seated.length],
-    ["Waiting list", waiting.length],
-    ["Kitchen tickets", kitchenOpen.length],
-    ["Ready for service", awaitingService.length],
-    ["Open unpaid bills", unpaid.length],
-    ["Closed sessions", closedVisits.length],
-    ["Voided items on open sessions", cancelledOnOpen.length],
-    ["Guest orders waiting for staff", state.guestOrdersPending ?? 0],
+  const overview = [
+    metric("Occupied tables", occupied.length),
+    metric("Available tables", available.length),
+    metric("Reserved tables", reserved.length),
+    metric("Combined tables", combined.length),
+    metric("Current covers", covers),
+    metric("Upcoming reservations", upcoming.length),
+    metric("Arrivals waiting", arrivals.length),
+    metric("Active dining sessions", openSessions.length),
+    metric("Open orders", openOrders.length),
+    metric("Kitchen tickets", kitchenOpen.length),
+    metric("Open bills", unpaid.length),
+    metric("Unverified capacities", unverified.length),
   ];
 
   return (
-    <>
-    <StationAssignments restaurant={restaurant} orderMenu={orderMenu} dispatch={dispatch} />
-    <section className="svc-card" aria-label="Live management">
-      <h2>Live floor</h2>
-      <p className="svc-gap">Counts come from this branch in the local development database. Collected payments are not shown. Tax is not configured.</p>
-      <ul className="svc-list">
-        {figures.map(([label, value]) => (
-          <li key={label}>{label}: {value}</li>
-        ))}
-      </ul>
-    </section>
-    </>
+    <div className="mgr-board" data-testid="manager-board">
+      <section className="svc-card" aria-label="Restaurant overview">
+        <h2>Restaurant overview</h2>
+        <p className="svc-gap">
+          Counts come from this branch in the local development database. Payments shown are simulated only.
+        </p>
+        <ul className="mgr-metrics">
+          {overview.map((row) => (
+            <li key={row.label}>
+              <strong>{row.value}</strong>
+              <span>{row.label}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <div className="mgr-grid">
+        <section className="svc-card" aria-label="Floor management">
+          <h2>Floor management</h2>
+          <p className="svc-gap">Draft edits stay local until published. The live floor is not overwritten automatically.</p>
+          <div className="desk-tools">
+            {canEditFloor && onEditFloor ? (
+              <button type="button" className="svc-primary desk-edit-floor" onClick={onEditFloor}>
+                Edit Floor Plan
+              </button>
+            ) : (
+              <p role="status">Sign in as Manager to edit the floor plan.</p>
+            )}
+            {onRole && <button type="button" onClick={() => onRole("host")}>Open host floor</button>}
+          </div>
+          <h3>Table status</h3>
+          <ul className="mgr-list">
+            <li><span>Occupied</span><strong>{occupied.length}</strong></li>
+            <li><span>Available</span><strong>{available.length}</strong></li>
+            <li><span>Reserved / awaiting</span><strong>{reserved.length}</strong></li>
+            <li><span>Combined</span><strong>{combined.length}</strong></li>
+            <li><span>Unavailable / blocked</span><strong>{blocked.length}</strong></li>
+          </ul>
+          {unverified.length > 0 && (
+            <>
+              <h3>Capacities needing review</h3>
+              <p className="svc-gap">These tables have no verified seat count. Booking will not invent seats for them.</p>
+              <ul className="mgr-list">
+                {unverified.slice(0, 12).map((table) => (
+                  <li key={table.id}>
+                    <span>Table {table.label}</span>
+                    <span>{table.capacity || "unverified"}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section className="svc-card" aria-label="Service management">
+          <h2>Service management</h2>
+          <h3>Active sessions</h3>
+          {openSessions.length === 0 && <p>No open dining sessions.</p>}
+          <ul className="mgr-list">
+            {openSessions.map((session) => {
+              const table = tables.find((row) => row.id === session.tableId);
+              const linked = tables.filter((row) => row.sessionId === session.id).map((row) => row.label);
+              return (
+                <li key={session.id}>
+                  <span>
+                    {table ? `Table ${table.label}` : "Table unavailable"}
+                    {linked.length > 1 ? ` · linked ${linked.join("+")}` : ""}
+                    {" · "}
+                    {guestName(state, session.guestId)}
+                  </span>
+                  <span>{statusLabel(session.status)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <h3>Kitchen load</h3>
+          <ul className="mgr-list">
+            <li><span>Active tickets</span><strong>{kitchenOpen.length}</strong></li>
+            <li><span>In New / Preparing</span><strong>{delayed.length}</strong></li>
+            <li><span>Ready for run</span><strong>{tickets.filter((ticket) => ticket.status === "ready").length}</strong></li>
+          </ul>
+          {onRole && (
+            <div className="desk-tools">
+              <button type="button" onClick={() => onRole("kitchen")}>Open kitchen</button>
+              <button type="button" onClick={() => onRole("waiter")}>Open waiter</button>
+            </div>
+          )}
+        </section>
+
+        <section className="svc-card" aria-label="Commercial controls">
+          <h2>Commercial controls</h2>
+          <p className="svc-gap">
+            Discounts, voids, and bill adjustments stay permission-gated. Waiters and hosts do not inherit these controls.
+          </p>
+          <ul className="mgr-list">
+            <li><span>Open unpaid bills</span><strong>{unpaid.length}</strong></li>
+            <li><span>Voided items on open sessions</span><strong>{cancelledOnOpen.length}</strong></li>
+            <li><span>Guest orders waiting for staff</span><strong>{state.guestOrdersPending ?? 0}</strong></li>
+          </ul>
+          {unpaid.length > 0 && (
+            <>
+              <h3>Open bills</h3>
+              <ul className="mgr-list">
+                {unpaid.slice(0, 8).map((bill) => (
+                  <li key={bill.id}>
+                    <span>{bill.id}</span>
+                    <span>{Number.isFinite(bill.total) ? `${bill.total} SAR` : "Total unavailable"} · {statusLabel(bill.status)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {onRole && <button type="button" onClick={() => onRole("cashier")}>Open cashier</button>}
+        </section>
+
+        <section className="svc-card" aria-label="Floor snapshot">
+          <h2>Floor snapshot</h2>
+          <ul className="mgr-list">
+            {tables.filter((table) => ["occupied", "assigned", "combined", "blocked"].includes(table.status)).slice(0, 16).map((table) => (
+              <li key={table.id}>
+                <span>Table {table.label}</span>
+                <span>{tableStatusLabel(table.status)}</span>
+              </li>
+            ))}
+          </ul>
+          {tables.every((table) => table.status === "open") && <p>All listed tables are available.</p>}
+        </section>
+      </div>
+
+      <StationAssignments restaurant={restaurant} orderMenu={orderMenu} dispatch={dispatch} />
+    </div>
   );
 }
 

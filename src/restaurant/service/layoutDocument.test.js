@@ -21,7 +21,7 @@ import {
 test("the default Khobar layout uses service ids and does not invent seats", () => {
   const document = defaultLayoutDocument();
   const layout = activeLayout(document);
-  expect(layout.tables).toHaveLength(47);
+  expect(layout.tables).toHaveLength(49);
   expect(layout.tables.find((table) => table.label === "22")).toMatchObject({ id: "khobar:22" });
   expect(layout.tables.find((table) => table.label === "12").id).toBe("khobar:12");
   expect(layout.tables.every((table) => table.minSeats == null && table.maxSeats == null)).toBe(true);
@@ -73,11 +73,11 @@ test("undo restores a new table and combinations stay on the layout", () => {
   const start = createHistory(defaultLayoutDocument());
   const added = addTable(start.present, "weekday");
   const history = commitHistory(start, added.document);
-  expect(activeLayout(history.present).tables).toHaveLength(48);
+  expect(activeLayout(history.present).tables).toHaveLength(50);
   const undone = undoHistory(history);
-  expect(activeLayout(undone.present).tables).toHaveLength(47);
+  expect(activeLayout(undone.present).tables).toHaveLength(49);
   const redone = redoHistory(undone);
-  expect(activeLayout(redone.present).tables).toHaveLength(48);
+  expect(activeLayout(redone.present).tables).toHaveLength(50);
   const combo = addCombination(redone.present, "weekday", ["khobar:12", "khobar:14"], "Window pair");
   expect(combo.ok).toBe(true);
   expect(activeLayout(combo.document).combinations[0].tableIds).toEqual(["khobar:12", "khobar:14"]);

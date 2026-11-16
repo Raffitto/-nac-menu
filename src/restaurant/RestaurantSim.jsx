@@ -11,10 +11,35 @@ export function orderingMenuForBranch(branchId) {
     price: line.price,
     modifiers: line.modifiers,
     available: line.available,
+    image: line.image || null,
+    categoryId: line.categoryId || null,
+    categoryName: line.categoryName || "Menu",
+    calories: line.calories ?? null,
   }));
 }
 
 export default function RestaurantSim({ databaseMode = false }) {
   const menu = useMemo(() => orderingMenuForBranch("khobar"), []);
-  return <ServiceShell databaseMode={databaseMode} menu={menu} menuForBranch={orderingMenuForBranch} />;
+  const catalogue = useMemo(
+    () => (menu || []).map((row) => ({
+      itemId: row.id,
+      name: row.name,
+      price: row.price,
+      modifiers: row.modifiers,
+      available: row.available,
+      image: row.image,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      calories: row.calories,
+    })),
+    [menu],
+  );
+  return (
+    <ServiceShell
+      databaseMode={databaseMode}
+      menu={menu}
+      catalogue={catalogue}
+      menuForBranch={orderingMenuForBranch}
+    />
+  );
 }

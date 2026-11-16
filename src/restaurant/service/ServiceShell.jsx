@@ -15,7 +15,8 @@ import {
 import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
 import LayoutEditor from "./LayoutEditor";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { devAct, devJson, devListen, devLogin, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
+import { devAct, devJson, devListen, devLogin, devDemoLogin, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
+import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
@@ -71,9 +72,14 @@ export default function ServiceShell({
     const loaded = active ? loadServiceSnapshot(active, "khobar", { menu }) : null;
     return loaded?.ok ? loaded.restaurant : openSimulatedService("khobar", { menu }).restaurant;
   });
-  const [role, setRole] = useState("host");
+  const hostedAuth = usesHostedRestaurantAuth();
+  const demoAccess = databaseMode && !hostedAuth && localDemoBrowser();
+  const [role, setRole] = useState(() => (demoAccess ? "manager" : "host"));
   const [screen, setScreen] = useState(emptyScreen);
-  const [banner, setBanner] = useState(() => databaseMode ? "Local development database. Not production." : operationalStatus(restaurant.state));
+  const [banner, setBanner] = useState(() => {
+    if (demoAccess) return devToken() ? "Opening the saved demo session." : "Signing in as the Khobar manager.";
+    return databaseMode ? "Local development database. Not production." : operationalStatus(restaurant.state);
+  });
   const [revision, setRevision] = useState(0);
   const [currentTime, setCurrentTime] = useState(() => now ?? Date.now());
   const [access, setAccess] = useState("host");
@@ -83,7 +89,6 @@ export default function ServiceShell({
   const [devSession, setDevSession] = useState(null);
   const [pilotClosed, setPilotClosed] = useState(false);
   const [serviceLoaded, setServiceLoaded] = useState(false);
-  const hostedAuth = usesHostedRestaurantAuth();
   const revisionRef = useRef(0);
   const layoutStorage = developmentStorage(storage);
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
@@ -119,8 +124,9 @@ export default function ServiceShell({
   ));
   const serviceRead = null;
   const demoMode = typeof window !== "undefined" && isRestaurantDemo(window.location.search);
+  // Desk access Manager unlocks floor editing in local demo; production hosted auth stays grant-based.
   const canEditFloor = databaseMode
-    ? ["manager", "administrator"].includes(devSession?.role)
+    ? ["manager", "administrator"].includes(devSession?.role) || access === "manager"
     : role === "manager" || access === "manager";
   const identity = assertSingleServiceIdentity(restaurant.state);
   const summary = serviceSummary(restaurant.state);
@@ -180,12 +186,46 @@ export default function ServiceShell({
       setRevision(revisionRef.current);
       setDevSession({ ok: true, role: data.role, branchId: data.state.branchId, email: data.email });
       setRole(data.role);
+      if (demoAccess) {
+        const label = ROLES.find((row) => row.id === data.role)?.label || data.role;
+        setBanner(`${label} session is active.`);
+      }
       if (data.state.branchId) setBranchId(data.state.branchId);
     });
     return () => {
       stop = true;
     };
-  }, [databaseMode, hostedAuth]);
+  }, [databaseMode, hostedAuth, demoAccess]);
+
+  useEffect(() => {
+    if (!demoAccess) return undefined;
+    const account = localDemoAccount("manager", "khobar");
+    if (!account) return undefined;
+    let stop = false;
+    (async () => {
+      if (devToken()) {
+        const existing = await devState();
+        if (stop) return;
+        if (existing?.state && existing.role) return;
+        setDevToken("");
+      }
+      const result = await devDemoLogin(account.email, account.role);
+      if (stop) return;
+      if (!result?.ok || !result.token) {
+        setBanner(reasonText(result?.reason || "sign_in_failed"));
+        return;
+      }
+      setDevToken(result.token);
+      setDevSession(result);
+      setDevEmail(result.email || account.email);
+      setRole(result.role);
+      setBranchId(result.branchId || "khobar");
+      setBanner("Signed in as the Khobar manager.");
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [demoAccess]);
 
   useEffect(() => {
     if (!databaseMode || !devSession) return undefined;
@@ -327,14 +367,60 @@ export default function ServiceShell({
       if (next !== "host") setEditing(false);
       return;
     }
-    const email = `${next}.${branchId}@nac.test`;
-    const result = await devLogin(email, devPassword, next);
+    if (demoAccess) {
+      const account = localDemoAccount(next, branchId);
+      if (!account) {
+        setBanner("That staff member is not a local demo account.");
+        return;
+      }
+      const result = await devDemoLogin(account.email, account.role);
+      if (!result?.ok || !result.token) {
+        setBanner(reasonText(result?.reason || "sign_in_failed"));
+        return;
+      }
+      setDevToken(result.token);
+      setDevSession(result);
+      setDevEmail(result.email || account.email);
+      setRole(result.role);
+      setBranchId(result.branchId || branchId);
+      if (result.role !== "host") setEditing(false);
+      setBanner(`${ROLES.find((row) => row.id === result.role)?.label || result.role} session is active.`);
+      return;
+    }
+    const email = next === "host" && branchId === "riyadh"
+      ? "host.riyadh@nac.test"
+      : `${next}.${branchId}@nac.test`;
+    // Before the first local sign-in, role buttons only prepare the staff form.
+    // An empty password must not hit /login — that returns "Sign in failed".
+    if (!devSession) {
+      setDevEmail(email);
+      setRole(next);
+      if (next !== "host") setEditing(false);
+      setBanner("Enter the local development password, then Sign in.");
+      return;
+    }
+    // Role switches reuse the signed-in password. If React state was cleared
+    // (HMR/remount), fall back to the password still sitting in the sign-in field.
+    const password = String(devPassword || "").trim();
+    if (!password) {
+      // Remount/HMR can keep the token but clear the password field. Force the
+      // local sign-in form so staff can switch Host/Waiter/Kitchen/Cashier/Manager.
+      setDevEmail(email);
+      setDevSession(null);
+      setDevToken("");
+      setRole(next);
+      if (next !== "host") setEditing(false);
+      setBanner("Enter the local development password, then Sign in.");
+      return;
+    }
+    const result = await devLogin(email, password, next);
     if (!result?.ok) {
       setBanner(reasonText(result?.reason || "sign_in_failed"));
       return;
     }
     setDevToken(result.token);
     setDevSession(result);
+    setDevEmail(result.email || email);
     setRole(next);
     setBranchId(result.branchId);
     if (next !== "host") setEditing(false);
@@ -366,13 +452,13 @@ export default function ServiceShell({
   }
 
   return (
-    <div className={`svc${role === "host" && !editing ? " svc-live" : ""}`} data-testid="restaurant-sim" data-branch={branchId} data-revision={revision} data-role={role}>
+    <div className={`svc${!editing ? " svc-live" : ""}`} data-testid="restaurant-sim" data-branch={branchId} data-revision={revision} data-role={role}>
       <header className="svc-header">
         <div className="svc-brand">
           <p className="svc-kicker">NAC</p>
           <h1>{branch ? branch.label : "Branch unavailable"}</h1>
         </div>
-        <label>
+        <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Branch
           <select value={branchId} onChange={(event) => switchBranch(event.target.value)}>
             {BRANCHES.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
@@ -391,14 +477,14 @@ export default function ServiceShell({
             </button>
           ))}
         </nav>
-        <label>
+        <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Desk access
           <select aria-label="Desk access" value={access} onChange={(event) => { setAccess(event.target.value); setEditing(false); }}>
             <option value="host">Host</option>
             <option value="manager">Manager</option>
           </select>
         </label>
-        {databaseMode && devSession && (
+        {databaseMode && devSession && !demoAccess && (
           <button type="button" onClick={registerPasskey}>Register passkey</button>
         )}
         {editing && canEditFloor && (
@@ -410,7 +496,20 @@ export default function ServiceShell({
             data-testid="reset-demo"
             onClick={async () => {
               if (databaseMode) {
-                const result = await dispatch("resetDemo", {}, "Demonstration data cleared on this Mac only.");
+                let result = await dispatch("resetDemo", {}, "Demonstration data cleared on this Mac only.");
+                // Host tokens cannot reset. The local demo opens a manager session; other local databases still use the password.
+                if (result?.ok === false && result?.reason === "role_forbidden") {
+                  const managerAccount = localDemoAccount("manager", branchId);
+                  const manager = demoAccess && managerAccount
+                    ? await devDemoLogin(managerAccount.email, managerAccount.role)
+                    : await devLogin(`manager.${branchId}@nac.test`, String(devPassword || "local-dev").trim() || "local-dev", "manager");
+                  if (manager?.ok && manager.token) {
+                    setDevToken(manager.token);
+                    setDevSession(manager);
+                    setDevEmail(manager.email || `manager.${branchId}@nac.test`);
+                    result = await dispatch("resetDemo", {}, "Demonstration data cleared on this Mac only.");
+                  }
+                }
                 if (result?.ok === false) {
                   setBanner(reasonText(result.reason || "service_unavailable"));
                   return;
@@ -471,6 +570,13 @@ export default function ServiceShell({
           <p>Uses the NAC OS session already on this device. No restaurant password is stored here.</p>
           <button type="submit" className="svc-primary">Continue</button>
         </form>
+      ) : databaseMode && !devSession && demoAccess ? (
+        <section className="svc-card" data-testid="local-demo-signin">
+          <h2>Local demo</h2>
+          <p>{devToken()
+            ? "Opening the saved demo session."
+            : "Signing in as the Khobar manager. No password is used on this computer."}</p>
+        </section>
       ) : databaseMode && !devSession ? (
         <form className="svc-card" onSubmit={async (event) => {
           event.preventDefault();
@@ -505,7 +611,14 @@ export default function ServiceShell({
           </label>
           <label>
             Password
-            <input name="password" type="password" defaultValue="" autoComplete="current-password" />
+            <input
+              name="password"
+              type="password"
+              defaultValue=""
+              onChange={(event) => setDevPassword(event.target.value)}
+              onInput={(event) => setDevPassword(event.currentTarget.value)}
+              autoComplete="current-password"
+            />
           </label>
           <button type="submit" className="svc-primary">Sign in</button>
           <button type="button" onClick={loginWithPasskey}>Sign in with passkey</button>
@@ -531,13 +644,20 @@ export default function ServiceShell({
           />
         ) : (
           <>
-            {role === "manager" && databaseMode && (
-              <ManagerDashboard restaurant={restaurant} orderMenu={orderMenu} dispatch={dispatch} />
+            {role === "manager" && (
+              <ManagerDashboard
+                restaurant={restaurant}
+                orderMenu={orderMenu}
+                dispatch={dispatch}
+                onEditFloor={canEditFloor && !editing ? () => setEditing(true) : null}
+                canEditFloor={canEditFloor}
+                onRole={setRole}
+              />
             )}
-            {(role === "host" || role === "manager") && <HostWorkspace key={branchId} {...shared} />}
+            {role === "host" && <HostWorkspace key={branchId} {...shared} />}
             {role === "waiter" && <WaiterWorkspace key={branchId} {...shared} />}
             {role === "kitchen" && <KitchenWorkspace key={branchId} {...shared} />}
-            {(role === "cashier" || (role === "manager" && databaseMode)) && <CashierWorkspace key={branchId} {...shared} />}
+            {role === "cashier" && <CashierWorkspace key={branchId} {...shared} />}
           </>
         )}
       </main>

@@ -35,22 +35,22 @@ test("table 22 is configured by a manager and then served through the bill", () 
 
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Lina" } });
-  fireEvent.change(screen.getByLabelText("Party size"), { target: { value: "5" } });
+  fireEvent.click(within(screen.getByRole("group", { name: "Party size" })).getByRole("button", { name: "5" }));
   fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
   fireEvent.click(screen.getByRole("button", { name: /Table 22/ }));
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("2 to 4 seats");
-  expect(screen.getByText(/larger than this table/i)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Seat on selected table" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Hana" } });
-  fireEvent.change(screen.getByLabelText("Party size"), { target: { value: "2" } });
+  fireEvent.click(within(screen.getByRole("group", { name: "Party size" })).getByRole("button", { name: "2" }));
   fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
   fireEvent.click(screen.getByRole("button", { name: "Mark arrived" }));
   expect(screen.getByRole("button", { name: /Hana · 2 · Arrived/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Table 22/ }));
   fireEvent.click(screen.getByRole("button", { name: "Seat on selected table" }));
-  expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Assigned");
+  expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Occupied");
 
   fireEvent.click(screen.getByRole("button", { name: "Edit Floor Plan" }));
   fireEvent.click(screen.getByRole("button", { name: /Table 22/ }));
@@ -58,8 +58,11 @@ test("table 22 is configured by a manager and then served through the bill", () 
   fireEvent.click(screen.getByRole("button", { name: "Back to service" }));
 
   role("Waiter");
-  fireEvent.click(screen.getByRole("button", { name: "Open dining session" }));
+  const open = screen.queryByRole("button", { name: "Open dining session" });
+  if (open && !open.disabled) fireEvent.click(open);
   fireEvent.click(screen.getByRole("button", { name: "Send Olives" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Configure Olives" })).getByRole("button", { name: /Add to Ticket/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
   role("Kitchen");
   fireEvent.click(screen.getByRole("button", { name: "Start preparing" }));
   fireEvent.click(screen.getByRole("button", { name: "Mark ready" }));

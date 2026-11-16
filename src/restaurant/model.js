@@ -6,6 +6,8 @@
  */
 import { layoutForBranch } from "./layouts/branchLayouts";
 import { canTransitionReservation, isSimulatedTender, orderLine, reservationSlot } from "./platformContract";
+import { canBookParty } from "./service/bookingInventory";
+import { departureDecision } from "./service/departure";
 
 export const SIMULATED_MENU = Object.freeze([
   { id: "olives", name: "Olives", price: 16, modifiers: [] },
@@ -102,6 +104,13 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
       if (!String(guestName || "").trim()) return deny("guest_name_required");
       const slot = reservationSlot({ date, time });
       if (!slot.ok) return slot;
+      const bookable = canBookParty({
+        tables: state.tables,
+        reservations: state.reservations,
+        partySize,
+        date: slot.date,
+      });
+      if (!bookable.ok) return deny(bookable.reason || "slot_full");
       const guest = { id: id("guest"), branchId: state.branchId, name: String(guestName).trim() };
       const recordedPhone = String(phone || "").trim();
       if (recordedPhone) guest.phone = recordedPhone;
@@ -119,7 +128,35 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
       state.reservations.push(reservation);
       audit("reservation_created", reservation.id);
       commit();
-      return { ok: true, guest, reservation, revision: state.revision, writes: 0 };
+      return { ok: true, guest, reservation, revision: state.revision, inventory: bookable.inventory, writes: 0 };
+    },
+    seatParty(reservationId, primaryTableId, extraTableIds = [], expectedRevision) {
+      const assigned = restaurant.assignTable(reservationId, primaryTableId, expectedRevision);
+      if (!assigned.ok) return assigned;
+      const opened = restaurant.openSession(primaryTableId);
+      if (!opened.ok) return opened;
+      const extras = [...new Set(extraTableIds || [])].filter((id) => id && id !== primaryTableId);
+      if (extras.length) {
+        const joined = restaurant.combineTables(opened.session.id, extras);
+        if (!joined.ok) return joined;
+        return {
+          ok: true,
+          reservation: assigned.reservation,
+          table: assigned.table,
+          session: opened.session,
+          combined: joined.tables,
+          revision: state.revision,
+          writes: 0,
+        };
+      }
+      return {
+        ok: true,
+        reservation: assigned.reservation,
+        table: assigned.table,
+        session: opened.session,
+        revision: state.revision,
+        writes: 0,
+      };
     },
     assignTable(reservationId, tableId, expectedRevision) {
       const conflict = guard(expectedRevision);
@@ -315,6 +352,49 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
       audit("table_closed", seat.id);
       commit();
       return { ok: true, visit, revision: state.revision, writes: 0 };
+    },
+    markLeft(reservationId, turnover, expectedRevision) {
+      const conflict = guard(expectedRevision);
+      if (conflict) return conflict;
+      const reservation = state.reservations.find((row) => row.id === reservationId && row.branchId === state.branchId);
+      const session = state.sessions.find((row) => row.reservationId === reservationId && row.status === "open" && row.branchId === state.branchId);
+      if (!reservation || !session) return deny("session_not_open");
+      if (!canTransitionReservation(reservation.status, "completed")) return deny("reservation_not_seated");
+      const order = state.orders.find((row) => row.sessionId === session.id);
+      const openKitchen = (order?.items || []).filter((item) => !["served", "cancelled"].includes(item.status)).length;
+      const bill = state.bills.find((row) => row.sessionId === session.id && row.branchId === state.branchId && row.status !== "paid");
+      const paid = state.payments
+        .filter((row) => row.sessionId === session.id && row.status !== "refunded")
+        .reduce((sum, row) => sum + row.amount, 0);
+      const outstandingMinor = bill ? Math.round((Number(bill.total) - paid) * 100) : 0;
+      const decision = departureDecision({
+        outstandingMinor,
+        openKitchen,
+        turnover: turnover === "cleaning" ? "cleaning" : "immediate",
+      });
+      if (!decision.ok) return deny(decision.reason);
+      const seat = state.tables.find((row) => row.sessionId === session.id);
+      const held = state.tables.filter((row) => row.sessionId === session.id || row.combinedWith === seat?.id);
+      session.status = "closed";
+      held.forEach((row) => {
+        row.status = decision.release === "cleaning" ? "cleaning" : "open";
+        row.sessionId = null;
+        row.combinedWith = null;
+      });
+      reservation.status = "completed";
+      state.visits.push({
+        id: id("visit"),
+        guestId: session.guestId,
+        branchId: state.branchId,
+        floorId: session.floorId,
+        sessionId: session.id,
+        reservationId: reservation.id,
+        covers: reservation.partySize,
+        total: bill?.total ?? 0,
+      });
+      audit("guest_left", reservation.id);
+      commit();
+      return { ok: true, turnover: decision.release, paymentCaptured: false, revision: state.revision, writes: 0 };
     },
     markArrived(reservationId, expectedRevision) {
       const conflict = guard(expectedRevision);

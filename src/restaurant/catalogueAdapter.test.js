@@ -11,6 +11,14 @@ test("ordering identity ignores a shared Foodics SKU", () => {
     items: [dish, ingredient, { id: "dish-2", name_en: "Halloumi portion", price: "20 SAR", sku: "sk-1", cloned_from_id: null }],
   }, { branchId: "khobar" });
   expect(catalogue.lines.map((line) => line.itemId)).toEqual(["dish-1", "dish-2"]);
+  const clones = buildOrderingCatalogue({
+    items: [
+      { id: "olives-copy", name_en: "Olives", price: "16 SAR", branch_id: "khobar", section_id: "sec", cloned_from_id: "olives-canonical" },
+      { id: "olives-canonical", name_en: "Olives", price: "16 SAR", branch_id: "khobar", section_id: "sec" },
+    ],
+  }, { branchId: "khobar" });
+  expect(clones.lines).toHaveLength(1);
+  expect(clones.lines[0].itemId).toBe("olives-canonical");
   expect(catalogue.lines.every((line) => line.foodicsSku == null)).toBe(true);
   expect(catalogue.writes).toBe(0);
   expect(catalogue.guestChanged).toBe(false);
@@ -39,10 +47,11 @@ test("the canonical Khobar menu keeps portions apart and does not map Watermelon
   const catalogue = buildOrderingCatalogue(baseline, { branchId: "khobar" });
   const watermelon = catalogue.lines.filter((line) => line.name === "Watermelon & Cucumber");
   const kale = catalogue.lines.filter((line) => line.name === "Kale & Cabbage").map((line) => line.price).sort((a, b) => a - b);
-  expect(watermelon).toHaveLength(1);
-  expect(watermelon[0]).toMatchObject({ price: 59, calories: 341, foodicsSku: null, available: true });
-  expect(JSON.stringify(watermelon[0])).not.toContain("sk-1926");
-  expect(kale).toEqual([45, 59]);
+  // Multi-section placements stay visible (Brunch / Daytime / Evening / …).
+  expect(watermelon.length).toBeGreaterThanOrEqual(2);
+  expect(watermelon.every((line) => line.price === 59 && line.foodicsSku == null && line.available === true)).toBe(true);
+  expect(JSON.stringify(watermelon)).not.toContain("sk-1926");
+  expect(kale).toEqual([45, 59, 59, 59]);
   const chicken = catalogue.lines.find((line) => line.modifiers.some((modifier) => modifier.name === "Add Chicken"));
   expect(chicken.modifiers.find((modifier) => modifier.name === "Add Chicken").price).toBe(25);
   const eggs = catalogue.lines.find((line) => line.name === "2 Eggs Any Style" && line.price === 31);
@@ -51,6 +60,22 @@ test("the canonical Khobar menu keeps portions apart and does not map Watermelon
   expect(eggs.modifiers.find((modifier) => modifier.name === "Beef Bacon")).toMatchObject({ price: 19, required: false });
   expect(filterOrderingCatalogue(catalogue.lines, { query: "بطيخ", availableOnly: true }).length).toBeGreaterThan(0);
   expect(catalogue.guestChanged).toBe(false);
+});
+
+test("Khobar POS category counts preserve multi-section placements", () => {
+  const catalogue = buildOrderingCatalogue(baseline, { branchId: "khobar" });
+  const counts = catalogue.lines.reduce((map, line) => {
+    const key = line.categoryName || "Menu";
+    map.set(key, (map.get(key) || 0) + 1);
+    return map;
+  }, new Map());
+  expect(counts.get("Breakfast")).toBe(20);
+  expect(counts.get("Brunch")).toBe(43);
+  expect(counts.get("Daytime")).toBe(40);
+  expect(counts.get("Evening Menu")).toBe(32);
+  expect(counts.get("Drinks")).toBe(49);
+  expect(counts.get("Desserts")).toBe(6);
+  expect(catalogue.lines).toHaveLength(190);
 });
 
 test("a waiter can order an available catalogue line with a modifier and a note", () => {

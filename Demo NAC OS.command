@@ -9,10 +9,15 @@ cd "$(dirname "$0")" || exit 1
 
 API_PORT=4197
 UI_PORT=4196
-URL="http://localhost:${UI_PORT}/?demo=1&restaurant-db=1"
+OLD_DEMO_PORT=4198
+API_URL="http://localhost:${API_PORT}"
+UI_URL="http://localhost:${UI_PORT}"
+CACHE_BUST="$(date +%s)"
+DEMO_URL="http://localhost:${UI_PORT}/?demo=1&restaurant-db=1&v=${CACHE_BUST}"
 LOG_DIR="/tmp"
 API_LOG="${LOG_DIR}/nac-demo-api.log"
 UI_LOG="${LOG_DIR}/nac-demo-ui.log"
+PROJECT_ROOT="$(pwd)"
 
 echo "NAC OS Restaurant Demo"
 echo "Local demonstration only. Not production."
@@ -20,7 +25,6 @@ echo
 
 if [ ! -f scripts/local-restaurant/.env ]; then
   echo "Missing scripts/local-restaurant/.env"
-  echo "The local journey database is not configured on this Mac."
   read -r -p "Press Enter to close..."
   exit 1
 fi
@@ -29,6 +33,7 @@ set -a
 # shellcheck disable=SC1091
 . scripts/local-restaurant/.env
 set +a
+LOCAL_DEV_PASSWORD="${LOCAL_DEV_PASSWORD:-local-dev}"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "Docker is required for the management demo database."
@@ -38,7 +43,6 @@ fi
 
 if ! docker ps -a --format '{{.Names}}' | grep -qx nac-journey-db; then
   echo "Docker container nac-journey-db was not found."
-  echo "Create the local journey database before the demonstration."
   read -r -p "Press Enter to close..."
   exit 1
 fi
@@ -51,84 +55,130 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-if ! docker exec nac-journey-db pg_isready -U postgres >/dev/null 2>&1; then
-  echo "The local journey database did not become ready."
-  read -r -p "Press Enter to close..."
-  exit 1
-fi
+stop_demo_port() {
+  local port="$1"
+  local pids
+  pids=$(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
+  [ -n "$pids" ] || return 0
+  for pid in $pids; do
+    local cwd
+    cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)
+    local cmd
+    cmd=$(ps -p "$pid" -o command= 2>/dev/null || true)
+    if [ "$cwd" = "$PROJECT_ROOT" ] || echo "$cmd" | grep -q "$PROJECT_ROOT"; then
+      echo "Stopping outdated demo process on port ${port} (pid ${pid})..."
+      kill "$pid" 2>/dev/null || true
+    else
+      echo "Port ${port} is occupied by a process outside this demo project (pid ${pid})."
+      echo "Stop it manually, then relaunch Demo NAC OS.command."
+      read -r -p "Press Enter to close..."
+      exit 1
+    fi
+  done
+  sleep 1
+}
+
+# Old launcher used 4198 without REACT_APP_RESTAURANT_API. Safari tabs on that port still fail.
+stop_demo_port "$OLD_DEMO_PORT"
+
+api_ready() {
+  local health
+  health=$(curl -fsS "${API_URL}/health" 2>/dev/null || true)
+  echo "$health" | grep -q '"ok":true' || return 1
+  echo "$health" | grep -q '"demo":true' || return 1
+  echo "$health" | grep -q '"db":"up"' || return 1
+  curl -fsS -X POST "${API_URL}/login" \
+    -H 'content-type: application/json' \
+    -H "Origin: ${UI_URL}" \
+    -d "{\"email\":\"manager.khobar@nac.test\",\"password\":\"${LOCAL_DEV_PASSWORD}\",\"role\":\"manager\"}" \
+    2>/dev/null | grep -q '"ok":true'
+}
 
 start_demo_api() {
-  echo "Starting local restaurant API on 127.0.0.1:${API_PORT}..."
+  echo "Starting local restaurant API on localhost:${API_PORT}..."
+  : >"$API_LOG"
+  stop_demo_port "$API_PORT"
   (
     set -a
     # shellcheck disable=SC1091
     . scripts/local-restaurant/.env
     set +a
-    # Allows local demo service actions without enabling Restaurant Pilot Mode in settings.
     LOCAL_RESTAURANT_DEMO=1 nohup node scripts/local-restaurant/server.mjs >>"$API_LOG" 2>&1 &
   )
-  for _ in $(seq 1 40); do
-    if curl -fsS "http://127.0.0.1:${API_PORT}/health" >/dev/null 2>&1; then
-      break
-    fi
+  for _ in $(seq 1 60); do
+    if api_ready; then return 0; fi
     sleep 0.5
   done
+  return 1
 }
 
-NEED_API=1
-if lsof -nP -iTCP:"$API_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-  HEALTH=$(curl -fsS "http://127.0.0.1:${API_PORT}/health" 2>/dev/null || true)
-  if echo "$HEALTH" | grep -q '"demo":true'; then
-    NEED_API=0
-    echo "Local restaurant API already running in DEMO MODE."
-  else
-    echo "Restarting local restaurant API into DEMO MODE..."
-    API_PIDS=$(lsof -nP -t -iTCP:"$API_PORT" -sTCP:LISTEN 2>/dev/null || true)
-    if [ -n "$API_PIDS" ]; then
-      # shellcheck disable=SC2086
-      kill $API_PIDS 2>/dev/null || true
-      sleep 1
-    fi
-  fi
-fi
+ui_has_demo_api() {
+  local pid
+  pid=$(lsof -nP -t -iTCP:"$UI_PORT" -sTCP:LISTEN 2>/dev/null || true)
+  [ -n "$pid" ] || return 1
+  ps eww -p "$pid" 2>/dev/null | grep -Eq "REACT_APP_RESTAURANT_API=http://(localhost|127\\.0\\.0\\.1):${API_PORT}"
+}
 
-if [ "$NEED_API" = "1" ]; then
-  start_demo_api
-fi
-
-if ! curl -fsS "http://127.0.0.1:${API_PORT}/health" >/dev/null 2>&1; then
-  echo "Local restaurant API did not respond on ${API_PORT}."
-  echo "See ${API_LOG}"
-  read -r -p "Press Enter to close..."
-  exit 1
-fi
-
-if ! lsof -nP -iTCP:"$UI_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+start_demo_ui() {
   echo "Starting NAC OS demo UI on port ${UI_PORT}..."
-  REACT_APP_RESTAURANT_API="http://127.0.0.1:${API_PORT}" BROWSER=none PORT="$UI_PORT" \
+  : >"$UI_LOG"
+  stop_demo_port "$UI_PORT"
+  REACT_APP_RESTAURANT_API="${API_URL}" BROWSER=none PORT="$UI_PORT" \
     nohup npm start >>"$UI_LOG" 2>&1 &
-  for _ in $(seq 1 90); do
-    if curl -fsS "http://127.0.0.1:${UI_PORT}/" >/dev/null 2>&1; then
-      break
+  for _ in $(seq 1 120); do
+    if grep -q "Compiled successfully" "$UI_LOG" 2>/dev/null && curl -fsS "${UI_URL}/" >/dev/null 2>&1; then
+      return 0
+    fi
+    if grep -q "Failed to compile" "$UI_LOG" 2>/dev/null && ! grep -q "Compiled successfully" "$UI_LOG" 2>/dev/null; then
+      sleep 1
+      if tail -n 30 "$UI_LOG" | grep -q "Failed to compile"; then
+        return 1
+      fi
     fi
     sleep 1
   done
+  return 1
+}
+
+if lsof -nP -iTCP:"$API_PORT" -sTCP:LISTEN >/dev/null 2>&1 && api_ready; then
+  echo "Local restaurant API already ready in DEMO MODE."
+else
+  if ! start_demo_api; then
+    echo "Local restaurant API did not become ready on ${API_PORT}."
+    echo "See ${API_LOG}"
+    read -r -p "Press Enter to close..."
+    exit 1
+  fi
 fi
 
-if ! curl -fsS "http://127.0.0.1:${UI_PORT}/" >/dev/null 2>&1; then
-  echo "Demo UI did not become ready on ${UI_PORT}."
-  echo "See ${UI_LOG}"
+if lsof -nP -iTCP:"$UI_PORT" -sTCP:LISTEN >/dev/null 2>&1 && ui_has_demo_api && grep -q "Compiled successfully" "$UI_LOG" 2>/dev/null; then
+  echo "Demo UI already running with the local restaurant API."
+else
+  if ! start_demo_ui; then
+    echo "Demo UI did not compile successfully on ${UI_PORT}."
+    echo "See ${UI_LOG}"
+    read -r -p "Press Enter to close..."
+    exit 1
+  fi
+fi
+
+if ! api_ready; then
+  echo "Manager Khobar sign-in probe failed against ${API_URL}."
   read -r -p "Press Enter to close..."
   exit 1
 fi
 
 echo
-echo "Opening ${URL}"
-echo "Sign in with manager.khobar@nac.test / local-dev for the full walkthrough."
-echo "Staff password for all demo roles: local-dev"
+echo "Opening a fresh Safari window at:"
+echo "  ${DEMO_URL}"
+echo "Close any old Safari tabs on ports 4196 or 4198 first."
+echo "Sign in: Manager Khobar / ${LOCAL_DEV_PASSWORD}"
 echo "Guest ordering, guest payments, and Restaurant Pilot Mode stay off."
 echo
-open "$URL"
-echo "Demo is ready. You can close this window; the local API and UI keep running."
-echo "Use Reset demo in the header between walkthroughs."
+
+# Fresh Safari window/tab — avoids a stale in-memory SPA session.
+open -a Safari "$DEMO_URL"
+
+echo "Demo is ready. Leave the API/UI running."
+echo "If Safari still fails, use Develop → Empty Caches, then reopen the URL above."
 read -r -p "Press Enter to close this window..."

@@ -69,6 +69,22 @@ export function emptyScreen() {
 }
 
 export function reasonText(reason) {
+  const messages = {
+    password_required: "Enter the local development password, then Sign in.",
+    sign_in_failed: "Sign in failed. Use the local development password from scripts/local-restaurant/.env.",
+    demo_session_local_only: "Passwordless demo sign-in is only available on this computer.",
+    demo_account_unknown: "That staff member is not a local demo account.",
+    rate_limited: "Too many sign-in attempts. Wait a minute and try again.",
+    service_unavailable: "Restaurant API unreachable. Use Demo NAC OS.command so the UI talks to port 4197, not a stale tab.",
+    branch_forbidden: "That staff role is not granted for this branch.",
+    role_forbidden: "This action needs the kitchen or manager role.",
+    outstanding_balance: "This guest still has an unpaid bill. Settle it in Cashier before marking Left.",
+    kitchen_open: "Kitchen tickets are still open. Finish or cancel them before marking Left.",
+    price_unresolved: "A price on this check is unresolved, so the table cannot be released.",
+    station_not_on_ticket: "That station has no items on this ticket.",
+    pilot_disabled: "Restaurant Pilot Mode is off. Launch with LOCAL_RESTAURANT_DEMO=1 for the local demo.",
+  };
+  if (messages[reason]) return messages[reason];
   const text = String(reason || "unknown").replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -153,7 +169,11 @@ export function buildOrderMenu(externalRows, simulatedMenu) {
       name: row.name,
       price: row.price,
       modifiers: row.modifiers || [],
-      available: true,
+      available: row.available !== false,
+      image: row.image || null,
+      categoryId: row.categoryId || null,
+      categoryName: row.categoryName || null,
+      calories: row.calories ?? null,
     }));
   const lines = [];
   let rejected = 0;
@@ -170,6 +190,10 @@ export function buildOrderMenu(externalRows, simulatedMenu) {
     }
     lines.push({
       ...parsed.line,
+      categoryId: row.categoryId || parsed.line.categoryId || null,
+      categoryName: row.categoryName || parsed.line.categoryName || "Menu",
+      image: row.image || parsed.line.image || null,
+      calories: row.calories ?? parsed.line.calories ?? null,
       orderable: menuIds.has(parsed.line.itemId),
     });
   }

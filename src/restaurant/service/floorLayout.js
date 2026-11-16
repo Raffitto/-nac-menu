@@ -31,6 +31,16 @@ export function nudgePosition(position, key) {
   return null;
 }
 
+/** Layout geometry for the floor canvas, filtered to active service tables. */
+export function hostTables(layout, state) {
+  if (!layout?.tables) return null;
+  return layout.tables.filter((table) => {
+    const service = state.tables.find((row) => row.id === table.id);
+    if (service) return service.active !== false && !service.removed;
+    return table.active !== false && !table.removed;
+  });
+}
+
 export function resolvePositions(tables, overrides = {}) {
   const resolved = {};
   (tables || []).forEach((table, index) => {

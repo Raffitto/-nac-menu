@@ -5,7 +5,7 @@
 import { serviceTableId } from "../layouts/branchLayouts";
 import { KHOBAR_TABLES } from "../layouts/khobarFloor";
 
-export const LAYOUT_STORAGE_KEY = "nac-khobar-layouts:v1";
+export const LAYOUT_STORAGE_KEY = "nac-khobar-layouts:v2-sevenrooms";
 
 /** View windows for the host desk. They do not create a booking cap. */
 export const DEFAULT_SHIFTS = Object.freeze([
@@ -15,15 +15,20 @@ export const DEFAULT_SHIFTS = Object.freeze([
 ]);
 
 function tableFromReference(table) {
+  const shape = ["round", "booth", "oval", "sofa", "counter", "communal"].includes(table.shape)
+    ? table.shape
+    : "square";
+  const defaultW = shape === "round" || shape === "oval" ? 4.4 : shape === "booth" ? 3.4 : 4.8;
+  const defaultH = shape === "booth" ? 7.2 : 4.4;
   return {
     id: serviceTableId("khobar", table.label),
     label: table.label,
     name: "",
-    shape: table.shape === "round" ? "round" : "square",
+    shape,
     x: table.x,
     y: table.y,
-    w: table.shape === "round" ? 4.4 : 4.8,
-    h: 4.4,
+    w: Number.isFinite(Number(table.w)) ? Number(table.w) : defaultW,
+    h: Number.isFinite(Number(table.h)) ? Number(table.h) : defaultH,
     zone: table.zone,
     active: true,
     removed: false,
@@ -54,13 +59,13 @@ export function defaultLayoutDocument() {
         period: "all",
         tables: KHOBAR_TABLES.map(tableFromReference),
         walls: [
-          { id: "wall-outdoor", x1: 2, y1: 18, x2: 98, y2: 18 },
-          { id: "wall-indoor", x1: 2, y1: 40, x2: 80, y2: 40 },
+          { id: "wall-outdoor-top", x1: 4, y1: 18, x2: 96, y2: 16 },
+          { id: "wall-indoor", x1: 2, y1: 42, x2: 58, y2: 42 },
         ],
         elements: [
-          { id: "el-wait", kind: "structure", label: "Waiting area", x: 3, y: 23, w: 26, h: 14 },
-          { id: "el-bar", kind: "structure", label: "Bar", x: 36, y: 72, w: 16, h: 12 },
-          { id: "el-kitchen", kind: "structure", label: "Kitchen", x: 6, y: 87, w: 26, h: 9 },
+          { id: "el-wait", kind: "structure", label: "Waiting area", x: 3, y: 24, w: 26, h: 14 },
+          { id: "el-bar", kind: "structure", label: "Bar", x: 38, y: 68, w: 20, h: 14 },
+          { id: "el-kitchen", kind: "structure", label: "Kitchen", x: 3, y: 88, w: 30, h: 9 },
         ],
         combinations: [],
         shifts: DEFAULT_SHIFTS.map((shift) => ({ ...shift })),

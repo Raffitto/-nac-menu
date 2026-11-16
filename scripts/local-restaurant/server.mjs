@@ -18,10 +18,16 @@ import { verifySupabaseAccessToken } from "./hostedAuth.mjs";
 import { selectStaffGrant } from "./staffGrant.mjs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
+import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
+import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
+import { departureDecision } from "../../src/restaurant/service/departure.js";
+import { localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 
 const require = createRequire(import.meta.url);
 const { RECONSTRUCTED_LIMIT, buildPriceSnapshot, decimalToMinor, sumStoredMinor } = require("../../src/restaurant/priceSnapshot.js");
 const { inclusiveVat, percentMinor } = require("../../src/restaurant/halala.js");
+const khobarOps = khobarOperationalByLabel();
 
 const port = Number(process.env.LOCAL_API_PORT || 4193);
 const devPassword = process.env.LOCAL_DEV_PASSWORD || "local-dev";
@@ -202,6 +208,44 @@ async function loadGuestAccess(token) {
 function localDemoBypass() {
   // Launcher-only. Keeps Restaurant Pilot Mode, guest ordering, and guest payments off in settings.
   return process.env.LOCAL_RESTAURANT_DEMO === "1" && process.env.RESTAURANT_AUTH_MODE !== "supabase";
+}
+
+function hostedRestaurantPlatform() {
+  return Boolean(
+    process.env.NETLIFY
+    || process.env.AWS_LAMBDA_FUNCTION_NAME
+    || process.env.VERCEL
+    || process.env.RESTAURANT_AUTH_MODE === "supabase",
+  );
+}
+
+function demoSessionRequestAllowed(req) {
+  return localDemoSessionAllowed({
+    demoEnabled: localDemoBypass(),
+    hostedPlatform: hostedRestaurantPlatform(),
+    remoteAddress: req.socket?.remoteAddress || "",
+    hostHeader: req.headers.host || "",
+    origin: req.headers.origin || "",
+  });
+}
+
+async function issueStaffSession(email, role) {
+  const row = (await appPool.query(
+    `select role, branch_id from restaurant_staff_grants
+     where lower(email) = lower($1) and role = $2 and branch_id <> '*'
+       and revoked_at is null
+     limit 1`,
+    [email, role],
+  )).rows[0];
+  if (!row) return null;
+  const token = randomBytes(24).toString("hex");
+  const normalized = String(email).toLowerCase();
+  await appPool.query(
+    `insert into restaurant_dev_sessions (token_hash, email, role, branch_id, expires_at)
+     values ($1, $2, $3, $4, now() + interval '12 hours')`,
+    [hashToken(token), normalized, row.role, row.branch_id],
+  );
+  return { ok: true, token, email: normalized, role: row.role, branchId: row.branch_id, expiresInHours: SESSION_HOURS };
 }
 
 async function branchPilotEnabled(branchId) {
@@ -557,22 +601,27 @@ function sessionMinor(sessionId) {
     branchId,
     revision: version,
     floors: [{ id: "indoor", branchId, name: "Indoor" }],
-    tables: tables.map((row) => ({
-      id: row.id,
-      branchId: row.branch_id,
-      floorId: "indoor",
-      label: row.label,
-      status: tableStatus(row),
-      sessionId: row.session_id || joinedByTable.get(row.id) || null,
-      active: row.active !== false && !row.removed_at,
-      removed: Boolean(row.removed_at),
-      minSeats: null,
-      maxSeats: null,
-      seats: null,
-      capacity: "unverified",
-      combinedWith: joinedByTable.has(row.id) ? primaryBySession.get(joinedByTable.get(row.id)) || null : null,
-      hold: row.hold,
-    })),
+    tables: tables.map((row) => {
+      const ops = branchId === "khobar" ? khobarOps.get(String(row.label)) : null;
+      const covers = ops?.covers;
+      const hasOps = Number.isFinite(covers) && covers >= 1;
+      return {
+        id: row.id,
+        branchId: row.branch_id,
+        floorId: ops?.zone || "indoor",
+        label: row.label,
+        status: tableStatus(row),
+        sessionId: row.session_id || joinedByTable.get(row.id) || null,
+        active: row.active !== false && !row.removed_at,
+        removed: Boolean(row.removed_at),
+        minSeats: hasOps ? 1 : null,
+        maxSeats: hasOps ? covers : null,
+        seats: hasOps ? covers : null,
+        capacity: hasOps ? "operational" : "unverified",
+        combinedWith: joinedByTable.has(row.id) ? primaryBySession.get(joinedByTable.get(row.id)) || null : null,
+        hold: row.hold,
+      };
+    }),
     guests: guests.map((row) => ({
       id: row.id,
       branchId: row.branch_id,
@@ -737,12 +786,16 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   }
   const priced = buildPriceSnapshot({ item: known, quantity, modifiers });
   if (!priced) throw new Error("price_unavailable");
+  const routeIds = [...new Set([known.id, known.cloned_from_id, known.placement_group_id]
+    .filter(Boolean)
+    .map(String))];
   const station = (await client.query(
     `select s.id
      from restaurant_item_stations a
      join restaurant_stations s on s.id = a.station_id
-     where a.branch_id = $1 and a.catalogue_item_id = $2 and s.active = true`,
-    [branchId, String(known.id)],
+     where a.branch_id = $1 and a.catalogue_item_id = any($2::text[]) and s.active = true
+     limit 1`,
+    [branchId, routeIds],
   )).rows[0] || null;
   const inserted = (await client.query(
     `select station_code, station_name, line_minor from restaurant_submit_priced_item(
@@ -784,6 +837,14 @@ async function act(client, email, action, payload) {
   if (action === "reserve") {
     const body = payload || {};
     const phone = body.phone ? String(body.phone).trim() : "";
+    const snap = await snapshot(client, grant.branch_id);
+    const bookable = canBookParty({
+      tables: snap.state.tables,
+      reservations: snap.state.reservations,
+      partySize: Number(body.partySize || 2),
+      date: body.date || null,
+    });
+    if (!bookable.ok) throw new Error(bookable.reason || "slot_full");
     const matched = phone
       ? (await client.query(
         "select * from restaurant_guests where branch_id = $1 and phone = $2 order by created_at limit 1",
@@ -798,7 +859,12 @@ async function act(client, email, action, payload) {
       "select * from restaurant_create_reservation($1, $2, $3, $4)",
       [guest.id, Number(body.partySize || 2), body.date || null, body.time || null],
     )).rows[0];
-    return { ok: true, guest: { id: guest.id, name: guest.name }, reservation: { id: reservation.id } };
+    return {
+      ok: true,
+      guest: { id: guest.id, name: guest.name },
+      reservation: { id: reservation.id },
+      inventory: bookable.inventory,
+    };
   }
   if (action === "markArrived") {
     const id = Array.isArray(payload) ? payload[0] : payload;
@@ -811,6 +877,27 @@ async function act(client, email, action, payload) {
     const revision = (await client.query("select revision from restaurant_reservations where id = $1", [reservationId])).rows[0]?.revision;
     await client.query("select restaurant_assign_table($1, $2, $3)", [reservationId, tableId, revision]);
     return { ok: true };
+  }
+  if (action === "seatParty") {
+    const reservationId = Array.isArray(payload) ? payload[0] : payload?.reservationId;
+    const primaryTableId = Array.isArray(payload) ? payload[1] : payload?.primaryTableId;
+    const extraTableIds = Array.isArray(payload) ? (payload[2] || []) : (payload?.extraTableIds || []);
+    const revision = (await client.query("select revision from restaurant_reservations where id = $1", [reservationId])).rows[0]?.revision;
+    await client.query("select restaurant_assign_table($1, $2, $3)", [reservationId, primaryTableId, revision]);
+    const seated = (await client.query(
+      `select id, revision from restaurant_reservations where id = $1`,
+      [reservationId],
+    )).rows[0];
+    const sessionId = `session-${seated.id}`;
+    await client.query("select restaurant_open_session($1, $2, $3)", [sessionId, seated.id, seated.revision]);
+    const orderId = `order-${seated.id}`;
+    await client.query("select restaurant_add_order($1, $2)", [orderId, sessionId]);
+    let sessionRevision = (await client.query("select revision from restaurant_sessions where id = $1", [sessionId])).rows[0]?.revision;
+    for (const tableId of [...new Set(extraTableIds || [])].filter((id) => id && id !== primaryTableId)) {
+      await client.query("select restaurant_join_tables($1, $2, $3)", [sessionId, tableId, sessionRevision]);
+      sessionRevision += 1;
+    }
+    return { ok: true, sessionId, orderId };
   }
   if (action === "openSession") {
     const tableId = Array.isArray(payload) ? payload[0] : payload;
@@ -891,6 +978,10 @@ async function act(client, email, action, payload) {
     });
   }
   if (action === "markServed" || action === "setKitchenStatus") {
+    if (action === "setKitchenStatus") {
+      const kitchen = (await client.query("select public.restaurant_can($1, 'kitchen_read') as ok", [grant.branch_id])).rows[0].ok;
+      if (!kitchen) throw new Error("role_forbidden");
+    }
     const orderId = action === "markServed" ? (Array.isArray(payload) ? payload[0] : payload) : payload[0];
     const status = action === "markServed" ? "served" : payload[1];
     const station = action === "setKitchenStatus" ? payload[2] : null;
@@ -898,17 +989,83 @@ async function act(client, email, action, payload) {
       "select id from restaurant_orders where id = $1 or session_id = $1 limit 1",
       [orderId],
     )).rows[0]?.id;
+    if (!id) throw new Error("order_not_found");
     if (station && station !== "pass") {
-      await client.query("select restaurant_set_station_status($1, $2, $3)", [id, station, status]);
+      const updated = Number((await client.query(
+        "select restaurant_set_station_status($1, $2, $3) as updated",
+        [id, station, status],
+      )).rows[0]?.updated || 0);
+      if (!updated) throw new Error("station_not_on_ticket");
     } else {
       await client.query("select restaurant_set_order_status($1, $2)", [id, status]);
     }
     return { ok: true };
   }
   if (action === "setItemStatus") {
+    const kitchen = (await client.query("select public.restaurant_can($1, 'kitchen_read') as ok", [grant.branch_id])).rows[0].ok;
+    if (!kitchen) throw new Error("role_forbidden");
     const [itemId, status] = payload;
     await client.query("select restaurant_set_item_status($1, $2)", [itemId, status]);
     return { ok: true };
+  }
+  if (action === "markLeft") {
+    const reservationId = Array.isArray(payload) ? payload[0] : payload?.reservationId;
+    const turnover = (Array.isArray(payload) ? payload[1] : payload?.turnover) === "cleaning" ? "cleaning" : "immediate";
+    if (!reservationId) throw new Error("reservation_required");
+    const session = (await client.query(
+      "select id from restaurant_sessions where reservation_id = $1 and status = 'open'",
+      [reservationId],
+    )).rows[0];
+    if (!session) throw new Error("session_not_open");
+    const kitchen = (await client.query(
+      `select count(*)::int as n
+       from restaurant_order_items i
+       join restaurant_orders o on o.id = i.order_id
+       where o.session_id = $1 and i.status not in ('served', 'cancelled')`,
+      [session.id],
+    )).rows[0].n;
+    const priced = (await client.query(
+      `select count(*) filter (where i.line_minor is null and i.status <> 'cancelled')::int as missing,
+              coalesce(sum(i.line_minor) filter (where i.status <> 'cancelled'), 0)::int as minor
+       from restaurant_order_items i
+       join restaurant_orders o on o.id = i.order_id
+       where o.session_id = $1`,
+      [session.id],
+    )).rows[0];
+    const discounts = (await client.query(
+      `select coalesce(sum(amount_minor), 0)::int as minor
+       from restaurant_adjustments
+       where session_id = $1 and kind = 'discount'`,
+      [session.id],
+    )).rows[0].minor;
+    const paid = (await client.query(
+      `select coalesce(sum(p.amount_minor), 0)::int as minor
+       from restaurant_payments p
+       join restaurant_bills b on b.id = p.bill_id
+       where b.session_id = $1`,
+      [session.id],
+    )).rows[0].minor;
+    const outstandingMinor = Number(priced.missing) > 0 ? null : Math.max(0, Number(priced.minor) - Number(discounts) - Number(paid));
+    const decision = departureDecision({ outstandingMinor, openKitchen: kitchen, turnover });
+    if (!decision.ok) throw new Error(decision.reason);
+    const bill = (await client.query(
+      "select id from restaurant_bills where session_id = $1 and status = 'open' limit 1",
+      [session.id],
+    )).rows[0];
+    if (!bill) {
+      await client.query("select restaurant_open_bill($1, $2)", [`bill:${session.id}`, session.id]);
+    }
+    await client.query("select restaurant_close_unpaid($1)", [session.id]);
+    if (decision.release === "available") {
+      const tables = (await client.query(
+        "select table_id from restaurant_session_tables where session_id = $1",
+        [session.id],
+      )).rows;
+      for (const row of tables) {
+        await client.query("select restaurant_set_table_hold($1, $2)", [row.table_id, null]);
+      }
+    }
+    return { ok: true, turnover: decision.release, paymentCaptured: false };
   }
   if (action === "transferTable") {
     const [sessionId, tableId] = payload;
@@ -1279,6 +1436,9 @@ async function act(client, email, action, payload) {
       await admin.query(`delete from restaurant_shifts where branch_id = $1`, [branch]);
       await admin.query(`delete from restaurant_audit_events where branch_id = $1`, [branch]);
       await admin.query(`update restaurant_tables set hold = null where branch_id = $1`, [branch]);
+      if (branch === "khobar") {
+        await ensureKhobarTables(admin);
+      }
       await admin.query(
         `insert into restaurant_stations (branch_id, code, name, active) values
            ($1, 'kitchen', 'Kitchen', true),
@@ -1532,9 +1692,31 @@ export async function handleNodeRequest(req, res) {
       send(res, 403, { ok: false, reason: "dev_auth_disabled" });
       return;
     }
+    if (url.pathname === "/demo-session" && req.method === "POST") {
+      if (!demoSessionRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "demo_session_local_only" });
+        return;
+      }
+      const account = localDemoAccountByEmail(body.email, body.role);
+      if (!account) {
+        send(res, 403, { ok: false, reason: "demo_account_unknown" });
+        return;
+      }
+      const issued = await issueStaffSession(account.email, account.role);
+      if (!issued) {
+        send(res, 403, { ok: false, reason: "branch_forbidden" });
+        return;
+      }
+      send(res, 200, issued);
+      return;
+    }
     if (url.pathname === "/login" && req.method === "POST") {
       if (limitedLogin(body.email)) {
         send(res, 429, { ok: false, reason: "rate_limited" });
+        return;
+      }
+      if (!String(body.password || "").length) {
+        send(res, 401, { ok: false, reason: "password_required" });
         return;
       }
       if (body.password !== devPassword) {
@@ -1552,14 +1734,12 @@ export async function handleNodeRequest(req, res) {
         send(res, 403, { ok: false, reason: "branch_forbidden" });
         return;
       }
-      const token = randomBytes(24).toString("hex");
-      const email = String(body.email).toLowerCase();
-      await appPool.query(
-        `insert into restaurant_dev_sessions (token_hash, email, role, branch_id, expires_at)
-         values ($1, $2, $3, $4, now() + interval '12 hours')`,
-        [hashToken(token), email, row.role, row.branch_id],
-      );
-      send(res, 200, { ok: true, token, email, role: row.role, branchId: row.branch_id, expiresInHours: SESSION_HOURS });
+      const issued = await issueStaffSession(body.email, row.role);
+      if (!issued) {
+        send(res, 403, { ok: false, reason: "branch_forbidden" });
+        return;
+      }
+      send(res, 200, issued);
       return;
     }
     if (url.pathname === "/passkey/login/options" && req.method === "POST") {
@@ -1801,6 +1981,12 @@ async function assertMigrated() {
     user: "nac_restaurant_api",
     password: process.env.LOCAL_API_ROLE_PASSWORD,
   });
+  const seed = await adminPool.connect();
+  try {
+    await ensureKhobarTables(seed);
+  } finally {
+    seed.release();
+  }
 }
 
 export async function handleWebRequest(request) {

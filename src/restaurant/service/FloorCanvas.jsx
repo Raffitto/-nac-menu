@@ -196,6 +196,14 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
   const reservation = service ? reservationByTable(state, service.id) : null;
   const seated = Boolean(reservation && service.status !== "open");
   const status = service ? tableStatusLabel(service.status) : "Map only";
+  const linkedLabels = service?.sessionId
+    ? state.tables
+      .filter((row) => row.sessionId === service.sessionId && row.id !== service.id && !row.removed)
+      .map((row) => row.label)
+    : [];
+  const combinedWith = service?.combinedWith
+    ? state.tables.find((row) => row.id === service.combinedWith)?.label
+    : null;
 
   function commit(next) {
     if (next && onMove) onMove(table.label, next);
@@ -251,8 +259,16 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
       data-x={table.x}
       data-y={table.y}
       data-session={service?.sessionId || ""}
+      data-combined-with={combinedWith || linkedLabels.join(",") || ""}
       data-service={service ? "true" : "false"}
       aria-pressed={pressed}
+      aria-label={[
+        `Table ${table.label}`,
+        status,
+        seated ? guestName(state, reservation.guestId) : null,
+        linkedLabels.length ? `Linked with ${linkedLabels.join(", ")}` : null,
+        combinedWith ? `Combined with ${combinedWith}` : null,
+      ].filter(Boolean).join(". ")}
       style={{ left: `${table.x}%`, top: `${table.y}%`, width: table.w ? `${Math.max(40, table.w * 10)}px` : undefined, height: table.h ? `${Math.max(40, table.h * 10)}px` : undefined, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)` }}
       onClick={() => onSelect(table.label)}
       onPointerDown={pointerDown}

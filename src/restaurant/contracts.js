@@ -13,12 +13,14 @@ export const ROLE_ACTIONS = Object.freeze({
   host: [
     "reserve",
     "assignTable",
+    "seatParty",
     "markArrived",
     "cancelReservation",
     "markNoShow",
     "updateReservation",
     "transferTable",
     "combineTables",
+    "markLeft",
     "configureCapacity",
     "activateTable",
     "deactivateTable",
@@ -46,12 +48,33 @@ export function catalogueLine(row) {
     id: modifier.id,
     name: modifier.name,
     price: typeof modifier.price === "number" ? modifier.price : Number(String(modifier.price || "").replace(/[^\d.]/g, "")),
+    required: modifier.required === true,
+    groupId: modifier.groupId || (modifier.required ? "options" : "addons"),
+    groupName: modifier.groupName || null,
+    min: Number.isFinite(modifier.min) ? modifier.min : (modifier.required ? 1 : 0),
+    max: Number.isFinite(modifier.max) ? modifier.max : 1,
+    image: modifier.image || null,
   }));
   if (!row?.itemId || !row?.name || !Number.isFinite(price)) return { ok: false, reason: "catalogue_line_incomplete", writes: 0 };
   if (modifiers.some((modifier) => !modifier.id || !Number.isFinite(modifier.price))) {
     return { ok: false, reason: "modifier_incomplete", writes: 0 };
   }
-  return { ok: true, line: { itemId: row.itemId, name: row.name, price, branchId: row.branchId || null, available: row.available !== false, modifiers }, writes: 0 };
+  return {
+    ok: true,
+    line: {
+      itemId: row.itemId,
+      name: row.name,
+      price,
+      branchId: row.branchId || null,
+      available: row.available !== false,
+      modifiers,
+      image: row.image || null,
+      categoryId: row.categoryId || null,
+      categoryName: row.categoryName || null,
+      calories: row.calories ?? null,
+    },
+    writes: 0,
+  };
 }
 
 export function consumptionIntent(orderItem, branchId) {

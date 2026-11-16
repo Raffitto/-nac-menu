@@ -6,10 +6,15 @@ function role(name) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
+function chooseParty(party) {
+  const group = screen.getByRole("group", { name: "Party size" });
+  fireEvent.click(within(group).getByRole("button", { name: String(party) }));
+}
+
 function book(name, party = "2") {
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: name } });
-  fireEvent.change(screen.getByLabelText("Party size"), { target: { value: party } });
+  chooseParty(party);
   fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
 }
 
@@ -26,7 +31,24 @@ function seatLayla() {
 function openLayla() {
   seatLayla();
   role("Waiter");
-  fireEvent.click(screen.getByRole("button", { name: "Open dining session" }));
+  const open = screen.queryByRole("button", { name: "Open dining session" });
+  if (open && !open.disabled) fireEvent.click(open);
+}
+
+async function punchItem(name, { modifiers = [], note = "" } = {}) {
+  fireEvent.click(screen.getByRole("button", { name: `Send ${name}` }));
+  const dialog = screen.getByRole("dialog", { name: `Configure ${name}` });
+  modifiers.forEach((label) => {
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: label }));
+  });
+  if (note) {
+    fireEvent.change(within(dialog).getByLabelText(`Special instructions for ${name}`), { target: { value: note } });
+  }
+  fireEvent.click(within(dialog).getByRole("button", { name: /Add to Ticket/ }));
+}
+
+function sendKitchen() {
+  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
 }
 
 test("an empty guest name is refused by the service", () => {
@@ -41,12 +63,11 @@ test("an unverified Khobar table does not invent a seat count", () => {
   render(<ServiceShell />);
   book("Layla", "3");
   selectTable12();
-  expect(screen.getByText(/capacity is unverified/i)).toBeInTheDocument();
+  expect(screen.getAllByText(/capacity is unverified/i).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Mark arrived" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Cancel reservation" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Mark no-show" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Save reservation change" })).toBeEnabled();
-  expect(screen.getByText(/capacity is unverified/i)).toBeInTheDocument();
 });
 
 test("the waiting list stays on the screen until it is booked", () => {
@@ -78,7 +99,7 @@ test("a walk-in is seated through the reservation contract", () => {
   fireEvent.click(screen.getByRole("button", { name: "Seat on selected table" }));
   expect(screen.getByTestId("service-banner")).toHaveTextContent(/seated/i);
   expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("Nora");
-  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("Assigned");
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("Occupied");
 });
 
 test("switching branch opens that branch's empty simulation", () => {
@@ -108,10 +129,11 @@ test("an incomplete catalogue line is hidden and an unknown item cannot be sent"
   expect(screen.getByRole("button", { name: "Send Water" })).toBeDisabled();
 });
 
-test("a delayed ticket is marked from the screen clock", () => {
+test("a delayed ticket is marked from the screen clock", async () => {
   render(<ServiceShell now={Date.now() + (6 * 60 * 1000)} />);
   openLayla();
-  fireEvent.click(screen.getByRole("button", { name: "Send Olives" }));
+  await punchItem("Olives");
+  sendKitchen();
   role("Kitchen");
   const card = screen.getByRole("article");
   expect(card).toHaveAttribute("data-delayed", "true");
@@ -120,15 +142,14 @@ test("a delayed ticket is marked from the screen clock", () => {
   expect(screen.getAllByTestId(/kitchen-ticket-/)).toHaveLength(1);
 });
 
-test("host, waiter, kitchen, and cashier share one simulated service", () => {
+test("host, waiter, kitchen, and cashier share one simulated service", async () => {
   render(<ServiceShell />);
   openLayla();
   expect(screen.getByRole("button", { name: "Dining session is open" })).toBeDisabled();
   expect(screen.getByTestId("service-summary")).toHaveTextContent("open sessions 1");
 
-  fireEvent.click(screen.getByRole("checkbox", { name: /Extra honey/ }));
-  fireEvent.change(screen.getByLabelText("Special instructions for French Toast"), { target: { value: "No nuts" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send French Toast" }));
+  await punchItem("French Toast", { modifiers: [/Extra honey/], note: "No nuts" });
+  sendKitchen();
   expect(within(screen.getByRole("region", { name: "Open order" })).getByText("63 SAR")).toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "Open order" })).getByText(/Instruction: No nuts/)).toBeInTheDocument();
 

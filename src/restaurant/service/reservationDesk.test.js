@@ -1,11 +1,16 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import ServiceShell from "./ServiceShell";
 import { LAYOUT_STORAGE_KEY } from "./layoutDocument";
+
+function chooseParty(party) {
+  const group = screen.getByRole("group", { name: "Party size" });
+  fireEvent.click(within(group).getByRole("button", { name: String(party) }));
+}
 
 function book(name, party = "2") {
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: name } });
-  fireEvent.change(screen.getByLabelText("Party size"), { target: { value: party } });
+  chooseParty(party);
   fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
 }
 
@@ -40,10 +45,8 @@ test("a transfer waits for the dining session and then moves it", () => {
   book("Layla");
   fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
   fireEvent.click(screen.getByRole("button", { name: "Seat on selected table" }));
-  expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Waiter" }));
-  fireEvent.click(screen.getByRole("button", { name: "Open dining session" }));
-  fireEvent.click(screen.getByRole("button", { name: "Host" }));
+  // seatParty opens the dining session, so Move is available immediately.
+  expect(screen.getByRole("button", { name: "Move" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: /Table 14/ }));
   fireEvent.click(screen.getByRole("button", { name: "Move" }));
   expect(screen.getByTestId("service-banner")).toHaveTextContent(/table 14/i);

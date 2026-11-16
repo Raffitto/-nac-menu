@@ -13,6 +13,7 @@ import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { khobarCatalogueLines, menuFromLines } from "./catalogueView";
 import {
   devAct,
+  devDemoLogin,
   devListen,
   devLogin,
   devLogout,
@@ -22,6 +23,7 @@ import {
   openTableOnServer,
   setDevToken,
 } from "./devService";
+import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import {
   COURSES,
   checkTotal,
@@ -211,6 +213,30 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       setRestaurant((prev) => ({ ...prev, state: data.state }));
       setDevSession({ ok: true, role: data.role, email: data.email });
     });
+    return () => {
+      stop = true;
+    };
+  }, [databaseMode, hostedAuth]);
+
+  useEffect(() => {
+    const demoAccess = databaseMode && !hostedAuth && localDemoBrowser();
+    if (!demoAccess) return undefined;
+    const account = localDemoAccount("waiter", "khobar");
+    if (!account) return undefined;
+    let stop = false;
+    (async () => {
+      if (devToken()) {
+        const existing = await devState();
+        if (stop) return;
+        if (existing?.state && existing.role) return;
+        setDevToken("");
+      }
+      const result = await devDemoLogin(account.email, account.role);
+      if (stop || !result?.ok || !result.token) return;
+      setDevToken(result.token);
+      setDevSession(result);
+      setNotice("Signed in as the Khobar waiter.");
+    })();
     return () => {
       stop = true;
     };
@@ -731,6 +757,17 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
         <p>Uses the NAC OS session already on this device.</p>
         <button type="submit" className="pos-primary">Continue</button>
       </form>
+    );
+  }
+
+  if (databaseMode && !devSession && !hostedAuth && localDemoBrowser()) {
+    return (
+      <main className="pos pos-gate" data-testid="waiter-pos">
+        <h1>NAC Waiter</h1>
+        <p>{devToken()
+          ? "Opening the saved demo session."
+          : "Signing in as the Khobar waiter. No password is used on this computer."}</p>
+      </main>
     );
   }
 

@@ -7,12 +7,13 @@ import {
   devJson,
   devListen,
   devLogin,
+  devDemoLogin,
   devState,
   devToken,
   setDevToken,
 } from "../devApi/client";
 
-export { devAct, devListen, devLogin, devState, devToken, setDevToken };
+export { devAct, devListen, devLogin, devDemoLogin, devState, devToken, setDevToken };
 
 export function devLogout() {
   return devJson("/logout");

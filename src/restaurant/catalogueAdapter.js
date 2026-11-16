@@ -66,7 +66,10 @@ function groupRows(items) {
     const identity = orderingIdentity(row);
     const price = priceNumber(row.price);
     if (!identity.itemId || !nameKey(row) || price == null) return;
-    const key = `${row.branch_id || row.branchId || ""}|${nameKey(row)}|${price}`;
+    // Keep multi-section placements (Brunch / Daytime / Evening) as separate POS lines.
+    // Same name+price in the same section still collapses to one sellable identity.
+    const sectionKey = row.section_id || row.sectionId || "";
+    const key = `${row.branch_id || row.branchId || ""}|${sectionKey}|${nameKey(row)}|${price}`;
     const current = groups.get(key) || [];
     current.push(row);
     groups.set(key, current);
@@ -98,8 +101,10 @@ export function buildOrderingCatalogue(snapshot, { branchId, availability = [], 
   const categories = new Map((snapshot?.categories || []).map((row) => [row.id, row]));
   const lines = [];
   groupRows(snapshot?.items || []).forEach((rows) => {
-    const primary = rows[0];
+    const source = rows.find((row) => !row.cloned_from_id);
+    const primary = source || rows[0];
     const identity = orderingIdentity(primary);
+    const orderItemId = source ? identity.itemId : (primary.cloned_from_id || identity.itemId);
     const ids = new Set(rows.map((row) => row.id));
     const modifierLinks = [...ids].flatMap((id) => addonsByItem.get(id) || []);
     const seenModifiers = new Set();
@@ -135,12 +140,13 @@ export function buildOrderingCatalogue(snapshot, { branchId, availability = [], 
         groupName: "Preparation",
         min: 1,
         max: 1,
+        image: option.image || null,
       }))
       : [];
     const orderModifiers = [...preparations, ...modifiers];
     const branchAvailability = availabilityFor(primary, branchId, availability, now);
     const priced = catalogueLine({
-      itemId: identity.itemId,
+      itemId: orderItemId,
       name: primary.name_en || primary.name,
       price: primary.price,
       branchId,
@@ -161,6 +167,7 @@ export function buildOrderingCatalogue(snapshot, { branchId, availability = [], 
           ? modifier.price
           : Number(String(modifier.price || "").replace(/[^\d.]/g, "")),
       })),
+      image: primary.image || null,
       catalogueKey: identity.catalogueKey,
       nameAr: primary.name_ar || "",
       calories: calories == null || primary.calories === "-" ? null : calories,

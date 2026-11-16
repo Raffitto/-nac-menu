@@ -32,8 +32,10 @@ async function request(path, body) {
   try {
     const headers = {
       "content-type": "application/json",
-      authorization: await authorizationHeader(),
     };
+    const auth = await authorizationHeader();
+    // Omit empty Authorization — Safari is strict about CORS preflight for unused auth headers.
+    if (auth) headers.authorization = auth;
     const branch = typeof sessionStorage !== "undefined" ? sessionStorage.getItem(BRANCH_KEY) : "";
     if (branch) headers["x-nac-branch"] = branch;
     const response = await fetch(`${base}${path}`, {
@@ -41,14 +43,41 @@ async function request(path, body) {
       headers,
       body: body ? JSON.stringify(body) : undefined,
     });
-    return response.json();
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (payload && typeof payload === "object") return payload;
+    if (!response.ok) {
+      return {
+        ok: false,
+        reason: response.status === 401 ? "sign_in_failed" : "service_unavailable",
+        status: response.status,
+      };
+    }
+    return { ok: false, reason: "service_unavailable", status: response.status };
   } catch {
     return { ok: false, reason: "service_unavailable" };
   }
 }
 
 export function devLogin(email, password, role) {
+  if (!String(password || "").length) {
+    return Promise.resolve({ ok: false, reason: "password_required" });
+  }
   return request("/login", { email, password, role });
+}
+
+export function devDemoLogin(email, role) {
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      return Promise.resolve({ ok: false, reason: "demo_session_local_only" });
+    }
+  }
+  return request("/demo-session", { email, role });
 }
 
 export function devState(revision) {
