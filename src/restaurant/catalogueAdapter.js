@@ -5,6 +5,7 @@
  */
 import { assertServiceBranch, catalogueLine } from "./contracts";
 import { EGG_PREPARATIONS, isTwoEggsAnyStyle } from "../lib/eggPreparation";
+import { applyDraftModifiers } from "./service/draftModifiers";
 
 function text(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
@@ -143,7 +144,8 @@ export function buildOrderingCatalogue(snapshot, { branchId, availability = [], 
         image: option.image || null,
       }))
       : [];
-    const orderModifiers = [...preparations, ...modifiers];
+    const drafted = applyDraftModifiers(primary.name_en || primary.name, [...preparations, ...modifiers]);
+    const orderModifiers = drafted.modifiers;
     const branchAvailability = availabilityFor(primary, branchId, availability, now);
     const priced = catalogueLine({
       itemId: orderItemId,
@@ -163,9 +165,11 @@ export function buildOrderingCatalogue(snapshot, { branchId, availability = [], 
       ...priced.line,
       modifiers: orderModifiers.map((modifier) => ({
         ...modifier,
-        price: typeof modifier.price === "number"
-          ? modifier.price
-          : Number(String(modifier.price || "").replace(/[^\d.]/g, "")),
+        price: modifier.priceStatus === "unverified" || modifier.price == null
+          ? null
+          : (typeof modifier.price === "number"
+            ? modifier.price
+            : Number(String(modifier.price).replace(/[^\d.]/g, ""))),
       })),
       image: primary.image || null,
       catalogueKey: identity.catalogueKey,
@@ -180,6 +184,8 @@ export function buildOrderingCatalogue(snapshot, { branchId, availability = [], 
       portionLabel: distinctPrices.size > 1 ? `${priced.line.price} SAR` : null,
       unavailableReason: branchAvailability.reason,
       instructionsAllowed: true,
+      modifierReview: drafted.review,
+      suppressedModifiers: drafted.suppressed.map((modifier) => modifier.name),
       foodicsSku: null,
       writes: 0,
     });

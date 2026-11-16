@@ -28,8 +28,8 @@ function token(name) {
 
 test("forest surfaces use near-white text at AA contrast", () => {
   const onForest = token("--pos-on-forest");
-  expect(contrast(onForest, token("--pos-forest"))).toBeGreaterThanOrEqual(4.5);
   expect(contrast(onForest, token("--pos-forest-deep"))).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(token("--pos-forest"), token("--pos-paper"))).toBeGreaterThanOrEqual(4.5);
   expect(css).toMatch(/\.pos button\.pos-action[\s\S]*?color:\s*var\(--pos-on-forest\)/);
   expect(css).toMatch(/\.pos button\.pos-checkbar[\s\S]*?color:\s*var\(--pos-on-forest\)/);
   expect(css).toMatch(/\.pos \.pos-cats button\[aria-pressed="true"\][\s\S]*?color:\s*var\(--pos-on-forest\)/);

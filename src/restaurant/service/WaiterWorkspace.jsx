@@ -59,9 +59,9 @@ function modifierGroups(line) {
 }
 
 function lineUnitPrice(line, selectedIds) {
-  const extras = (line.modifiers || [])
-    .filter((modifier) => selectedIds.includes(modifier.id))
-    .reduce((sum, modifier) => sum + (Number(modifier.price) || 0), 0);
+  const chosen = (line.modifiers || []).filter((modifier) => selectedIds.includes(modifier.id));
+  if (chosen.some((modifier) => modifier.priceStatus === "unverified" || !Number.isFinite(Number(modifier.price)))) return null;
+  const extras = chosen.reduce((sum, modifier) => sum + Number(modifier.price), 0);
   return line.price + extras;
 }
 
@@ -144,11 +144,10 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const posOpen = view === "pos" && selected;
   const configGroups = config ? modifierGroups(config.line) : [];
   const configReady = config
-    ? Boolean(config.line.orderable && session && groupsSatisfied(configGroups, config.modifierIds))
+    ? Boolean(config.line.orderable && session && groupsSatisfied(configGroups, config.modifierIds) && Number.isFinite(lineUnitPrice(config.line, config.modifierIds)))
     : false;
-  const configPrice = config
-    ? lineUnitPrice(config.line, config.modifierIds) * Math.max(1, config.quantity)
-    : 0;
+  const unitPrice = config ? lineUnitPrice(config.line, config.modifierIds) : null;
+  const configPrice = Number.isFinite(unitPrice) ? unitPrice * Math.max(1, config.quantity) : null;
 
   useEffect(() => {
     if (selectedId || selectedLabel) return;
@@ -615,7 +614,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                           onChange={() => toggleConfigModifier(group, option.id)}
                         />
                         <span>{option.name}</span>
-                        <span>{money(option.price)}</span>
+                        <span>{option.priceStatus === "unverified" ? "Price pending approval" : option.priceKind === "instruction" ? "No price change" : money(option.price)}</span>
                       </label>
                     );
                   })}
@@ -644,7 +643,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
               disabled={!configReady}
               onClick={addDraft}
             >
-              Add to Ticket · {money(configPrice)}
+              Add to Ticket · {configPrice == null ? "Price pending approval" : money(configPrice)}
             </button>
             {/* Keep named Send control for legacy workflow tests once configured */}
             <button

@@ -1225,15 +1225,30 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
             <h2>{composer.line.name}</h2>
             {composer.line.description ? <p className="pos-quiet">{composer.line.description}</p> : null}
             <p className="pos-quiet" style={{ textAlign: "center" }}>{posMoney(stagedPrice(composer.line, composer.modifierIds, composer.quantity)?.price)}</p>
-            {["Preparation", "Add-ons"].map((label) => {
-              const requiredGroup = label === "Preparation";
-              const choices = composer.line.modifiers.filter((modifier) => (modifier.required === true) === requiredGroup);
-              if (!choices.length) return null;
-              return (
-                <fieldset className="pos-mods" key={label}>
-                  <legend>{requiredGroup ? "Preparation" : "Add-ons"}</legend>
-                  {choices.map((modifier) => {
+            {(() => {
+              const groups = new Map();
+              (composer.line.modifiers || []).forEach((modifier) => {
+                const id = modifier.groupId || (modifier.required ? "required" : "addons");
+                if (!groups.has(id)) {
+                  groups.set(id, {
+                    id,
+                    name: modifier.groupName || (modifier.required ? "Preparation" : "Add-ons"),
+                    max: Number.isFinite(modifier.max) ? modifier.max : 1,
+                    options: [],
+                  });
+                }
+                groups.get(id).options.push(modifier);
+              });
+              return [...groups.values()].map((group) => (
+                <fieldset className="pos-mods" key={group.id}>
+                  <legend>{group.name}</legend>
+                  {group.options.map((modifier) => {
                     const on = composer.modifierIds.includes(modifier.id);
+                    const priceLabel = modifier.priceStatus === "unverified"
+                      ? "Price pending approval"
+                      : modifier.priceKind === "instruction"
+                        ? ""
+                        : (modifier.price ? ` · ${posMoney(modifier.price)}` : "");
                     return (
                       <button
                         key={modifier.id}
@@ -1241,11 +1256,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                         className="pos-chip"
                         aria-pressed={on}
                         onClick={() => setComposer((current) => {
-                          if (modifier.required === true) {
-                            const others = current.line.modifiers
-                              .filter((row) => row.required === true && row.groupId === modifier.groupId)
-                              .map((row) => row.id);
-                            const kept = current.modifierIds.filter((id) => !others.includes(id));
+                          const sameGroup = current.line.modifiers
+                            .filter((row) => (row.groupId || (row.required ? "required" : "addons")) === group.id)
+                            .map((row) => row.id);
+                          if (group.max === 1) {
+                            const kept = current.modifierIds.filter((id) => !sameGroup.includes(id));
                             return { ...current, modifierIds: on ? kept : [...kept, modifier.id] };
                           }
                           return {
@@ -1256,13 +1271,13 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                           };
                         })}
                       >
-                        {modifier.name}{modifier.price ? ` · ${posMoney(modifier.price)}` : ""}
+                        {modifier.name}{priceLabel ? ` · ${priceLabel.replace(/^ · /, "")}` : ""}
                       </button>
                     );
                   })}
                 </fieldset>
-              );
-            })}
+              ));
+            })()}
             <div className="pos-step" aria-label="Quantity">
               <button type="button" aria-label="Decrease quantity" onClick={() => setComposer((current) => ({ ...current, quantity: Math.max(1, current.quantity - 1) }))}>−</button>
               <strong>{composer.quantity}</strong>

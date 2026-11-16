@@ -421,6 +421,9 @@ export function selectionError(line, modifierIds) {
   for (const id of selected) {
     const modifier = (line?.modifiers || []).find((row) => row.id === id);
     if (!modifier) return "That add-on is not on this product.";
+    if (modifier.priceStatus === "unverified" || modifier.priceKind === "unverified") {
+      return `${modifier.groupName || modifier.name} has no approved price. It was not added.`;
+    }
     if (modifier.required === true) continue;
     if (optional.has(id)) return "That add-on is already selected.";
     optional.add(id);
@@ -433,7 +436,8 @@ export function stagedPrice(product, modifierIds, quantity) {
     .map((id) => product.modifiers.find((modifier) => modifier.id === id))
     .filter(Boolean);
   if (picked.length !== (modifierIds || []).length) return null;
-  const unit = product.price + picked.reduce((sum, modifier) => sum + modifier.price, 0);
+  if (picked.some((modifier) => modifier.priceKind === "unverified" || !Number.isFinite(Number(modifier.price)))) return null;
+  const unit = product.price + picked.reduce((sum, modifier) => sum + Number(modifier.price), 0);
   const qty = Number(quantity);
   if (!Number.isInteger(qty) || qty < 1 || qty > 99 || !Number.isFinite(unit)) return null;
   return { modifiers: picked, price: unit * qty, quantity: qty };

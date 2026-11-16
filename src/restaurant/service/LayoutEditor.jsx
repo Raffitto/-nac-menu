@@ -24,6 +24,17 @@ import {
   snapValue,
   undoHistory,
 } from "./layoutDocument";
+import {
+  addOutlinePoint,
+  alignTablesTo,
+  arrangeTables,
+  closeOutline,
+  distributeTables,
+  emptyOutline,
+  localReference,
+  moveTables,
+  rotateTables,
+} from "./floorGeometry";
 
 const ZONES = ["indoor", "outdoor", "bar", "kitchen", "waiting"];
 
@@ -42,6 +53,8 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
   const [minDraft, setMinDraft] = useState("");
   const [maxDraft, setMaxDraft] = useState("");
   const [pickedIds, setPickedIds] = useState([]);
+  const [tool, setTool] = useState("select");
+  const [columns, setColumns] = useState("4");
 
   useEffect(() => {
     function onKey(event) {
@@ -140,14 +153,94 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
     apply(editTable(document, layout.id, selected.id, { active: false, removed: true }, serviceState));
   }
 
+  function selectionIds() {
+    return [...new Set([selected?.id, ...pickedIds].filter(Boolean))];
+  }
+
+  function replaceTables(nextTables) {
+    apply({
+      ok: true,
+      document: {
+        ...document,
+        layouts: document.layouts.map((row) => (row.id === layout.id ? { ...row, tables: nextTables } : row)),
+      },
+    });
+  }
+
+  function replaceLayout(patch) {
+    apply({
+      ok: true,
+      document: {
+        ...document,
+        layouts: document.layouts.map((row) => (row.id === layout.id ? { ...row, ...patch } : row)),
+      },
+    });
+  }
+
+  function applySelection(result) {
+    if (!result.ok) {
+      setNotice(result.reason.replaceAll("_", " "));
+      return;
+    }
+    replaceTables(result.tables);
+  }
+
   function save() {
     saveLayoutDocument(layoutStorage, document);
     onSaved(document);
     setNotice("Layout saved in development storage.");
   }
 
+  function loadReference(file) {
+    if (!file) return;
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    image.onload = () => {
+      const scale = Math.min(1, 1000 / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      replaceLayout({ reference: localReference({ dataUrl: canvas.toDataURL("image/jpeg", 0.72) }) });
+      URL.revokeObjectURL(url);
+      setNotice("Reference image stays on this computer. It is not an architectural measurement.");
+    };
+    image.src = url;
+  }
+
   return (
     <div className="le-shell">
+      <header className="le-bar le-tools" aria-label="Floor designer">
+        <button type="button" aria-pressed={tool === "select"} onClick={() => setTool("select")}>Select</button>
+        <button type="button" aria-pressed={tool === "draw"} onClick={() => setTool("draw")}>Draw walls</button>
+        <button type="button" onClick={() => apply(addTable(document, layout.id))}>Add table</button>
+        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "left"))}>Align left</button>
+        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "right"))}>Align right</button>
+        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "top"))}>Align top</button>
+        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "center"))}>Align center</button>
+        <button type="button" onClick={() => applySelection(distributeTables(layout.tables, selectionIds(), "horizontal"))}>Distribute</button>
+        <label>
+          Grid columns
+          <input aria-label="Grid columns" inputMode="numeric" value={columns} onChange={(event) => setColumns(event.target.value)} />
+        </label>
+        <button type="button" onClick={() => applySelection(arrangeTables(layout.tables, selectionIds(), { columns: Number(columns) || 4 }))}>Arrange grid</button>
+        <button type="button" onClick={() => replaceTables(rotateTables(layout.tables, selectionIds(), 90))}>Rotate group</button>
+        <button type="button" onClick={() => setHistory(undoHistory)} disabled={!history.past.length}>Undo</button>
+        <button type="button" onClick={() => setHistory(redoHistory)} disabled={!history.future.length}>Redo</button>
+        <button type="button" onClick={save}>Save draft</button>
+        <label className="le-file">
+          Trace image
+          <input aria-label="Reference floor image" type="file" accept="image/*" onChange={(event) => loadReference(event.target.files?.[0])} />
+        </label>
+        <button type="button" onClick={() => {
+          const closed = closeOutline(layout.outline || emptyOutline());
+          if (!closed.ok) {
+            setNotice("Add at least three wall points before closing the outline.");
+            return;
+          }
+          replaceLayout({ outline: closed.outline });
+        }}>Close outline</button>
+      </header>
       <header className="le-bar">
         <strong>{layout.name}</strong>
         <button type="button" onClick={() => setHistory(undoHistory)} disabled={!history.past.length}>Undo</button>
@@ -264,22 +357,43 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
           state={serviceState}
           tables={layout.tables}
           areas={layout.areas || []}
+          outline={layout.outline}
+          reference={layout.reference}
+          drawMode={tool === "draw"}
           initialFit
           selectedLabel={selected?.label}
+          pickedLabels={layout.tables.filter((table) => pickedIds.includes(table.id)).map((table) => table.label)}
           showGrid={grid}
           showInactive
-          onSelect={(label) => {
+          onPlanPoint={(point) => replaceLayout({ outline: addOutlinePoint(layout.outline || emptyOutline(), point) })}
+          onSelect={(label, event) => {
             const table = layout.tables.find((row) => row.label === label);
-            if (table) setSelectedId(table.id);
+            if (!table) return;
+            if (event?.shiftKey) {
+              setPickedIds((ids) => (ids.includes(table.id) ? ids.filter((id) => id !== table.id) : [...ids, table.id]));
+              setSelectedId(table.id);
+              return;
+            }
+            setSelectedId(table.id);
+            setPickedIds([table.id]);
           }}
           onMove={(label, next) => {
             const table = layout.tables.find((row) => row.label === label);
             if (!table) return;
             setSelectedId(table.id);
-            const result = editTable(document, layout.id, table.id, {
-              x: snapValue(next.x, snap),
-              y: snapValue(next.y, snap),
-            }, serviceState);
+            const ids = pickedIds.includes(table.id) && pickedIds.length > 1 ? pickedIds : [table.id];
+            const dx = snapValue(next.x, snap) - Number(table.x);
+            const dy = snapValue(next.y, snap) - Number(table.y);
+            const moved = ids.length > 1
+              ? moveTables(layout.tables, ids, dx, dy)
+              : layout.tables.map((row) => (row.id === table.id ? { ...row, x: snapValue(next.x, snap), y: snapValue(next.y, snap) } : row));
+            const result = {
+              ok: true,
+              document: {
+                ...document,
+                layouts: document.layouts.map((row) => (row.id === layout.id ? { ...row, tables: moved } : row)),
+              },
+            };
             if (result.ok) setHistory((current) => ({ ...current, present: result.document }));
           }}
           onMoveArea={(areaId, next) => {
@@ -297,7 +411,7 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
           {!selected && <p>Select a table.</p>}
           {selected && (
             <form onSubmit={(event) => event.preventDefault()}>
-              <p>{selected.id}</p>
+              <p>Table {selected.label}</p>
               <label>
                 Table number
                 <input value={selected.label} disabled={Boolean(lock) || Boolean(serviceRow)} onChange={(event) => patch({ label: event.target.value })} />
@@ -403,6 +517,8 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
               <p>This combination is saved on the layout. Combine the open session from the host desk to hold the tables.</p>
             </form>
           )}
+          <details>
+            <summary>Published versions and history</summary>
           <h2>Published versions</h2>
           {(document.versions || []).length === 0 && <p>No published version yet.</p>}
           <ul>
@@ -420,6 +536,7 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
               <li key={`${entry.at}-${entry.action}`}>{entry.action} · {entry.entityId}</li>
             ))}
           </ul>
+          </details>
         </aside>
       </div>
     </div>

@@ -18,6 +18,10 @@ export default function FloorCanvas({
   onPullGuest,
   onResize,
   initialFit = false,
+  outline = null,
+  reference = null,
+  drawMode = false,
+  onPlanPoint = null,
 }) {
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
   const drag = useRef(null);
@@ -101,6 +105,14 @@ export default function FloorCanvas({
           className={showGrid ? "kh-world kh-grid" : "kh-world"}
           data-scale={view.scale}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+          onPointerDown={(event) => {
+            if (!drawMode || !onPlanPoint || event.target !== event.currentTarget) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            onPlanPoint({
+              x: ((event.clientX - rect.left) / rect.width) * 100,
+              y: ((event.clientY - rect.top) / rect.height) * 100,
+            });
+          }}
         >
           <svg className="kh-zones" viewBox="0 0 100 100" aria-hidden="true">
             {KHOBAR_ZONES.map((zone) => (
@@ -111,6 +123,31 @@ export default function FloorCanvas({
               return <text key={`${zone.id}-label`} x={x} y={Number(y) + 3}>{zone.name}</text>;
             })}
           </svg>
+          {reference?.dataUrl && !reference.hidden && (
+            <img
+              className="kh-reference"
+              alt=""
+              src={reference.dataUrl}
+              style={{
+                left: `${reference.x || 0}%`,
+                top: `${reference.y || 0}%`,
+                width: `${Math.max(10, (reference.scale || 1) * 40)}%`,
+                opacity: reference.opacity ?? 0.4,
+                transform: `rotate(${reference.rotation || 0}deg)`,
+              }}
+            />
+          )}
+          {outline?.points?.length > 0 && (
+            <svg className="kh-outline" viewBox="0 0 100 100" aria-hidden="true">
+              <polyline
+                points={outline.points.map((point) => `${point.x},${point.y}`).join(" ")}
+                fill={outline.closed ? "rgba(47, 107, 79, 0.16)" : "none"}
+                stroke="#d7c4a3"
+                strokeWidth="0.6"
+              />
+              {outline.closed && <polygon points={outline.points.map((point) => `${point.x},${point.y}`).join(" ")} />}
+            </svg>
+          )}
           {areas.map((area) => (
             <AreaBox key={area.id} area={area} onMove={onMoveArea} />
           ))}
@@ -270,7 +307,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
         combinedWith ? `Combined with ${combinedWith}` : null,
       ].filter(Boolean).join(". ")}
       style={{ left: `${table.x}%`, top: `${table.y}%`, width: table.w ? `${Math.max(40, table.w * 10)}px` : undefined, height: table.h ? `${Math.max(40, table.h * 10)}px` : undefined, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)` }}
-      onClick={() => onSelect(table.label)}
+      onClick={(event) => onSelect(table.label, event)}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}

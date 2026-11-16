@@ -2,27 +2,27 @@
 .pos * { box-sizing: border-box; }
 
 .pos {
-  --pos-ink: #1c1915;
-  --pos-ink-soft: #514a43;
-  --pos-cream: #f4f0e8;
-  --pos-paper: #fbfaf7;
-  --pos-card: #ffffff;
-  --pos-line: #e4ddd2;
-  --pos-forest: #1a3f31;
-  --pos-forest-deep: #132e24;
-  --pos-on-forest: #f8f6f2;
-  --pos-free: #146334;
-  --pos-dining: #8c3b10;
-  --pos-seated: #6e4908;
-  --pos-warn: #7a4008;
-  --pos-danger: #8e2f28;
-  --pos-notice-bg: #fff4e0;
-  --pos-notice-ink: #6a3a00;
-  --pos-alert-bg: #f8ebe6;
-  --pos-alert-ink: #7a2e22;
-  --pos-free-border: #187a3e;
-  --pos-dining-border: #b84e18;
-  --pos-seated-border: #8d6810;
+  --pos-ink: #f4f0e8;
+  --pos-ink-soft: #c4bbb0;
+  --pos-cream: #161513;
+  --pos-paper: #1c1b19;
+  --pos-card: #242220;
+  --pos-line: #3c3833;
+  --pos-forest: #9ed8b8;
+  --pos-forest-deep: #214936;
+  --pos-on-forest: #f7fbf8;
+  --pos-free: #8fd4ae;
+  --pos-dining: #f0c08a;
+  --pos-seated: #e7d39a;
+  --pos-warn: #f0c08a;
+  --pos-danger: #f0b2aa;
+  --pos-notice-bg: #2a2418;
+  --pos-notice-ink: #f6edd8;
+  --pos-alert-bg: #3a2422;
+  --pos-alert-ink: #f6d2cc;
+  --pos-free-border: #8fd4ae;
+  --pos-dining-border: #e0a15a;
+  --pos-seated-border: #e7d39a;
   height: 100vh;
   height: 100dvh;
   display: flex;
@@ -361,7 +361,7 @@
   font-weight: 700;
 }
 .pos button.pos-chip[aria-pressed="true"] {
-  background: var(--pos-forest);
+  background: var(--pos-forest-deep);
   border-color: var(--pos-forest);
 }
 .pos-tax-row { color: var(--pos-ink-soft); font-size: 14px; }
@@ -398,7 +398,7 @@
   min-height: 62px;
   border: 0;
   border-radius: 12px;
-  background: var(--pos-forest);
+  background: var(--pos-forest-deep);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -443,7 +443,7 @@
 }
 .pos .pos-cats button[aria-pressed="true"],
 .pos button.pos-back {
-  background: var(--pos-forest);
+  background: var(--pos-forest-deep);
   border-color: var(--pos-forest);
 }
 .pos-menu-scroll { flex: 1; min-height: 0; overflow: auto; }
@@ -581,7 +581,7 @@
   min-height: 48px;
   border-radius: 12px;
   border: 0;
-  background: var(--pos-forest);
+  background: var(--pos-forest-deep);
   font-weight: 750;
 }
 .pos button.pos-cancel {

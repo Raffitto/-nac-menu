@@ -90,6 +90,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       return "immediate";
     }
   });
+  const [listWidth, setListWidth] = useState(30);
   const [phone, setPhone] = useState("");
   const [area, setArea] = useState("indoor");
   const [duration, setDuration] = useState("90");
@@ -665,7 +666,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           <button type="button" className="svc-primary" onClick={() => openDraft("book")}>Add reservation</button>
         </div>
       </header>
-      <div className="desk-body">
+      <div className="desk-body" style={{ gridTemplateColumns: `minmax(220px, ${listWidth}%) 8px minmax(0, 1fr)` }}>
         <aside className="desk-list" aria-label="Reservations">
           {GROUPS.map(([id, label, match]) => {
             const rows = visibleReservations.filter(match);
@@ -774,6 +775,28 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
             </ul>
           </section>
         </aside>
+        <div
+          className="desk-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize reservation list"
+          onPointerDown={(event) => {
+            const body = event.currentTarget.parentElement;
+            const bounds = body.getBoundingClientRect();
+            const startX = event.clientX;
+            const start = listWidth;
+            function move(ev) {
+              const next = start + ((ev.clientX - startX) / bounds.width) * 100;
+              setListWidth(Math.min(46, Math.max(22, next)));
+            }
+            function up() {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+            }
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+          }}
+        />
         <section className="desk-floor" aria-label="Restaurant floor">
           <div className="desk-floor-tools">
             {(seatPrompt || seatPickIds.length > 0) ? (

@@ -53,6 +53,12 @@ export default function ManagerDashboard({
     metric("Open bills", unpaid.length),
     metric("Unverified capacities", unverified.length),
   ];
+  const catalogue = Array.isArray(orderMenu) ? orderMenu : (orderMenu?.lines || []);
+  const assignments = state.itemStations || [];
+  const unassignedProducts = catalogue.filter((line) => line.itemId && !assignments.some((row) => row.catalogueItemId === line.itemId));
+  const unassignedItems = (state.orders || []).flatMap((order) => (order.items || []).filter((item) => item.routing === "unassigned" && item.status !== "cancelled"));
+  if (catalogue.length) overview.push(metric("Products without a station", unassignedProducts.length));
+  if (unassignedItems.length) overview.push(metric("Unassigned orders", unassignedItems.length));
 
   return (
     <div className="mgr-board" data-testid="manager-board">
@@ -249,15 +255,20 @@ function StationAssignments({ restaurant, orderMenu, dispatch }) {
   const [itemId, setItemId] = useState("");
   const [stationId, setStationId] = useState(stations[0]?.id || "");
   const catalogue = Array.isArray(orderMenu) ? orderMenu : (orderMenu?.lines || []);
+  const unassignedOnly = query.startsWith("unassigned:");
+  const needle = unassignedOnly ? "" : query.trim().toLowerCase();
   const choices = catalogue
-    .filter((line) => String(line.name || "").toLowerCase().includes(query.trim().toLowerCase()))
-    .slice(0, 20);
+    .filter((line) => {
+      if (unassignedOnly && assignments.some((row) => row.catalogueItemId === line.itemId)) return false;
+      return String(line.name || "").toLowerCase().includes(needle);
+    })
+    .slice(0, 40);
   if (!dispatch) return null;
 
   return (
-    <section className="svc-card" aria-label="Preparation stations">
-      <h2>Preparation stations</h2>
-      <p className="svc-gap">Assignments are explicit for this branch. A menu category does not choose a station. Nothing is sent to a printer.</p>
+      <section className="svc-card" aria-label="Kitchen routing">
+      <h2>Kitchen routing</h2>
+      <p className="svc-gap">A product stays Unassigned until a manager saves a station for this branch. A category name does not choose a station.</p>
       {stations.length === 0 && <p>No preparation station is configured.</p>}
       <ul className="svc-list">
         {stations.map((station) => (
@@ -267,7 +278,14 @@ function StationAssignments({ restaurant, orderMenu, dispatch }) {
         ))}
       </ul>
       <PendingItems restaurant={restaurant} stations={stations} dispatch={dispatch} />
-      <p>{catalogue.filter((line) => line.itemId && !assignments.some((row) => row.catalogueItemId === line.itemId)).length} products have no preparation station.</p>
+      <p>{catalogue.length ? `${catalogue.filter((line) => line.itemId && !assignments.some((row) => row.catalogueItemId === line.itemId)).length} products have no preparation station.` : "Product list is not loaded."}</p>
+      <label>
+        Show
+        <select aria-label="Station filter" value={query.startsWith("unassigned:") ? "unassigned" : "search"} onChange={(event) => setQuery(event.target.value === "unassigned" ? "unassigned:" : "")}>
+          <option value="search">Search</option>
+          <option value="unassigned">Unassigned only</option>
+        </select>
+      </label>
       <form onSubmit={(event) => {
         event.preventDefault();
         dispatch("createStation", { code, name }, "Station saved for this branch.");
