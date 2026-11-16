@@ -24,7 +24,7 @@ function viewCode(station) {
 
 function RouteControl({ item, stations, dispatch }) {
   const active = (stations || []).filter((station) => station.active !== false);
-  const [stationId, setStationId] = useState(active[0]?.id || "");
+  const [stationId, setStationId] = useState("");
   return (
     <form onSubmit={(event) => {
       event.preventDefault();
@@ -78,7 +78,6 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
     <div className="svc-kitchen">
       <header className="svc-card">
         <h2>Kitchen display</h2>
-        <p className="svc-gap">A ticket appears on a station only when that station was saved with the item. Sending the same item again does not create a second charge.</p>
         <div className="svc-stations" role="group" aria-label="Preparation stations">
           {[...views.entries()].map(([code, name]) => (
             <button key={code} type="button" aria-pressed={selected === code} onClick={() => setStationCode(code)}>{name}</button>
@@ -87,7 +86,6 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
             Unassigned{pending.length ? ` ${pending.length}` : ""}
           </button>
         </div>
-        <p className="svc-gap">Items without a configured station stay in Unassigned until a manager routes them.</p>
         {duplicates > 0 && (
           <p role="alert">{duplicates} duplicate ticket ids were hidden. The service keeps one ticket per order.</p>
         )}
@@ -124,7 +122,6 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
           return (
             <section key={column.id} aria-label={`${column.label} tickets`}>
               <h3>{column.label}</h3>
-              <p className="svc-gap">{column.hint}</p>
               {rows.length === 0 && <p>No {column.label.toLowerCase()} tickets.</p>}
               {rows.map((ticket) => {
                 const { session, table, order } = ticketTable(state, ticket);
@@ -181,7 +178,6 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
                         </li>
                       ))}
                     </ul>
-                    <p className="svc-gap">Each item keeps its own status. Cancelling an item needs a manager. Nothing is sent to a printer.</p>
                     <div className="svc-actions">
                       <button
                         type="button"

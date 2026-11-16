@@ -506,14 +506,29 @@
   background-image: linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.12) 1px, transparent 1px);
   background-size: 32px 32px;
 }
-.le-shell { display: grid; gap: 8px; }
+.le-shell { display: flex; flex-direction: column; gap: 8px; flex: 1 1 0; height: auto; min-height: 0; max-height: 100%; overflow: hidden; }
+.le-tools { flex-wrap: wrap; }
+.le-menu, .le-more { min-width: 0; }
+.le-menu > summary, .le-more > summary { cursor: pointer; }
+.le-body { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) minmax(220px, 280px); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 8px; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.le-list, .le-props { height: auto; min-height: 0; max-height: 100%; overflow: auto; -webkit-overflow-scrolling: touch; background: #1c1b19; color: #f4f0e8; border: 1px solid #3c3833; border-radius: 12px; padding: 10px; }
+.kh-zones-edit polygon { fill: rgba(47, 107, 79, 0.16); stroke: #d7c4a3; stroke-width: 0.7; cursor: move; }
+.kh-zones-edit polygon.is-selected { stroke: #f4f0e8; }
+.kh-vertex { fill: #f4f0e8; stroke: #161513; cursor: grab; }
+.kh-marquee { position: absolute; border: 1px solid #d7c4a3; background: rgba(215, 196, 163, 0.16); pointer-events: none; }
+.pos-line-status { font-size: 12px; color: #b7b1a6; }
+.pos-course { display: flex; justify-content: space-between; border-top: 1px solid #3c3833; padding-top: 8px; color: #d7c4a3; list-style: none; }
+.pos-section { margin: 12px 0 6px; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: #d7c4a3; }
+.pos-course-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .le-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.le-body { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) minmax(220px, 280px); align-items: start; gap: 8px; }
-.le-list, .le-props { max-height: 72vh; overflow: auto; background: #1c1b19; color: #f4f0e8; border: 1px solid #3c3833; border-radius: 12px; padding: 10px; }
 .le-list ul, .le-props ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .svc .le-bar button, .svc .le-list button, .svc .le-props button { width: auto; }
-@media (max-width: 900px) {
+.le-body .kh-floor-wrap { min-height: 0; height: 100%; max-height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.le-body .kh-viewport { flex: 1 1 0; height: auto; min-height: 0; max-height: 100%; }
+@media (max-width: 780px) {
   .le-body { grid-template-columns: 1fr; }
+  .le-body .kh-floor-wrap { order: -1; height: 48vh; }
+  .le-list, .le-props { max-height: 28vh; height: auto; }
 }
 
 .svc-live {

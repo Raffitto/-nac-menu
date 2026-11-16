@@ -452,7 +452,7 @@ export default function ServiceShell({
   }
 
   return (
-    <div className={`svc${!editing ? " svc-live" : ""}`} data-testid="restaurant-sim" data-branch={branchId} data-revision={revision} data-role={role}>
+    <div className="svc svc-live" data-testid="restaurant-sim" data-branch={branchId} data-revision={revision} data-role={role}>
       <header className="svc-header">
         <div className="svc-brand">
           <p className="svc-kicker">NAC</p>

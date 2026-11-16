@@ -12,6 +12,17 @@ import {
   tableStatusLabel,
   ticketForOrder,
 } from "./serviceShared";
+import { presentLines, sectionGroups } from "./posCatalogue";
+
+const COURSE_PRESETS = ["Drinks", "Appetizers", "Mains", "Desserts"];
+
+function guestStatus(status) {
+  if (status === "queued" || status === "ordered" || status === "accepted") return "Sent";
+  if (status === "preparing" || status === "assigned") return "Preparing";
+  if (status === "ready") return "Ready";
+  if (status === "served") return "Served";
+  return statusLabel(status);
+}
 
 function CatalogueNotes({ menu }) {
   return (
@@ -93,6 +104,10 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const [drafts, setDrafts] = useState([]);
   const [sending, setSending] = useState(false);
   const [config, setConfig] = useState(null);
+  const [sortMode, setSortMode] = useState("menu");
+  const [sectionName, setSectionName] = useState("");
+  const [course, setCourse] = useState("Appetizers");
+  const [courses, setCourses] = useState(COURSE_PRESETS);
 
   const selected = state.tables.find((table) => table.id === selectedId)
     || state.tables.find((table) => table.label === selectedLabel && !table.removed)
@@ -129,17 +144,17 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const occupied = state.tables.filter((table) => ["assigned", "occupied", "combined"].includes(table.status) && !table.removed);
   const openTables = state.tables.filter((table) => table.status === "open" && !table.removed && table.active !== false);
   const categories = useMemo(() => categoriesFrom(menu.lines || []), [menu.lines]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (menu.lines || []).filter((line) => {
-      if (categoryId) {
-        const id = String(line.categoryId || line.categoryName || "menu");
-        if (id !== categoryId) return false;
-      }
-      if (!q) return true;
-      return String(line.name || "").toLowerCase().includes(q);
-    });
-  }, [menu.lines, categoryId, query]);
+  const filtered = useMemo(() => presentLines(menu.lines || [], {
+    categoryId,
+    sectionName,
+    query,
+    sort: sortMode,
+    dedupe: !categoryId,
+  }), [menu.lines, categoryId, sectionName, query, sortMode]);
+  const menuGroups = useMemo(
+    () => (sortMode === "menu" && categoryId ? sectionGroups(filtered) : [{ name: "", lines: filtered }]),
+    [filtered, sortMode, categoryId],
+  );
   const showCategories = shelf === "categories" && !query.trim() && categories.length > 1;
   const posOpen = view === "pos" && selected;
   const configGroups = config ? modifierGroups(config.line) : [];
@@ -248,6 +263,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       modifierIds: config.modifierIds,
       modifiers: mods,
       instructions: config.instructions.trim(),
+      course,
+      held: false,
       unitPrice: unit,
       linePrice: unit * quantity,
       status: "draft",
@@ -262,18 +279,20 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     setDrafts((prev) => prev.filter((row) => row.id !== id));
   }
 
-  async function sendToKitchen() {
-    if (!session || !sessionDrafts.length || sending) return;
+  async function sendRows(rows, doneMessage) {
+    if (!session || !rows.length || sending) return;
     setSending(true);
-    const pending = [...sessionDrafts];
     let failed = null;
-    for (const row of pending) {
+    for (const row of rows) {
+      const courseLabel = `Course: ${row.course || "Mains"}`;
+      const note = String(row.instructions || "").trim();
+      const instructions = note.includes(courseLabel) ? note : (note ? `${courseLabel}. ${note}` : courseLabel);
       let result = dispatch(
         "addItem",
         [session.id, {
           itemId: row.itemId,
           modifierIds: row.modifierIds,
-          instructions: row.instructions,
+          instructions,
           quantity: row.quantity,
           clientKey: row.clientKey,
           preparationId: row.modifierIds.find((id) => ["fried", "scrambled", "poached"].includes(id)) || "",
@@ -292,7 +311,22 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       report(`${failed} could not be sent. Other unsent items stay on the ticket.`);
       return;
     }
-    report("Unsent items were sent to the kitchen on one ticket.");
+    report(doneMessage);
+  }
+
+  function sendToKitchen() {
+    return sendRows(sessionDrafts.filter((row) => !row.held), "Unheld items were sent. Held courses stay on the ticket.");
+  }
+
+  function holdCourse(name) {
+    setDrafts((prev) => prev.map((row) => (row.sessionId === session?.id && row.course === name ? { ...row, held: true } : row)));
+  }
+
+  function fireCourse(name) {
+    return sendRows(
+      sessionDrafts.filter((row) => row.course === name),
+      `${name} fired. The same send does not create a second charge.`,
+    );
   }
 
   function requestBill() {
@@ -404,11 +438,34 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             </div>
 
             <h3>Ticket</h3>
+            <div className="pos-course-bar">
+              <label>
+                Course
+                <select aria-label="Course" value={course} onChange={(event) => setCourse(event.target.value)}>
+                  {courses.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => {
+                const name = window.prompt("Course name");
+                const trimmed = String(name || "").trim();
+                if (!trimmed || courses.includes(trimmed)) return;
+                setCourses((current) => [...current, trimmed]);
+                setCourse(trimmed);
+              }}>Add course</button>
+              <button type="button" onClick={() => holdCourse(course)}>Hold {course}</button>
+              <button type="button" onClick={() => fireCourse(course)}>Fire {course}</button>
+            </div>
             {!sessionDrafts.length && (!order || order.items.length === 0) && (
               <p>No items yet. Choose a category, then a dish.</p>
             )}
 
             <ul className="pos-lines">
+              {courses.filter((name) => sessionDrafts.some((row) => row.course === name)).map((name) => (
+                <li key={`course-${name}`} className="pos-course">
+                  <strong>{name}</strong>
+                  <span>{sessionDrafts.some((row) => row.course === name && row.held) ? "Held" : "Not sent"}</span>
+                </li>
+              ))}
               {sessionDrafts.map((row) => (
                 <li key={row.id} className="is-draft">
                   <div className="pos-line-main">
@@ -418,8 +475,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                   {row.modifiers.length > 0 && (
                     <span className="pos-line-meta">{row.modifiers.map((modifier) => modifier.name).join(", ")}</span>
                   )}
-                  {row.instructions ? <span className="pos-line-meta">Note: {row.instructions}</span> : null}
-                  <span className="pos-line-status">Unsent</span>
+                  {row.instructions ? <span className="pos-line-meta">{row.instructions}</span> : null}
+                  <span className="pos-line-status">{row.held ? "Held" : "Not sent"} · {row.course}</span>
                   <button type="button" className="pos-line-remove" onClick={() => removeDraft(row.id)}>Remove</button>
                 </li>
               ))}
@@ -432,8 +489,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                   {item.modifiers?.length > 0 && (
                     <span className="pos-line-meta">{item.modifiers.map((modifier) => modifier.name).join(", ")}</span>
                   )}
-                  {item.instructions ? <span className="pos-line-meta">Instruction: {item.instructions}</span> : null}
-                  <span className="svc-status" data-status={item.status}>{statusLabel(item.status)}</span>
+                  {item.instructions ? <span className="pos-line-meta">{item.instructions}</span> : null}
+                  <span className="pos-line-status">{guestStatus(item.status)}</span>
                 </li>
               ))}
             </ul>
@@ -451,7 +508,10 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                   disabled={!sessionDrafts.length || sending || !session}
                   onClick={sendToKitchen}
                 >
-                  {sending ? "Sending…" : "Send to Kitchen"}
+                  {sending ? "Sending…" : "Send now"}
+                </button>
+                <button type="button" disabled={!sessionDrafts.length || sending} onClick={() => sendRows(sessionDrafts, "Remaining items were sent.")}>
+                  Send remaining
                 </button>
                 <button type="button" disabled>
                   Print
@@ -499,6 +559,25 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                   placeholder="Search products"
                 />
               </label>
+              <label>
+                Sort
+                <select aria-label="Menu sort" value={sortMode} onChange={(event) => setSortMode(event.target.value)}>
+                  <option value="menu">Menu order</option>
+                  <option value="az">A–Z</option>
+                  <option value="za">Z–A</option>
+                </select>
+              </label>
+              {categoryId && (
+                <label>
+                  Section
+                  <select aria-label="Menu section" value={sectionName} onChange={(event) => setSectionName(event.target.value)}>
+                    <option value="">All sections</option>
+                    {sectionGroups((menu.lines || []).filter((line) => String(line.categoryId || line.categoryName || "menu") === categoryId)).map((group) => (
+                      <option key={group.name} value={group.name}>{group.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <CatalogueNotes menu={menu} />
 
@@ -524,41 +603,45 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             ) : (
               <>
                 {filtered.length === 0 && <p>No orderable products are available.</p>}
-                <ul className="pos-grid">
-                  {filtered.map((line) => (
-                    <li key={line.itemId}>
-                      <button
-                        type="button"
-                        className={`pos-tile${!line.orderable ? " is-blocked" : ""}`}
-                        disabled={!session}
-                        onClick={() => openProduct(line)}
-                      >
-                        <span className="pos-art"><ProductArt image={line.image} name={line.name} /></span>
-                        <span className="pos-tile-name">{line.name}</span>
-                        <span className="pos-tile-price">{money(line.price)}</span>
-                        {!line.orderable && <span className="pos-tile-warn">Not on service menu</span>}
-                      </button>
-                      <h3 className="svc-sr">{line.name}</h3>
-                      {!line.orderable && (
-                        <p className="svc-gap">
-                          This catalogue item is not in the simulated service menu, so it cannot be sent.
-                        </p>
-                      )}
-                      {!session && line.orderable && (
-                        <p className="svc-gap">Open the dining session before sending.</p>
-                      )}
-                      {/* Compatibility controls for workflow tests — visually compact */}
-                      <button
-                        type="button"
-                        className="pos-send"
-                        disabled={!session || !line.orderable}
-                        onClick={() => openProduct(line)}
-                      >
-                        {order?.items?.length || sessionDrafts.length ? `Add ${line.name}` : `Send ${line.name}`}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                {menuGroups.map((group) => (
+                  <div key={group.name || "products"}>
+                    {group.name ? <h3 className="pos-section">{group.name}</h3> : null}
+                    <ul className="pos-grid">
+                      {group.lines.map((line) => (
+                        <li key={line.itemId}>
+                          <button
+                            type="button"
+                            className={`pos-tile${!line.orderable ? " is-blocked" : ""}`}
+                            disabled={!session}
+                            onClick={() => openProduct(line)}
+                          >
+                            <span className="pos-art"><ProductArt image={line.image} name={line.name} /></span>
+                            <span className="pos-tile-name">{line.name}</span>
+                            <span className="pos-tile-price">{money(line.price)}</span>
+                            {!line.orderable && <span className="pos-tile-warn">Not on service menu</span>}
+                          </button>
+                          <h3 className="svc-sr">{line.name}</h3>
+                          {!line.orderable && (
+                            <p className="svc-gap">
+                              This catalogue item is not in the simulated service menu, so it cannot be sent.
+                            </p>
+                          )}
+                          {!session && line.orderable && (
+                            <p className="svc-gap">Open the dining session before sending.</p>
+                          )}
+                          <button
+                            type="button"
+                            className="pos-send"
+                            disabled={!session || !line.orderable}
+                            onClick={() => openProduct(line)}
+                          >
+                            {order?.items?.length || sessionDrafts.length ? `Add ${line.name}` : `Send ${line.name}`}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </>
             )}
           </section>

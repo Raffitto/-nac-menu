@@ -14,6 +14,8 @@ export function orderingMenuForBranch(branchId) {
     image: line.image || null,
     categoryId: line.categoryId || null,
     categoryName: line.categoryName || "Menu",
+    sectionName: line.sectionName || "",
+    sectionSort: line.sectionSort ?? 999,
     calories: line.calories ?? null,
   }));
 }
@@ -30,6 +32,8 @@ export default function RestaurantSim({ databaseMode = false }) {
       image: row.image,
       categoryId: row.categoryId,
       categoryName: row.categoryName,
+      sectionName: row.sectionName,
+      sectionSort: row.sectionSort,
       calories: row.calories,
     })),
     [menu],

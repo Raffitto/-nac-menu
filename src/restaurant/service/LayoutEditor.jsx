@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import FloorCanvas from "./FloorCanvas";
 import {
   activeLayout,
@@ -29,14 +29,30 @@ import {
   alignTablesTo,
   arrangeTables,
   closeOutline,
+  deleteZoneVertex,
   distributeTables,
   emptyOutline,
+  insertZoneVertex,
   localReference,
   moveTables,
   rotateTables,
+  zonesFromPlan,
 } from "./floorGeometry";
+import { KHOBAR_ZONES } from "../layouts/khobarFloor";
 
 const ZONES = ["indoor", "outdoor", "bar", "kitchen", "waiting"];
+
+function pointInPolygon(x, y, points) {
+  let inside = false;
+  for (let index = 0, previous = points.length - 1; index < points.length; previous = index++) {
+    const current = points[index];
+    const prior = points[previous];
+    const crosses = (current.y > y) !== (prior.y > y)
+      && x < ((prior.x - current.x) * (y - current.y)) / ((prior.y - current.y) || 1) + current.x;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
 
 export default function LayoutEditor({ serviceState, layoutStorage, initialDocument, onClose, onSaved, onOperate, databaseMode = false }) {
   const [history, setHistory] = useState(() => createHistory(initialDocument || defaultLayoutDocument()));
@@ -55,6 +71,11 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
   const [pickedIds, setPickedIds] = useState([]);
   const [tool, setTool] = useState("select");
   const [columns, setColumns] = useState("4");
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [selectedZoneId, setSelectedZoneId] = useState("indoor");
+  const [vertexIndex, setVertexIndex] = useState(0);
+  const zoneBaseline = useRef(null);
+  const planZones = layout.zones?.length ? layout.zones : zonesFromPlan(KHOBAR_ZONES);
 
   useEffect(() => {
     function onKey(event) {
@@ -185,6 +206,34 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
     replaceTables(result.tables);
   }
 
+  function chooseTable(table, additive) {
+    const grouped = table.designGroupId
+      ? layout.tables.filter((row) => row.designGroupId === table.designGroupId).map((row) => row.id)
+      : [table.id];
+    setSelectedId(table.id);
+    setPickedIds((ids) => {
+      if (!additive) return grouped;
+      const present = grouped.every((id) => ids.includes(id));
+      return present ? ids.filter((id) => !grouped.includes(id)) : [...new Set([...ids, ...grouped])];
+    });
+  }
+
+  function stageZones(next, commit) {
+    const documentNext = {
+      ...document,
+      layouts: document.layouts.map((row) => (row.id === layout.id ? { ...row, zones: next } : row)),
+    };
+    setHistory((current) => {
+      if (!commit) {
+        if (!zoneBaseline.current) zoneBaseline.current = current.present;
+        return { ...current, present: documentNext };
+      }
+      const base = zoneBaseline.current || current.present;
+      zoneBaseline.current = null;
+      return commitHistory({ ...current, present: base }, documentNext);
+    });
+  }
+
   function save() {
     saveLayoutDocument(layoutStorage, document);
     onSaved(document);
@@ -212,22 +261,56 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
     <div className="le-shell">
       <header className="le-bar le-tools" aria-label="Floor designer">
         <button type="button" aria-pressed={tool === "select"} onClick={() => setTool("select")}>Select</button>
+        <button type="button" aria-pressed={multiSelect} onClick={() => setMultiSelect((value) => !value)}>Multi-select</button>
+        <span>{pickedIds.length} tables selected</span>
+        <button type="button" onClick={() => setPickedIds(layout.tables.map((table) => table.id))}>Select all</button>
+        <button type="button" onClick={() => setPickedIds([])}>Clear</button>
         <button type="button" aria-pressed={tool === "draw"} onClick={() => setTool("draw")}>Draw walls</button>
         <button type="button" onClick={() => apply(addTable(document, layout.id))}>Add table</button>
-        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "left"))}>Align left</button>
-        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "right"))}>Align right</button>
-        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "top"))}>Align top</button>
-        <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "center"))}>Align center</button>
-        <button type="button" onClick={() => applySelection(distributeTables(layout.tables, selectionIds(), "horizontal"))}>Distribute</button>
-        <label>
-          Grid columns
-          <input aria-label="Grid columns" inputMode="numeric" value={columns} onChange={(event) => setColumns(event.target.value)} />
-        </label>
-        <button type="button" onClick={() => applySelection(arrangeTables(layout.tables, selectionIds(), { columns: Number(columns) || 4 }))}>Arrange grid</button>
-        <button type="button" onClick={() => replaceTables(rotateTables(layout.tables, selectionIds(), 90))}>Rotate group</button>
+        <details className="le-menu">
+          <summary>Arrange</summary>
+          <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "left"))}>Align left</button>
+          <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "right"))}>Align right</button>
+          <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "top"))}>Align top</button>
+          <button type="button" onClick={() => applySelection(alignTablesTo(layout.tables, selectionIds(), "center"))}>Align center</button>
+          <button type="button" onClick={() => applySelection(distributeTables(layout.tables, selectionIds(), "horizontal"))}>Distribute</button>
+          <button type="button" onClick={() => applySelection(arrangeTables(layout.tables, selectionIds(), { columns: 1, gapX: 0, gapY: 8, originX: 12, originY: 18 }))}>Rows</button>
+          <button type="button" onClick={() => applySelection(arrangeTables(layout.tables, selectionIds(), { columns: Math.max(selectionIds().length, 1), gapX: 8, gapY: 0, originX: 12, originY: 18 }))}>Columns</button>
+          <label>
+            Grid columns
+            <input aria-label="Grid columns" inputMode="numeric" value={columns} onChange={(event) => setColumns(event.target.value)} />
+          </label>
+          <button type="button" onClick={() => applySelection(arrangeTables(layout.tables, selectionIds(), { columns: Number(columns) || 4 }))}>Arrange grid</button>
+          <button type="button" onClick={() => replaceTables(rotateTables(layout.tables, selectionIds(), 90))}>Rotate group</button>
+          <button type="button" onClick={() => {
+            const groupId = `design-${Date.now()}`;
+            replaceTables(layout.tables.map((table) => (pickedIds.includes(table.id) ? { ...table, designGroupId: groupId } : table)));
+          }}>Group</button>
+          <button type="button" onClick={() => replaceTables(layout.tables.map((table) => (pickedIds.includes(table.id) ? { ...table, designGroupId: null } : table)))}>Ungroup</button>
+          <button type="button" onClick={() => {
+            const zone = planZones.find((row) => row.id === selectedZoneId);
+            if (!zone) return;
+            setPickedIds(layout.tables.filter((table) => pointInPolygon(Number(table.x), Number(table.y), zone.points)).map((table) => table.id));
+          }}>Select in zone</button>
+          <button type="button" onClick={() => {
+            const inserted = insertZoneVertex(planZones, selectedZoneId, vertexIndex);
+            stageZones(inserted, true);
+            setVertexIndex(vertexIndex + 1);
+          }}>Insert corner</button>
+          <button type="button" onClick={() => {
+            const removed = deleteZoneVertex(planZones, selectedZoneId, vertexIndex);
+            if (!removed.ok) setNotice("A wall outline needs at least three corners.");
+            else stageZones(removed.zones, true);
+          }}>Delete corner</button>
+        </details>
         <button type="button" onClick={() => setHistory(undoHistory)} disabled={!history.past.length}>Undo</button>
         <button type="button" onClick={() => setHistory(redoHistory)} disabled={!history.future.length}>Redo</button>
         <button type="button" onClick={save}>Save draft</button>
+      </header>
+      <details className="le-more">
+        <summary>Layout settings</summary>
+      <header className="le-bar">
+        <strong>{layout.name}</strong>
         <label className="le-file">
           Trace image
           <input aria-label="Reference floor image" type="file" accept="image/*" onChange={(event) => loadReference(event.target.files?.[0])} />
@@ -240,9 +323,6 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
           }
           replaceLayout({ outline: closed.outline });
         }}>Close outline</button>
-      </header>
-      <header className="le-bar">
-        <strong>{layout.name}</strong>
         <button type="button" onClick={() => setHistory(undoHistory)} disabled={!history.past.length}>Undo</button>
         <button type="button" onClick={() => setHistory(redoHistory)} disabled={!history.future.length}>Redo</button>
         <button type="button" onClick={() => apply(addTable(document, layout.id))}>Add table</button>
@@ -271,6 +351,7 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
         <button type="button" onClick={() => setHistory(createHistory(defaultLayoutDocument()))}>Restore default</button>
         <button type="button" onClick={onClose}>Close editor</button>
       </header>
+      </details>
       {notice && <p role="status">{notice}</p>}
       <div className="le-body">
         <aside className="le-list" aria-label="Layout tables">
@@ -360,6 +441,16 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
           outline={layout.outline}
           reference={layout.reference}
           drawMode={tool === "draw"}
+          wallEdit
+          zones={planZones}
+          selectedZoneId={selectedZoneId}
+          multiSelect={multiSelect}
+          onSelectZone={setSelectedZoneId}
+          onZones={stageZones}
+          onMarquee={(labels) => {
+            const ids = layout.tables.filter((table) => labels.includes(table.label)).map((table) => table.id);
+            setPickedIds((current) => [...new Set([...current, ...ids])]);
+          }}
           initialFit
           selectedLabel={selected?.label}
           pickedLabels={layout.tables.filter((table) => pickedIds.includes(table.id)).map((table) => table.label)}
@@ -369,13 +460,7 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
           onSelect={(label, event) => {
             const table = layout.tables.find((row) => row.label === label);
             if (!table) return;
-            if (event?.shiftKey) {
-              setPickedIds((ids) => (ids.includes(table.id) ? ids.filter((id) => id !== table.id) : [...ids, table.id]));
-              setSelectedId(table.id);
-              return;
-            }
-            setSelectedId(table.id);
-            setPickedIds([table.id]);
+            chooseTable(table, Boolean(event?.shiftKey) || multiSelect);
           }}
           onMove={(label, next) => {
             const table = layout.tables.find((row) => row.label === label);

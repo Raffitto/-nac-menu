@@ -116,6 +116,96 @@ export function rotateTables(tables, ids, degrees = 90) {
   ));
 }
 
+export function zonesFromPlan(zones = []) {
+  return (zones || []).map((zone) => {
+    if (Array.isArray(zone.points)) {
+      return {
+        id: zone.id,
+        name: zone.name || zone.label || "Zone",
+        points: zone.points.map((point) => ({ x: clamp(point.x), y: clamp(point.y) })),
+      };
+    }
+    const points = String(zone.points || "").trim().split(/\s+/).filter(Boolean).map((pair) => {
+      const [x, y] = pair.split(",").map(Number);
+      return { x: clamp(x), y: clamp(y) };
+    });
+    return { id: zone.id, name: zone.name || "Zone", points };
+  }).filter((zone) => zone.points.length >= 3);
+}
+
+function sameCorner(left, right) {
+  return Math.abs(Number(left?.x) - Number(right?.x)) < 0.8 && Math.abs(Number(left?.y) - Number(right?.y)) < 0.8;
+}
+
+export function moveZoneVertex(zones, zoneId, index, point) {
+  const zone = (zones || []).find((row) => row.id === zoneId);
+  const origin = zone?.points?.[index];
+  if (!origin) return zones || [];
+  const next = { x: clamp(point?.x), y: clamp(point?.y) };
+  return (zones || []).map((row) => ({
+    ...row,
+    points: row.points.map((vertex, vertexIndex) => {
+      const selected = row.id === zoneId && vertexIndex === index;
+      if (selected || sameCorner(vertex, origin)) return next;
+      return vertex;
+    }),
+  }));
+}
+
+export function moveZoneSegment(zones, zoneId, index, dx, dy) {
+  const zone = (zones || []).find((row) => row.id === zoneId);
+  if (!zone) return zones || [];
+  const nextIndex = (index + 1) % zone.points.length;
+  const start = zone.points[index];
+  const end = zone.points[nextIndex];
+  return (zones || []).map((row) => ({
+    ...row,
+    points: row.points.map((vertex) => {
+      if (sameCorner(vertex, start) || sameCorner(vertex, end)) {
+        return { x: clamp(Number(vertex.x) + Number(dx || 0)), y: clamp(Number(vertex.y) + Number(dy || 0)) };
+      }
+      return vertex;
+    }),
+  }));
+}
+
+export function moveZone(zones, zoneId, dx, dy) {
+  return (zones || []).map((row) => (
+    row.id !== zoneId ? row : {
+      ...row,
+      points: row.points.map((vertex) => ({
+        x: clamp(Number(vertex.x) + Number(dx || 0)),
+        y: clamp(Number(vertex.y) + Number(dy || 0)),
+      })),
+    }
+  ));
+}
+
+export function insertZoneVertex(zones, zoneId, index) {
+  return (zones || []).map((row) => {
+    if (row.id !== zoneId) return row;
+    const nextIndex = (index + 1) % row.points.length;
+    const start = row.points[index];
+    const end = row.points[nextIndex];
+    const point = { x: clamp((Number(start.x) + Number(end.x)) / 2), y: clamp((Number(start.y) + Number(end.y)) / 2) };
+    const points = row.points.slice();
+    points.splice(index + 1, 0, point);
+    return { ...row, points };
+  });
+}
+
+export function deleteZoneVertex(zones, zoneId, index) {
+  const zone = (zones || []).find((row) => row.id === zoneId);
+  if (!zone) return { ok: false, reason: "zone_not_found", zones };
+  if (zone.points.length <= 3) return { ok: false, reason: "outline_needs_three_points", zones };
+  return {
+    ok: true,
+    zones: zones.map((row) => (
+      row.id !== zoneId ? row : { ...row, points: row.points.filter((_, vertexIndex) => vertexIndex !== index) }
+    )),
+  };
+}
+
 export function localReference(patch = {}) {
   return {
     hidden: false,

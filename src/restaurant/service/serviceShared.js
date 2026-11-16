@@ -192,6 +192,8 @@ export function buildOrderMenu(externalRows, simulatedMenu) {
       ...parsed.line,
       categoryId: row.categoryId || parsed.line.categoryId || null,
       categoryName: row.categoryName || parsed.line.categoryName || "Menu",
+      sectionName: row.sectionName || "",
+      sectionSort: Number.isFinite(Number(row.sectionSort)) ? Number(row.sectionSort) : 999,
       image: row.image || parsed.line.image || null,
       calories: row.calories ?? parsed.line.calories ?? null,
       orderable: menuIds.has(parsed.line.itemId),

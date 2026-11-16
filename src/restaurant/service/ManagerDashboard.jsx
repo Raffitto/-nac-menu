@@ -216,7 +216,6 @@ function PendingItems({ restaurant, stations, dispatch }) {
     (order.items || []).filter((item) => item.routing === "unassigned" && item.status !== "cancelled")
   ));
   const active = stations.filter((station) => station.active !== false);
-  const [stationId, setStationId] = useState(active[0]?.id || "");
   if (!pending.length) return <p>No items are pending routing.</p>;
   return (
     <div>
@@ -224,25 +223,32 @@ function PendingItems({ restaurant, stations, dispatch }) {
       <p role="status">Pending Routing. These items were not sent to a preparation station.</p>
       <ul className="svc-list">
         {pending.map((item) => (
-          <li key={item.id}>
-            {item.quantity} × {item.name}
-            <form onSubmit={(event) => {
-              event.preventDefault();
-              if (!stationId) return;
-              dispatch("routeItem", { itemId: item.id, stationId }, "Item routed. The saved price was not changed.");
-            }}>
-              <label>Destination
-                <select aria-label={`Destination for ${item.name}`} value={stationId} onChange={(event) => setStationId(event.target.value)}>
-                  <option value="">Select a station</option>
-                  {active.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}
-                </select>
-              </label>
-              <button type="submit">Route item</button>
-            </form>
-          </li>
+          <RouteChoice key={item.id} item={item} stations={active} dispatch={dispatch} />
         ))}
       </ul>
     </div>
+  );
+}
+
+function RouteChoice({ item, stations, dispatch }) {
+  const [stationId, setStationId] = useState("");
+  return (
+    <li>
+      {item.quantity} × {item.name}
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (!stationId) return;
+        dispatch("routeItem", { itemId: item.id, stationId }, "Item routed. The saved price was not changed.");
+      }}>
+        <label>Destination
+          <select aria-label={`Destination for ${item.name}`} value={stationId} onChange={(event) => setStationId(event.target.value)}>
+            <option value="">Select a station</option>
+            {stations.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}
+          </select>
+        </label>
+        <button type="submit">Route item</button>
+      </form>
+    </li>
   );
 }
 
@@ -253,7 +259,7 @@ function StationAssignments({ restaurant, orderMenu, dispatch }) {
   const [code, setCode] = useState("");
   const [query, setQuery] = useState("");
   const [itemId, setItemId] = useState("");
-  const [stationId, setStationId] = useState(stations[0]?.id || "");
+  const [stationId, setStationId] = useState("");
   const catalogue = Array.isArray(orderMenu) ? orderMenu : (orderMenu?.lines || []);
   const unassignedOnly = query.startsWith("unassigned:");
   const needle = unassignedOnly ? "" : query.trim().toLowerCase();

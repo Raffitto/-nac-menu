@@ -3,8 +3,13 @@ import {
   alignTablesTo,
   arrangeTables,
   closeOutline,
+  deleteZoneVertex,
   distributeTables,
+  insertZoneVertex,
   moveTables,
+  moveZoneSegment,
+  moveZoneVertex,
+  zonesFromPlan,
 } from "./floorGeometry";
 
 const tables = [
@@ -22,6 +27,25 @@ test("a closed outline needs three points and keeps the drawn vertices", () => {
   expect(closed.ok).toBe(true);
   expect(closed.outline.closed).toBe(true);
   expect(closed.outline.points).toHaveLength(3);
+});
+
+test("existing wall corners stay connected when a shared vertex moves", () => {
+  const zones = zonesFromPlan([
+    { id: "indoor", name: "Indoor", points: "4,4 14,4 14,14 4,14" },
+    { id: "bar", name: "Bar", points: "14,4 24,4 24,14 14,14" },
+  ]);
+  const moved = moveZoneVertex(zones, "indoor", 1, { x: 16, y: 6 });
+  expect(moved.find((zone) => zone.id === "indoor").points[1]).toEqual({ x: 16, y: 6 });
+  expect(moved.find((zone) => zone.id === "bar").points[0]).toEqual({ x: 16, y: 6 });
+  const segment = moveZoneSegment(moved, "indoor", 0, 0, 2);
+  expect(segment.find((zone) => zone.id === "indoor").points[0].y).toBe(6);
+  const inserted = insertZoneVertex(zones, "indoor", 0);
+  expect(inserted.find((zone) => zone.id === "indoor").points).toHaveLength(5);
+  const trimmed = deleteZoneVertex(inserted, "indoor", 1);
+  expect(trimmed.ok).toBe(true);
+  const three = deleteZoneVertex(trimmed.zones, "indoor", 0);
+  expect(three.ok).toBe(true);
+  expect(deleteZoneVertex(three.zones, "indoor", 0).ok).toBe(false);
 });
 
 test("alignment, distribution, and grid arrangement keep table identities", () => {

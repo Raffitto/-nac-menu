@@ -860,6 +860,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
               </div>
               <FloorCanvas
                 state={state}
+                zones={layout?.zones}
                 tables={hostTables(layout, state).filter((table) => {
                   if (floorFilter === "all") return true;
                   const service = state.tables.find((row) => row.label === table.label);
