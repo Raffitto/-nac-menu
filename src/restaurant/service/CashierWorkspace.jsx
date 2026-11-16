@@ -176,25 +176,32 @@ export default function CashierWorkspace({ restaurant, dispatch, screen, setScre
             <p id="discount-gap" className="svc-gap">{state.developmentDatabase
               ? "Discounts and voids need a manager. A cashier can divide the remaining balance into unpaid checks. Nothing is marked paid."
               : discount.message}</p>
-            {state.developmentDatabase && bill?.status === "open" && (
+            {state.developmentDatabase && bill?.status === "open" && !bill.finalizedAt && (
               <>
-                <button type="button" onClick={() => dispatch("discountBill", { billId: bill.id, basis: "amount", value: 5, reason: "Fixed manager discount", idempotencyKey: `fixed-5:${bill.id}` }, "Five SAR recorded. The bill stays unpaid.")}>
-                  Record 5 SAR
-                </button>
-                <button type="button" onClick={() => {
-                  const line = order?.items?.find((item) => item.status !== "cancelled");
-                  if (!line) return;
-                  dispatch("discountBill", { billId: bill.id, itemId: line.id, basis: "percent", value: 10, reason: "Item discount", idempotencyKey: `item-10:${line.id}` }, "Item discount recorded. The bill stays unpaid.");
-                }}>
-                  Discount one item 10 percent
-                </button>
-                <button type="button" onClick={() => {
-                  const line = order?.items?.find((item) => item.status !== "cancelled");
-                  if (!line) return;
-                  dispatch("voidItem", { billId: bill.id, itemId: line.id, reason: "Manager void", idempotencyKey: `void:${line.id}` }, "Item voided. The line stays in the history and the bill stays unpaid.");
-                }}>
-                  Void one item
-                </button>
+                {role === "manager" && (
+                  <>
+                    <button type="button" onClick={() => dispatch("discountBill", { billId: bill.id, basis: "amount", value: 5, reason: "Fixed manager discount", idempotencyKey: `fixed-5:${bill.id}` }, "Five SAR recorded. The bill stays unpaid.")}>
+                      Record 5 SAR
+                    </button>
+                    <button type="button" onClick={() => {
+                      const line = order?.items?.find((item) => item.status !== "cancelled");
+                      if (!line) return;
+                      dispatch("discountBill", { billId: bill.id, itemId: line.id, basis: "percent", value: 10, reason: "Item discount", idempotencyKey: `item-10:${line.id}` }, "Item discount recorded. The bill stays unpaid.");
+                    }}>
+                      Discount one item 10 percent
+                    </button>
+                    <button type="button" onClick={() => {
+                      const line = order?.items?.find((item) => item.status !== "cancelled");
+                      if (!line) return;
+                      dispatch("voidItem", { billId: bill.id, itemId: line.id, reason: "Manager void", idempotencyKey: `void:${line.id}` }, "Item voided. The line stays in the history and the bill stays unpaid.");
+                    }}>
+                      Void one item
+                    </button>
+                    <button type="button" onClick={() => dispatch("discountBill", { billId: bill.id, basis: "percent", value: 10, reason: "Manager test discount", idempotencyKey: `percent-10:${bill.id}` }, "Ten percent recorded. The bill stays unpaid.")}>
+                      Record 10 percent
+                    </button>
+                  </>
+                )}
                 <button type="button" onClick={() => {
                   const ids = (order?.items || []).filter((item) => item.status !== "cancelled").slice(0, 1).map((item) => item.id);
                   dispatch("splitBill", { billId: bill.id, itemIds: ids, reason: "Split selected items", idempotencyKey: `items:${bill.id}:${ids.join(",")}` }, "Selected items moved to an unpaid check.");
@@ -204,46 +211,51 @@ export default function CashierWorkspace({ restaurant, dispatch, screen, setScre
                 <button type="button" onClick={() => dispatch("splitBill", { billId: bill.id, basis: "guest", reason: "Split by recorded party size" }, "Split by the recorded party size. TEST MODE.")}>
                   Split by guest
                 </button>
-                <button type="button" onClick={() => dispatch("discountBill", { billId: bill.id, basis: "percent", value: 10, reason: "Manager test discount", idempotencyKey: `percent-10:${bill.id}` }, "Ten percent recorded. The bill stays unpaid.")}>
-                  Record 10 percent
-                </button>
                 <button type="button" onClick={() => dispatch("splitBill", { billId: bill.id, parts: 2, reason: "Split equally for preparation" }, "Split prepared. Nothing was collected.")}>
                   Prepare equal split
                 </button>
-                <p className="svc-gap">TEST MODE. A missing price snapshot blocks these adjustments. VAT is taken from the inclusive price when the bill is settled. The bill is not marked paid.</p>
-            <button type="button" disabled={!bill || bill.finalizedAt || bill.taxTreatment === "unknown"} onClick={() => dispatch("finalizeBill", { billId: bill.id }, "Simulated balance settled. TEST MODE. No payment was captured.")}>Settle simulated balance</button>
-            <label>Opening float<input id="opening-float" inputMode="decimal" /></label>
-            <button type="button" onClick={() => {
-              const opening = document.getElementById("opening-float")?.value;
-              dispatch("openShift", { openingFloat: opening }, "TEST MODE shift opened.");
-            }}>Open shift</button>
-            <label>Counted cash<input id="counted-cash" inputMode="decimal" /></label>
-            <button type="button" onClick={() => {
-              const counted = document.getElementById("counted-cash")?.value;
-              const shift = (state.shifts || []).find((row) => row.status === "open");
-              if (!shift) return;
-              dispatch("closeShift", { shiftId: shift.id, countedCash: counted, note: "Counted in TEST MODE" }, "TEST MODE shift closed. The variance is kept.");
-            }}>Close shift</button>
+                <p className="svc-gap">DEMO / TEST MODE. A missing price snapshot blocks these adjustments. VAT is taken from the inclusive price when the bill is settled. The bill is not marked paid until simulated payments cover the balance.</p>
+                <button type="button" disabled={!bill || bill.finalizedAt || bill.taxTreatment === "unknown"} onClick={() => dispatch("finalizeBill", { billId: bill.id }, "Simulated balance settled. TEST MODE. No payment was captured.")}>Settle simulated balance</button>
+                {role === "manager" && (
+                  <>
+                    <label>Opening float<input id="opening-float" inputMode="decimal" /></label>
+                    <button type="button" onClick={() => {
+                      const opening = document.getElementById("opening-float")?.value;
+                      dispatch("openShift", { openingFloat: opening }, "TEST MODE shift opened.");
+                    }}>Open shift</button>
+                    <label>Counted cash<input id="counted-cash" inputMode="decimal" /></label>
+                    <button type="button" onClick={() => {
+                      const counted = document.getElementById("counted-cash")?.value;
+                      const shift = (state.shifts || []).find((row) => row.status === "open");
+                      if (!shift) return;
+                      dispatch("closeShift", { shiftId: shift.id, countedCash: counted, note: "Counted in TEST MODE" }, "TEST MODE shift closed. The variance is kept.");
+                    }}>Close shift</button>
+                  </>
+                )}
               </>
             )}
             <button type="button" disabled aria-describedby="split-gap">Split into separate bills</button>
             <p id="split-gap" className="svc-gap">{state.developmentDatabase
-              ? "Separate checks stay unpaid. No payment is captured."
+              ? "Separate checks stay unpaid until simulated payments are recorded. No payment gateway is used."
               : SEPARATE_BILL_MESSAGE}</p>
             <button
               type="button"
               className="svc-primary"
-              disabled={state.developmentDatabase ? bill?.status !== "open" : bill?.status !== "paid"}
+              disabled={state.developmentDatabase ? !bill || bill.status !== "open" : bill?.status !== "paid"}
               aria-describedby="close-gap"
               onClick={() => dispatch("closeTable", selected.id, state.developmentDatabase
-                ? "Session closed without a payment capture. The table is cleaning."
+                ? (bill?.finalizedAt
+                  ? "Table closed after simulated settlement. No payment gateway was used."
+                  : "Session closed without a payment capture. The table is cleaning.")
                 : "Table closed. The visit stays in this simulation.")}
             >
               Close table
             </button>
             <p id="close-gap" className="svc-gap">
               {state.developmentDatabase
-                ? "No card or cash payment is captured. Closing records the bill as unpaid and puts the table into cleaning."
+                ? (bill?.finalizedAt
+                  ? "Closes the session after simulated settlement and frees the table. No payment gateway was used."
+                  : "You can close after simulated settlement, or close unpaid for demonstration reset. No payment gateway is used.")
                 : bill?.status === "paid"
                   ? "Closes the session and frees the table."
                   : "The bill must be paid before the table can close."}

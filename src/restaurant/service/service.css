@@ -935,3 +935,65 @@
   .desk-tools, .desk-date { justify-content: flex-start; }
 }
 
+
+.svc-banner-demo {
+  background: #1e4a38;
+  color: #f5f7fa;
+  border-color: #2f6a50;
+  font-weight: 600;
+}
+
+/* NAC Host Desk — dark theme contrast correction */
+.svc .desk input,
+.svc .desk select,
+.svc .desk textarea,
+.svc .desk-drawer input,
+.svc .desk-drawer select,
+.svc .desk-drawer textarea,
+.svc .desk-modal input,
+.svc .desk-modal select,
+.svc .desk-modal textarea {
+  background: #101820;
+  color: #f5f7fa;
+  border: 1px solid #526477;
+  color-scheme: dark;
+}
+
+.svc .desk input::placeholder,
+.svc .desk-drawer input::placeholder,
+.svc .desk-modal input::placeholder {
+  color: #a9b9c9;
+}
+
+.svc .desk button:not(.svc-primary),
+.svc .desk-drawer button:not(.svc-primary),
+.svc .desk-modal button:not(.svc-primary) {
+  background: #253341;
+  color: #f5f7fa;
+  border-color: #526477;
+}
+
+.svc .desk button.svc-primary:not(:disabled),
+.svc .desk-drawer button.svc-primary:not(:disabled),
+.svc .desk-modal button.svc-primary:not(:disabled) {
+  background: #1e4a38;
+  color: #ffffff;
+}
+
+.svc .desk button:disabled,
+.svc .desk-drawer button:disabled,
+.svc .desk-modal button:disabled {
+  background: #25303b;
+  color: #b5c0cb;
+  border-color: #42505e;
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.svc .desk input:disabled,
+.svc .desk-drawer input:disabled,
+.svc .desk-modal input:disabled {
+  background: #25303b;
+  color: #b5c0cb;
+  opacity: 0.8;
+}

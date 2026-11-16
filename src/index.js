@@ -10,6 +10,7 @@ import {
 import { resolveRootAppKind } from "./lib/platformMode";
 import { markBoot } from "./lib/bootTelemetry";
 import { readRestaurantPilot } from "./restaurant/pilotGate";
+import { isRestaurantDemo, isRestaurantDemoDatabase } from "./restaurant/demoMode";
 
 markBoot("index_start");
 
@@ -35,6 +36,9 @@ const searchParams =
 const waiterPos = searchParams?.get("waiter-pos") === "1";
 const serviceDb = searchParams?.get("restaurant-db") === "1";
 const serviceSim = searchParams?.get("restaurant-sim") === "1";
+const demoSearch = searchParams?.toString() || "";
+const demoMode = isRestaurantDemo(demoSearch);
+const demoDatabase = isRestaurantDemoDatabase(demoSearch);
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 
@@ -47,11 +51,15 @@ const rootKind =
     : "public-menu";
 
 function renderRestaurant() {
+  const databaseMode = serviceDb || demoDatabase;
+  if (typeof document !== "undefined" && demoMode) {
+    document.title = "NAC OS Demo";
+  }
   if (waiterPos) {
     root.render(
       <React.StrictMode>
         <Suspense fallback={<div style={{ minHeight: "100vh", background: "#ebe6df" }} />}>
-          <WaiterPos databaseMode={serviceDb} />
+          <WaiterPos databaseMode={databaseMode} />
         </Suspense>
       </React.StrictMode>,
     );
@@ -60,7 +68,7 @@ function renderRestaurant() {
   root.render(
     <React.StrictMode>
       <Suspense fallback={<div style={{ minHeight: "100vh", background: "#efeae2" }} />}>
-        <RestaurantSim databaseMode={serviceDb} />
+        <RestaurantSim databaseMode={databaseMode} />
       </Suspense>
     </React.StrictMode>,
   );
@@ -145,7 +153,9 @@ function renderPlatform() {
   }
 }
 
-if (waiterPos || serviceSim || serviceDb) {
+if (demoMode) {
+  renderRestaurant();
+} else if (waiterPos || serviceSim || serviceDb) {
   readRestaurantPilot().then((flags) => {
     if (flags.restaurantPilot) renderRestaurant();
     else renderPlatform();

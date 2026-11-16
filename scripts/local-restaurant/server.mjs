@@ -199,8 +199,14 @@ async function loadGuestAccess(token) {
   }
 }
 
+function localDemoBypass() {
+  // Launcher-only. Keeps Restaurant Pilot Mode, guest ordering, and guest payments off in settings.
+  return process.env.LOCAL_RESTAURANT_DEMO === "1" && process.env.RESTAURANT_AUTH_MODE !== "supabase";
+}
+
 async function branchPilotEnabled(branchId) {
   try {
+    if (localDemoBypass()) return true;
     const row = (await appPool.query(
       "select restaurant_pilot_enabled from restaurant_owner_settings where branch_id = $1",
       [branchId],
@@ -1199,6 +1205,129 @@ async function act(client, email, action, payload) {
     await client.query("select restaurant_close_unpaid($1)", [sessionId]);
     return { ok: true };
   }
+  if (action === "resetDemo") {
+    if (process.env.RESTAURANT_AUTH_MODE === "supabase") throw new Error("demo_reset_local_only");
+    const allowed = (await client.query(
+      `select exists (
+         select 1 from restaurant_staff_grants g
+         where lower(g.email) = lower($1)
+           and g.branch_id = $2
+           and g.role in ('manager', 'administrator')
+           and g.revoked_at is null
+       ) as ok`,
+      [email, grant.branch_id],
+    )).rows[0].ok;
+    if (!allowed) throw new Error("role_forbidden");
+    const admin = await adminPool.connect();
+    try {
+      await admin.query("begin");
+      const branch = grant.branch_id;
+      await admin.query(
+        `delete from restaurant_payments
+         where bill_id in (
+           select b.id from restaurant_bills b
+           join restaurant_sessions s on s.id = b.session_id
+           where s.branch_id = $1
+         )`,
+        [branch],
+      );
+      await admin.query(
+        `delete from restaurant_adjustments where branch_id = $1`,
+        [branch],
+      );
+      await admin.query(
+        `delete from restaurant_order_items
+         where order_id in (
+           select o.id from restaurant_orders o where o.branch_id = $1
+         )`,
+        [branch],
+      );
+      await admin.query(`delete from restaurant_orders where branch_id = $1`, [branch]);
+      await admin.query(
+        `delete from restaurant_bills
+         where session_id in (
+           select id from restaurant_sessions where branch_id = $1
+         )`,
+        [branch],
+      );
+      await admin.query(
+        `delete from restaurant_session_tables
+         where session_id in (
+           select id from restaurant_sessions where branch_id = $1
+         )`,
+        [branch],
+      );
+      await admin.query(
+        `delete from restaurant_guest_baskets
+         where access_id in (
+           select id from restaurant_guest_access where branch_id = $1
+         )`,
+        [branch],
+      );
+      await admin.query(
+        `delete from restaurant_guest_submissions
+         where access_id in (
+           select id from restaurant_guest_access where branch_id = $1
+         )`,
+        [branch],
+      );
+      await admin.query(`delete from restaurant_guest_access where branch_id = $1`, [branch]);
+      await admin.query(`delete from restaurant_sessions where branch_id = $1`, [branch]);
+      await admin.query(`delete from restaurant_waitlist where branch_id = $1`, [branch]);
+      await admin.query(`delete from restaurant_reservations where branch_id = $1`, [branch]);
+      await admin.query(`delete from restaurant_guests where branch_id = $1`, [branch]);
+      await admin.query(`delete from restaurant_shifts where branch_id = $1`, [branch]);
+      await admin.query(`delete from restaurant_audit_events where branch_id = $1`, [branch]);
+      await admin.query(`update restaurant_tables set hold = null where branch_id = $1`, [branch]);
+      await admin.query(
+        `insert into restaurant_stations (branch_id, code, name, active) values
+           ($1, 'kitchen', 'Kitchen', true),
+           ($1, 'bar', 'Bar', true),
+           ($1, 'grill', 'Grill', true)
+         on conflict (branch_id, code) do update
+           set name = excluded.name, active = true`,
+        [branch],
+      );
+      const kitchenStation = (await admin.query(
+        "select id from restaurant_stations where branch_id = $1 and code = 'kitchen'",
+        [branch],
+      )).rows[0];
+      const grillStation = (await admin.query(
+        "select id from restaurant_stations where branch_id = $1 and code = 'grill'",
+        [branch],
+      )).rows[0];
+      const barStation = (await admin.query(
+        "select id from restaurant_stations where branch_id = $1 and code = 'bar'",
+        [branch],
+      )).rows[0];
+      // Seed routes for frequent NAC catalogue items used in the management demonstration.
+      const demoRoutes = [
+        ["cd773179-5772-4539-97bd-c4790a0f5908", kitchenStation.id], // Olives
+        ["7b879a69-8d4d-4853-8bea-544266c9cf61", grillStation.id], // 2 Eggs Any Style
+        ["93fcdeaa-cd8e-4ec5-b438-31dca47a9087", grillStation.id], // Scrambled Eggs
+        ["650d0fc2-778d-40ab-8830-71b0271b06d5", kitchenStation.id], // King Prawn Rendang
+        ["a6070000-0000-4000-8000-000000000006", kitchenStation.id], // Brownie dessert
+      ];
+      for (const [catalogueItemId, stationId] of demoRoutes) {
+        await admin.query(
+          `insert into restaurant_item_stations (branch_id, catalogue_item_id, station_id)
+           values ($1, $2, $3)
+           on conflict (branch_id, catalogue_item_id) do update set station_id = excluded.station_id`,
+          [branch, catalogueItemId, stationId],
+        );
+      }
+      if (barStation?.id) {
+        // Keep bar available for manager routing demos without forcing drink catalogue ids.
+      }
+      await admin.query("commit");
+    } catch (error) {
+      await admin.query("rollback");
+      throw error;
+    } finally {
+      admin.release();
+    }
+    return { ok: true, demoReset: true, paymentCaptured: false, production: false };
+  }
   if (action === "setRestaurantPilot") {
     if (!OWNER_EMAILS.has(String(email || "").toLowerCase())) throw new Error("owner_required");
     const saved = (await client.query(
@@ -1385,6 +1514,7 @@ export async function handleNodeRequest(req, res) {
         database: process.env.RESTAURANT_AUTH_MODE === "supabase" ? "supabase" : "local",
         production: false,
         db: "up",
+        demo: localDemoBypass(),
         realtime: process.env.RESTAURANT_AUTH_MODE === "supabase" ? "poll" : "events",
         usage: {
           since: usage.since,
@@ -1562,7 +1692,8 @@ export async function handleNodeRequest(req, res) {
       return;
     }
     if (url.pathname === "/state") {
-      const known = Number(url.searchParams.get("revision"));
+      const revisionParam = url.searchParams.get("revision");
+      const known = revisionParam == null || revisionParam === "" ? NaN : Number(revisionParam);
       if (Number.isInteger(known)) {
         const current = await withStaff(session.email, session.branchId, async (client) => (
           (await client.query("select count(*)::int as revision from restaurant_audit_events")).rows[0].revision

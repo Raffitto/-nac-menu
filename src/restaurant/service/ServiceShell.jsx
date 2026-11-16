@@ -18,6 +18,7 @@ import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 import { devAct, devJson, devListen, devLogin, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
+import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
 import "./service.css";
 
 const ROLES = [
@@ -117,6 +118,7 @@ export default function ServiceShell({
     order.items.map(() => ({ postsStock: false, writes: 0 }))
   ));
   const serviceRead = null;
+  const demoMode = typeof window !== "undefined" && isRestaurantDemo(window.location.search);
   const canEditFloor = databaseMode
     ? ["manager", "administrator"].includes(devSession?.role)
     : role === "manager" || access === "manager";
@@ -402,6 +404,25 @@ export default function ServiceShell({
         {editing && canEditFloor && (
           <button type="button" onClick={() => setEditing(false)}>Back to service</button>
         )}
+        {demoMode && (
+          <button
+            type="button"
+            data-testid="reset-demo"
+            onClick={async () => {
+              if (databaseMode) {
+                const result = await dispatch("resetDemo", {}, "Demonstration data cleared on this Mac only.");
+                if (result?.ok === false) {
+                  setBanner(reasonText(result.reason || "service_unavailable"));
+                  return;
+                }
+              }
+              ["khobar", "riyadh", "jeddah"].forEach((id) => localStorage.removeItem(`nac-restaurant-sim:v1:${id}`));
+              window.location.reload();
+            }}
+          >
+            Reset demo
+          </button>
+        )}
         <details className="svc-dev">
           <summary>Developer</summary>
           <p className="svc-sim">{databaseMode
@@ -421,7 +442,7 @@ export default function ServiceShell({
           </p>
         </details>
       </header>
-      <p className="svc-banner" role="status" data-testid="service-banner">TEST MODE — NOT LIVE RESTAURANT OPERATIONS. {banner}</p>
+      <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner">{demoMode ? demoBannerPrefix() : "TEST MODE — NOT LIVE RESTAURANT OPERATIONS. "}{banner}</p>
       {databaseMode && !devSession && hostedAuth ? (
         <form className="svc-card" onSubmit={async (event) => {
           event.preventDefault();
