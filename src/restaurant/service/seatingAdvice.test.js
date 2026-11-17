@@ -1,4 +1,19 @@
-import { recommendTables, tableHeldForInterval } from "./seatingAdvice";
+import { floorPhase, recommendTables, tableHeldForInterval } from "./seatingAdvice";
+
+test("a future reservation does not paint an open table reserved before its window", () => {
+  const table = { id: "khobar:35", status: "open" };
+  const reservations = [{
+    status: "booked",
+    tableId: "khobar:35",
+    date: "2026-11-16",
+    time: "19:00",
+    durationMinutes: 90,
+  }];
+  expect(floorPhase(table, reservations, Date.parse("2026-11-16T12:00:00"))).toBe("");
+  expect(floorPhase(table, reservations, Date.parse("2026-11-16T19:15:00"))).toBe("reserved");
+  expect(floorPhase(table, [{ status: "arrived", tableId: "khobar:35" }], Date.parse("2026-11-16T12:00:00"))).toBe("arrived");
+  expect(floorPhase({ id: "khobar:35", status: "occupied" }, reservations, Date.parse("2026-11-16T19:15:00"))).toBe("");
+});
 
 test("a booked table with a time window only holds during that interval", () => {
   const reservations = [{

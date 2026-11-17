@@ -1,10 +1,11 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import FloorCanvas from "./FloorCanvas";
+import ReceptionTimeline from "./ReceptionTimeline";
 import { currentSeatedCovers, guestHistory } from "../platformContract";
 import { serviceDateValue as dateValue, shiftServiceDate } from "./floorLayout";
 import { DEFAULT_SHIFTS, activeLayout } from "./layoutDocument";
 import { hostTables } from "./floorLayout";
-import { recommendTables, recommendTableCombos } from "./seatingAdvice";
+import { floorPhase, recommendTables, recommendTableCombos } from "./seatingAdvice";
 import { canBookParty, combinedSeatsFit, slotInventory } from "./bookingInventory";
 import { KHOBAR_TABLES } from "../layouts/khobarFloor";
 import {
@@ -91,6 +92,16 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     }
   });
   const [listWidth, setListWidth] = useState(30);
+  const [wide, setWide] = useState(true);
+  const [floorView, setFloorView] = useState("floor");
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const query = window.matchMedia("(min-width: 801px)");
+    const apply = () => setWide(query.matches);
+    apply();
+    query.addEventListener?.("change", apply);
+    return () => query.removeEventListener?.("change", apply);
+  }, []);
   const [phone, setPhone] = useState("");
   const [area, setArea] = useState("indoor");
   const [duration, setDuration] = useState("90");
@@ -686,7 +697,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           <button type="button" className="svc-primary" onClick={() => openDraft("book")}>Add reservation</button>
         </div>
       </header>
-      <div className="desk-body" style={{ gridTemplateColumns: `minmax(220px, ${listWidth}%) 8px minmax(0, 1fr)` }}>
+      <div className="desk-body" style={wide ? { gridTemplateColumns: `minmax(220px, ${listWidth}%) 8px minmax(0, 1fr)` } : undefined}>
         <aside className="desk-list" aria-label="Reservations">
           {GROUPS.map(([id, label, match]) => {
             const rows = visibleReservations.filter(match);
@@ -818,6 +829,14 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           }}
         />
         <section className="desk-floor" aria-label="Restaurant floor">
+          <div className="desk-overview" aria-label="Reception overview">
+            <span>Seated {state.reservations.filter((row) => row.status === "seated").length}</span>
+            <span>Occupied tables {state.tables.filter((row) => !row.removed && (row.status === "occupied" || row.status === "combined")).length}</span>
+            <span>Upcoming {visibleReservations.filter((row) => row.status === "booked").length}</span>
+            <span>Booked covers {coverSum(visibleReservations.filter((row) => row.status === "booked"))}</span>
+            <span>Waiting {(state.developmentDatabase ? state.waitlist || [] : screen.waitlist).length}</span>
+            <span>Available tables {state.tables.filter((row) => !row.removed && row.status === "open" && !floorPhase(row, state.reservations)).length}</span>
+          </div>
           <div className="desk-floor-tools">
             {(seatPrompt || seatPickIds.length > 0) ? (
               <>
@@ -872,6 +891,14 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           )}
           {khobar ? (
             <>
+              <div className="desk-floors" role="group" aria-label="Reception view">
+                <button type="button" aria-pressed={floorView === "floor"} onClick={() => setFloorView("floor")}>Floor</button>
+                <button type="button" aria-pressed={floorView === "timeline"} onClick={() => setFloorView("timeline")}>Timeline</button>
+              </div>
+              {floorView === "timeline" ? (
+                <ReceptionTimeline state={state} reservations={visibleReservations} shift={shift} />
+              ) : (
+              <>
               <div className="desk-floors" role="group" aria-label="Floors">
                 <button type="button" aria-pressed={floorFilter === "all"} onClick={() => setFloorFilter("all")}>All floors</button>
                 {[...new Set(state.tables.map((row) => row.floorId).filter(Boolean))].map((floor) => (
@@ -907,6 +934,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                       key={table.id}
                       type="button"
                       data-status={table.status}
+                      data-phase={floorPhase(table, state.reservations) || undefined}
                       aria-pressed={table.label === activeLabel}
                       onClick={() => chooseTable(table.label)}
                     >
@@ -914,6 +942,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                     </button>
                   ))}
               </div>
+              </>
+              )}
             </>
           ) : (
             <p>This branch uses its own service tables. The Khobar floor stays on Khobar.</p>
@@ -923,6 +953,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
             <span data-legend="assigned">Reserved</span>
             <span data-legend="occupied">Occupied</span>
             <span data-legend="combined">Combined</span>
+            <span data-legend="arrived">Arrived</span>
+            <span data-legend="cleaning">Cleaning</span>
             <span data-legend="blocked">Unavailable</span>
           </p>
           {liveCovers.parties > 0 && <p className="svc-sr">{liveCovers.covers} covers seated</p>}
@@ -1090,6 +1122,14 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                 <div><dt>Table</dt><dd>{assignedTable(state, selectedReservation) ? assignedTable(state, selectedReservation).label : "No table"}</dd></div>
                 <div><dt>Area</dt><dd>{assignedTable(state, selectedReservation)?.floorId || areaName || "Area follows the table"}</dd></div>
                 <div><dt>Status</dt><dd>{statusLabel(selectedReservation.status)}</dd></div>
+                {guestRecord(state, selectedReservation.guestId)?.phone ? <div><dt>Phone</dt><dd>{guestRecord(state, selectedReservation.guestId).phone}</dd></div> : null}
+                {guestRecord(state, selectedReservation.guestId)?.vip ? <div><dt>VIP</dt><dd>Recorded</dd></div> : null}
+                {guestRecord(state, selectedReservation.guestId)?.allergies ? <div><dt>Allergies</dt><dd>{guestRecord(state, selectedReservation.guestId).allergies}</dd></div> : null}
+                {guestRecord(state, selectedReservation.guestId)?.notes ? <div><dt>Notes</dt><dd>{guestRecord(state, selectedReservation.guestId).notes}</dd></div> : null}
+                {seatedSession?.seatedAt ? <div><dt>Seated</dt><dd>{new Date(seatedSession.seatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</dd></div> : null}
+                {seatedSession?.combinedTableIds?.length ? <div><dt>Combined</dt><dd>{seatedSession.combinedTableIds.map((id) => state.tables.find((row) => row.id === id)?.label).filter(Boolean).join(", ")}</dd></div> : null}
+                {seatedSession ? <div><dt>Order</dt><dd>{orderStatus(state, seatedSession.id)}</dd></div> : null}
+                {seatedSession ? <div><dt>Bill</dt><dd>{billStatus(state, seatedSession.id)}</dd></div> : null}
               </dl>
               <p className="svc-sr">{selectedReservation.time} · {selectedReservation.date || serviceDate}</p>
               <p className="svc-sr">Party of {selectedReservation.partySize} · {statusLabel(selectedReservation.status)}</p>
@@ -1223,7 +1263,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       )}
       {drag && (
         <div className="desk-ghost" style={{ left: drag.x, top: drag.y }}>
-          {drag.kind === "move" ? `Combine table ${drag.from}` : "Seat guest"}
+          {drag.over ? `Onto ${drag.over}` : "Drag to a table"} · {drag.kind === "move" ? `Move ${drag.from}` : "Seat guest"}
         </div>
       )}
       {khobar && state.tables.some((table) => !KHOBAR_TABLES.some((row) => row.label === table.label)) && (
@@ -1231,6 +1271,31 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       )}
     </div>
   );
+}
+
+function coverSum(rows) {
+  if (!rows.length) return 0;
+  if (rows.some((row) => !Number.isFinite(Number(row.partySize)))) return "unavailable";
+  return rows.reduce((sum, row) => sum + Number(row.partySize), 0);
+}
+
+function guestRecord(state, guestId) {
+  return state.guests.find((row) => row.id === guestId) || null;
+}
+
+function orderStatus(state, sessionId) {
+  const order = state.orders.find((row) => row.sessionId === sessionId);
+  if (!order) return "No order";
+  const open = (order.items || []).filter((item) => !["served", "cancelled"].includes(item.status)).length;
+  if (!order.items?.length) return "Open, no items";
+  return open ? `${open} not served` : "Served";
+}
+
+function billStatus(state, sessionId) {
+  const bill = state.bills.find((row) => row.sessionId === sessionId && !row.partId);
+  if (!bill) return "No bill";
+  const balance = Number.isFinite(bill.outstanding) ? ` · ${bill.outstanding} SAR outstanding` : "";
+  return `${statusLabel(bill.status)}${balance}`;
 }
 
 function formatDeskDate(value) {

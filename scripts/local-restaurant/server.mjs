@@ -486,7 +486,7 @@ async function snapshot(client, branchId) {
     [branchId],
   )).rows;
   const sessions = (await client.query(
-    `select s.id, s.branch_id, s.reservation_id, s.table_id, s.status, s.revision, r.guest_id
+    `select s.id, s.branch_id, s.reservation_id, s.table_id, s.status, s.revision, s.created_at, r.guest_id
      from restaurant_sessions s
      left join restaurant_reservations r on r.id = s.reservation_id
      where s.branch_id = $1`,
@@ -584,6 +584,11 @@ function sessionMinor(sessionId) {
       .reduce((sum, row) => sum + row.amount_minor, 0);
     return Math.max(0, base - discounted - itemDiscounts - paid) / 100;
   }
+  const drafts = (await client.query(
+    `select id, session_id, client_key, item_id, item_name, quantity, modifier_ids, instructions, course, held, unit_minor
+     from restaurant_waiter_drafts where branch_id = $1`,
+    [branchId],
+  )).rows;
   const adjustments = (await client.query(
       `select id, bill_id, session_id, kind, item_id, basis, amount_minor, parts, reason, actor_email, idempotency_key, check_bill_id
      from restaurant_adjustments where branch_id = $1 order by created_at`,
@@ -667,6 +672,7 @@ function sessionMinor(sessionId) {
       tableId: row.table_id,
       status: row.status,
       revision: row.revision,
+      seatedAt: row.created_at ? new Date(row.created_at).toISOString() : null,
       floorId: "indoor",
       combinedTableIds: joined.filter((link) => link.session_id === row.id && link.relationship === "joined").map((link) => link.table_id),
     })),
@@ -722,6 +728,22 @@ function sessionMinor(sessionId) {
           : null,
       };
     }),
+    orderDrafts: drafts.map((row) => ({
+      id: row.id,
+      sessionId: row.session_id,
+      itemId: row.item_id,
+      name: row.item_name,
+      quantity: row.quantity,
+      modifierIds: row.modifier_ids || [],
+      modifiers: [],
+      instructions: row.instructions || "",
+      course: row.course || "Mains",
+      held: row.held === true,
+      unitPrice: Number.isInteger(row.unit_minor) ? row.unit_minor / 100 : null,
+      linePrice: Number.isInteger(row.unit_minor) ? (row.unit_minor * row.quantity) / 100 : null,
+      status: "draft",
+      clientKey: row.client_key,
+    })),
     adjustments: adjustments.map((row) => ({
       id: row.id,
       billId: row.bill_id,
@@ -999,7 +1021,7 @@ async function act(client, email, action, payload) {
     const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
     const allergy = allergyNames.length ? allergyNames.join(", ") : null;
     const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";
-    return submitPricedItem(client, {
+    const saved = await submitPricedItem(client, {
       orderId: order.id,
       known,
       quantity,
@@ -1009,6 +1031,51 @@ async function act(client, email, action, payload) {
       clientKey,
       branchId: grant.branch_id,
     });
+    if (saved?.ok && clientKey) {
+      await client.query("delete from restaurant_waiter_drafts where session_id = $1 and client_key = $2", [sessionId, clientKey]);
+    }
+    return saved;
+  }
+  if (action === "saveDraft" || action === "holdDrafts" || action === "deleteDraft") {
+    const body = payload || {};
+    if (action === "holdDrafts") {
+      await client.query(
+        "update restaurant_waiter_drafts set held = true where session_id = $1 and course = $2 and branch_id = $3",
+        [body.sessionId, body.course, grant.branch_id],
+      );
+      return { ok: true };
+    }
+    if (action === "deleteDraft") {
+      await client.query(
+        "delete from restaurant_waiter_drafts where session_id = $1 and client_key = $2 and branch_id = $3",
+        [body.sessionId, body.clientKey, grant.branch_id],
+      );
+      return { ok: true };
+    }
+    const unitMinor = Number.isFinite(Number(body.unitPrice)) ? Math.round(Number(body.unitPrice) * 100) : null;
+    await client.query(
+      `insert into restaurant_waiter_drafts
+        (id, branch_id, session_id, client_key, item_id, item_name, quantity, modifier_ids, instructions, course, held, unit_minor)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       on conflict (session_id, client_key) do update set
+         quantity = excluded.quantity, instructions = excluded.instructions, course = excluded.course,
+         held = excluded.held, unit_minor = excluded.unit_minor, item_name = excluded.item_name`,
+      [
+        body.id || `draft-${body.clientKey}`,
+        grant.branch_id,
+        body.sessionId,
+        body.clientKey,
+        body.itemId,
+        body.name,
+        Number(body.quantity) || 1,
+        body.modifierIds || [],
+        body.instructions || null,
+        body.course || "Mains",
+        body.held === true,
+        unitMinor,
+      ],
+    );
+    return { ok: true };
   }
   if (action === "markServed" || action === "setKitchenStatus") {
     if (action === "setKitchenStatus") {
@@ -1088,7 +1155,11 @@ async function act(client, email, action, payload) {
     if (!bill) {
       await client.query("select restaurant_open_bill($1, $2)", [`bill:${session.id}`, session.id]);
     }
-    await client.query("select restaurant_close_unpaid($1)", [session.id]);
+    const settled = outstandingMinor === 0 && (await client.query(
+      "select finalized_at from restaurant_bills where session_id = $1 and status = 'open' limit 1",
+      [session.id],
+    )).rows[0]?.finalized_at;
+    await client.query(settled ? "select restaurant_close_paid($1)" : "select restaurant_close_unpaid($1)", [session.id]);
     if (decision.release === "available") {
       const tables = (await client.query(
         "select table_id from restaurant_session_tables where session_id = $1",
@@ -1415,7 +1486,17 @@ async function act(client, email, action, payload) {
   }
   if (action === "closeTable") {
     const sessionId = Array.isArray(payload) ? payload[0] : payload;
-    await client.query("select restaurant_close_unpaid($1)", [sessionId]);
+    const settled = (await client.query(
+      `select b.finalized_at
+       from restaurant_bills b
+       where b.session_id = $1 and b.status = 'open' and b.finalized_at is not null
+         and b.gross_minor is not null
+         and b.gross_minor <= (
+           select coalesce(sum(p.amount_minor), 0) from restaurant_payments p where p.bill_id = b.id
+         )`,
+      [sessionId],
+    )).rows[0];
+    await client.query(settled ? "select restaurant_close_paid($1)" : "select restaurant_close_unpaid($1)", [sessionId]);
     return { ok: true };
   }
   if (action === "resetDemo") {

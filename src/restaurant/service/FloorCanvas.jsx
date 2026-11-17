@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { guestName, reservationByTable, tableStatusLabel } from "./serviceShared";
+import { floorPhase } from "./seatingAdvice";
 import { KHOBAR_ZONES, clampZoom, placedTables } from "../layouts/khobarFloor";
 import { nudgePosition } from "./floorLayout";
 import { moveZone, moveZoneSegment, moveZoneVertex } from "./floorGeometry";
@@ -53,7 +54,7 @@ export default function FloorCanvas({
     const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
     setView({
       x: Math.max(12, (node.clientWidth - 760 * scale) / 2),
-      y: 12,
+      y: Math.max(12, (node.clientHeight - 980 * scale) / 2),
       scale,
     });
   }
@@ -67,7 +68,7 @@ export default function FloorCanvas({
       const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
       setView({
         x: Math.max(12, (node.clientWidth - 760 * scale) / 2),
-        y: 12,
+        y: Math.max(12, (node.clientHeight - 980 * scale) / 2),
         scale,
       });
     }
@@ -171,6 +172,7 @@ export default function FloorCanvas({
         <div
           className={showGrid ? "kh-world kh-grid" : "kh-world"}
           data-scale={view.scale}
+          data-detail={view.scale >= 0.45 ? "1" : "0"}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
           onPointerDown={(event) => {
             if (!drawMode || !onPlanPoint || event.target !== event.currentTarget) return;
@@ -433,6 +435,15 @@ function AreaBox({ area, onMove }) {
   );
 }
 
+function seatedElapsed(seatedAt) {
+  const at = Date.parse(seatedAt || "");
+  if (!Number.isFinite(at)) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}m`;
+}
+
 function seatText(service) {
   if (!service || service.capacity !== "verified" || !Number.isFinite(service.maxSeats)) return "Seats unverified";
   return `${service.minSeats} to ${service.maxSeats} seats`;
@@ -445,6 +456,9 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
     || null;
   const reservation = service ? reservationByTable(state, service.id) : null;
   const seated = Boolean(reservation && service.status !== "open");
+  const phase = service ? floorPhase(service, state.reservations || []) : "";
+  const session = service?.sessionId ? (state.sessions || []).find((row) => row.id === service.sessionId) : null;
+  const elapsed = seatedElapsed(session?.seatedAt);
   const status = service ? tableStatusLabel(service.status) : "Map only";
   const linkedLabels = service?.sessionId
     ? state.tables
@@ -512,6 +526,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
       type="button"
       className={`kh-table kh-${table.shape}${service?.active === false || service?.removed || table.removed ? " kh-inactive" : ""}${hot ? " kh-hot" : ""}${picked ? " kh-pick" : ""}`}
       data-status={service ? service.status : "map"}
+      data-phase={phase || undefined}
       data-label={table.label}
       data-x={table.x}
       data-y={table.y}
@@ -537,7 +552,10 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
       {seated && (
         <span className="kh-guest">
           {guestName(state, reservation.guestId)}
-          <small>{reservation.partySize}</small>
+          <small>
+            {reservation.partySize} guests
+            {elapsed ? ` · ${elapsed}` : ""}
+          </small>
         </span>
       )}
       {onResize && (

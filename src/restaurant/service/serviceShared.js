@@ -33,6 +33,7 @@ export const STATUS_LABEL = Object.freeze({
   cleaning: "Cleaning",
   blocked: "Blocked",
   closed_unpaid: "Closed unpaid",
+  closed_paid: "Closed paid",
 });
 
 export const KITCHEN_COLUMNS = Object.freeze([

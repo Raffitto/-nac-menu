@@ -11,7 +11,7 @@ function knownCapacity(table) {
   return { min: table.minSeats, max: table.maxSeats, kind: table.capacity };
 }
 
-function reservationWindow(row) {
+export function reservationWindow(row) {
   const start = Date.parse(row?.startsAt || row?.startAt || `${row?.date || ""}T${row?.time || "00:00"}`);
   if (!Number.isFinite(start)) return null;
   const minutes = Number(row.durationMinutes || row.duration || 90);
@@ -19,9 +19,24 @@ function reservationWindow(row) {
   return { start, end: start + duration * 60 * 1000 };
 }
 
-function windowsOverlap(left, right) {
+export function windowsOverlap(left, right) {
   if (!left || !right) return false;
   return left.start < right.end && right.start < left.end;
+}
+
+/** Display tone for an open table. Occupied, combined, cleaning, and blocked keep their own status color. */
+export function floorPhase(table, reservations = [], at = Date.now()) {
+  if (!table || table.status !== "open") return "";
+  const rows = reservations.filter((row) => row.tableId === table.id || (Array.isArray(row.tableIds) && row.tableIds.includes(table.id)));
+  if (rows.some((row) => row.status === "arrived")) return "arrived";
+  const moment = typeof at === "number" ? at : Date.parse(at);
+  if (!Number.isFinite(moment)) return "";
+  const reserved = rows.some((row) => {
+    if (row.status !== "booked") return false;
+    const window = reservationWindow(row);
+    return Boolean(window && moment >= window.start && moment < window.end);
+  });
+  return reserved ? "reserved" : "";
 }
 
 /** True when a future/active reservation holds this table for an overlapping interval. */

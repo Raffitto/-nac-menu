@@ -482,7 +482,7 @@ export function adaptServiceSummary(state, options = {}) {
     : sumMoney(items || [], ({ item }) => item?.price);
 
   const openBills = (bills || []).filter((bill) => bill.status === "open");
-  const paidBills = (bills || []).filter((bill) => bill.status === "paid");
+  const paidBills = (bills || []).filter((bill) => bill.status === "paid" || bill.status === "closed_paid");
   const seatedSessions = (sessions || []).filter((session) => session.status === "open");
   const seatedCoverRows = seatedSessions.map((session) => ({
     covers: finite(session.covers),

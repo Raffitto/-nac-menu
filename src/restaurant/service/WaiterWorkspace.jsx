@@ -102,6 +102,10 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const [categoryId, setCategoryId] = useState("");
   const [shelf, setShelf] = useState("categories");
   const [drafts, setDrafts] = useState([]);
+  useEffect(() => {
+    if (!state.developmentDatabase || !Array.isArray(state.orderDrafts)) return;
+    setDrafts(state.orderDrafts);
+  }, [state.developmentDatabase, state.revision, state.orderDrafts]);
   const [sending, setSending] = useState(false);
   const [config, setConfig] = useState(null);
   const [sortMode, setSortMode] = useState("menu");
@@ -271,12 +275,31 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       clientKey: `pos-${session.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     };
     setDrafts((prev) => [...prev, entry]);
+    if (state.developmentDatabase) {
+      dispatch("saveDraft", {
+        id: entry.id,
+        sessionId: entry.sessionId,
+        clientKey: entry.clientKey,
+        itemId: entry.itemId,
+        name: entry.name,
+        quantity: entry.quantity,
+        modifierIds: entry.modifierIds,
+        instructions: entry.instructions,
+        course: entry.course,
+        held: false,
+        unitPrice: entry.unitPrice,
+      }, "Held on this check until you send it.");
+    }
     setConfig(null);
     report(`${entry.name} added to the ticket. Send to kitchen when the round is ready.`);
   }
 
   function removeDraft(id) {
-    setDrafts((prev) => prev.filter((row) => row.id !== id));
+    const row = drafts.find((item) => item.id === id);
+    setDrafts((prev) => prev.filter((item) => item.id !== id));
+    if (state.developmentDatabase && row) {
+      dispatch("deleteDraft", { sessionId: row.sessionId, clientKey: row.clientKey }, "Unsent item removed.");
+    }
   }
 
   async function sendRows(rows, doneMessage) {
@@ -324,6 +347,9 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
 
   function holdCourse(name) {
     setDrafts((prev) => prev.map((row) => (row.sessionId === session?.id && row.course === name ? { ...row, held: true } : row)));
+    if (state.developmentDatabase && session) {
+      dispatch("holdDrafts", { sessionId: session.id, course: name }, "Course held. Nothing was sent to the kitchen.");
+    }
   }
 
   function fireCourse(name) {
