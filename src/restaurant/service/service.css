@@ -776,6 +776,10 @@
   max-width: 100%;
   overflow: hidden;
 }
+/* Waiter has no resize handle, so the floor must take the second column. */
+.desk-waiter .desk-body {
+  grid-template-columns: minmax(220px, 30%) minmax(0, 1fr);
+}
 .desk-list, .desk-floor { min-width: 0; min-height: 0; }
 .desk-list { overflow: auto; background: #141b22; border-right: 1px solid #26313b; }
 .desk-floor { display: flex; flex-direction: column; position: relative; background: #1b242c; }
@@ -1228,7 +1232,7 @@
   .svc-live { height: auto; max-height: none; overflow: auto; }
   .svc-live .svc-header { flex-wrap: wrap; }
   .desk { height: auto; }
-  .desk-top, .desk-body { grid-template-columns: 1fr; }
+  .desk-top, .desk-body, .desk-waiter .desk-body { grid-template-columns: 1fr; }
   .desk-list { max-height: 360px; border-right: 0; border-bottom: 1px solid #26313b; }
   .desk-floor .kh-viewport { height: 68vh; max-height: 640px; min-height: 280px; }
   .desk-tools, .desk-date { justify-content: flex-start; }
