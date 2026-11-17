@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import baseline from "../catalogue/guest-menu-baseline-khobar.json";
 import { buildOrderingCatalogue } from "./catalogueAdapter";
 import ServiceShell from "./service/ServiceShell";
+import StaffApp from "./connected/StaffApp";
 
 export function orderingMenuForBranch(branchId) {
   const catalogue = buildOrderingCatalogue(baseline, { branchId });
@@ -38,6 +39,8 @@ export default function RestaurantSim({ databaseMode = false }) {
     })),
     [menu],
   );
+  const staff = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("staff") === "1";
+  if (staff) return <StaffApp />;
   return (
     <ServiceShell
       databaseMode={databaseMode}

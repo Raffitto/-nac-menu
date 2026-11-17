@@ -23,6 +23,16 @@ import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFlo
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
 import { departureDecision } from "../../src/restaurant/service/departure.js";
 import { localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
+import {
+  acknowledge,
+  changeTask,
+  createTask,
+  inbox,
+  markRead,
+  publishFromAction,
+  saveSection,
+  signal,
+} from "./connectedStore.mjs";
 
 const require = createRequire(import.meta.url);
 const { RECONSTRUCTED_LIMIT, buildPriceSnapshot, decimalToMinor, sumStoredMinor } = require("../../src/restaurant/priceSnapshot.js");
@@ -2027,6 +2037,20 @@ export async function handleNodeRequest(req, res) {
       send(res, 200, { ...data, role: session.role, email: session.email, syncMs: Date.now() - started });
       return;
     }
+    if (url.pathname.startsWith("/connected/") && req.method === "POST") {
+      const result = await withStaff(session.email, session.branchId, async (client) => {
+        if (url.pathname === "/connected/inbox") return inbox(client, session);
+        if (url.pathname === "/connected/ack") return acknowledge(client, session, body.id);
+        if (url.pathname === "/connected/read") return markRead(client, session);
+        if (url.pathname === "/connected/tasks") return createTask(client, session, body);
+        if (url.pathname === "/connected/tasks/transition") return changeTask(client, session, body);
+        if (url.pathname === "/connected/sections") return saveSection(client, session, body);
+        if (url.pathname === "/connected/signal") return signal(client, session, body);
+        return { ok: false, reason: "not_found" };
+      });
+      send(res, result?.ok === false ? 403 : 200, result);
+      return;
+    }
     if (url.pathname === "/act" && req.method === "POST") {
       const result = await withStaff(session.email, session.branchId, async (client) => {
         const current = (await client.query("select count(*)::int as revision from restaurant_audit_events")).rows[0].revision;
@@ -2034,6 +2058,7 @@ export async function handleNodeRequest(req, res) {
           return { ok: false, reason: "service_conflict" };
         }
         const acted = await act(client, session.email, body.action, body.payload);
+        if (acted?.ok !== false) await publishFromAction(client, session, body.action, body.payload, acted);
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
       });

@@ -1,0 +1,235 @@
+import React, { useEffect, useState } from "react";
+import { restaurantApiBase } from "../devApi/endpoint";
+import { LOCAL_DEMO_STAFF } from "../localDemoAccess";
+import { DUTY_LABELS, canChangeTask } from "./routing";
+import { WEB_PUSH_STATUS } from "./webPush";
+import "./staff.css";
+
+const TOKEN_KEY = "nac-staff-session";
+
+function readSession() {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(TOKEN_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+async function post(path, body, token) {
+  const response = await fetch(`${restaurantApiBase()}${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body || {}),
+  });
+  return response.json();
+}
+
+export default function StaffApp() {
+  const [session, setSession] = useState(readSession);
+  const [tab, setTab] = useState("home");
+  const [box, setBox] = useState(null);
+  const [note, setNote] = useState("");
+  const [sectionName, setSectionName] = useState("");
+  const [pickedTables, setPickedTables] = useState([]);
+  const [assignee, setAssignee] = useState("");
+
+  useEffect(() => {
+    const link = document.querySelector("link[rel='manifest']");
+    if (link) link.href = `${process.env.PUBLIC_URL || ""}/staff-manifest.json`;
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register(`${process.env.PUBLIC_URL || ""}/staff-sw.js`).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session?.token) return undefined;
+    let stop = false;
+    async function load() {
+      const next = await post("/connected/inbox", {}, session.token);
+      if (!stop && next?.ok) setBox(next);
+    }
+    load();
+    const timer = setInterval(load, 4000);
+    const controller = new AbortController();
+    fetch(`${restaurantApiBase()}/events`, {
+      headers: { authorization: `Bearer ${session.token}` },
+      signal: controller.signal,
+    }).then(async (response) => {
+      if (!response.body) return;
+      const reader = response.body.getReader();
+      while (!stop) {
+        const { done } = await reader.read();
+        if (done) break;
+        load();
+      }
+    }).catch(() => {});
+    return () => {
+      stop = true;
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [session]);
+
+  async function signIn(account) {
+    const result = await post("/demo-session", { email: account.email, role: account.role });
+    if (!result?.token) {
+      setNote(result?.reason || "Sign-in failed.");
+      return;
+    }
+    const next = { token: result.token, email: result.email, role: result.role, branchId: result.branchId };
+    window.sessionStorage.setItem(TOKEN_KEY, JSON.stringify(next));
+    setSession(next);
+    setNote("");
+  }
+
+  async function run(path, body) {
+    const result = await post(path, body, session.token);
+    setNote(result?.ok ? "Saved." : (result?.reason || "Not saved."));
+    const next = await post("/connected/inbox", {}, session.token);
+    if (next?.ok) setBox(next);
+  }
+
+  if (!session?.token) {
+    return (
+      <main className="staff-app">
+        <h1>NAC Staff</h1>
+        <p>Choose a synthetic local account. Each tab keeps its own session.</p>
+        <div className="staff-accounts">
+          {LOCAL_DEMO_STAFF.map((account) => (
+            <button key={account.email} type="button" onClick={() => signIn(account)}>
+              {DUTY_LABELS[account.role] || account.role}
+              <small> · {account.email}</small>
+            </button>
+          ))}
+        </div>
+        {note ? <p role="status">{note}</p> : null}
+      </main>
+    );
+  }
+
+  const actor = box?.actor || { duties: [], email: session.email, branchId: session.branchId };
+  const manages = actor.duties?.includes("manager") || actor.duties?.includes("supervisor");
+  const mine = (box?.notifications || []).filter((row) => String(row.email).toLowerCase() === session.email.toLowerCase());
+
+  return (
+    <main className="staff-app">
+      <header>
+        <h1>NAC Staff</h1>
+        <p>{actor.duties?.map((duty) => DUTY_LABELS[duty] || duty).join(" · ") || session.role} · {session.branchId}</p>
+        <p>{session.email}</p>
+      </header>
+      {note ? <p role="status">{note}</p> : null}
+      {tab === "home" && (
+        <section>
+          <article className="staff-card">
+            <h2>Today</h2>
+            <p>{box?.unread || 0} unread · {(box?.tasks || []).filter((task) => task.status !== "completed" && task.status !== "cancelled").length} open tasks</p>
+          </article>
+          {actor.duties?.includes("waiter") && (
+            <article className="staff-card">
+              <h2>Waiter</h2>
+              <button type="button" className="staff-primary" onClick={() => run("/connected/signal", { kind: "bill_requested", dedupeKey: `bill:${Date.now()}` })}>Request bill</button>
+              <button type="button" onClick={() => run("/connected/tasks", { kind: "clean_table", tableId: pickedTables[0] || null, location: "Selected table", priority: "high" })}>Request cleaner</button>
+              <button type="button" onClick={() => run("/connected/signal", { kind: "manager_requested", dedupeKey: `manager:${Date.now()}` })}>Request manager</button>
+            </article>
+          )}
+          {(actor.duties?.includes("chef") || actor.duties?.includes("barista")) && (
+            <article className="staff-card">
+              <h2>Station</h2>
+              <button type="button" onClick={() => run("/connected/signal", { kind: "order_delayed", dedupeKey: `delay:${Date.now()}` })}>Report a delay</button>
+              <button type="button" onClick={() => run("/connected/signal", { kind: "product_unavailable", dedupeKey: `unavailable:${Date.now()}` })}>Product unavailable</button>
+              {actor.duties.includes("barista") && <button type="button" onClick={() => run("/connected/tasks", { kind: "stock", location: "Bar", priority: "normal" })}>Request stock</button>}
+              {actor.duties.includes("chef") && <button type="button" onClick={() => run("/connected/tasks", { kind: "equipment", location: "Kitchen", priority: "high" })}>Report equipment</button>}
+            </article>
+          )}
+          {manages && (
+            <article className="staff-card">
+              <h2>Section</h2>
+              <label>Name<input aria-label="Section name" value={sectionName} onChange={(event) => setSectionName(event.target.value)} /></label>
+              <div>
+                {(box?.tables || []).map((table) => (
+                  <button
+                    key={table.id}
+                    type="button"
+                    aria-pressed={pickedTables.includes(table.id)}
+                    onClick={() => setPickedTables((current) => (current.includes(table.id) ? current.filter((id) => id !== table.id) : [...current, table.id]))}
+                  >
+                    {table.label}
+                  </button>
+                ))}
+              </div>
+              <label>Employee
+                <select aria-label="Section employee" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
+                  <option value="">Choose</option>
+                  {(box?.staff || []).map((person) => <option key={person.email} value={person.email}>{person.email}</option>)}
+                </select>
+              </label>
+              <button type="button" className="staff-primary" onClick={() => run("/connected/sections", { name: sectionName, tableIds: pickedTables, assignments: assignee ? [{ email: assignee, kind: "primary" }] : [] })}>Save section</button>
+              <button type="button" onClick={() => run("/connected/tasks", { kind: "clean_washroom", location: "Washroom", priority: "normal" })}>Request washroom cleaning</button>
+            </article>
+          )}
+          <p>{WEB_PUSH_STATUS.reason}</p>
+        </section>
+      )}
+      {tab === "tasks" && (
+        <section aria-label="Tasks">
+          {(box?.tasks || []).map((task) => {
+            const view = {
+              branchId: task.branch_id,
+              kind: task.kind,
+              status: task.status,
+              requesterEmail: task.requester_email,
+              assigneeEmail: task.assignee_email,
+            };
+            return (
+              <article key={task.id} className="staff-card">
+                <h2>{task.kind}</h2>
+                <p>{task.status} · {task.location || task.table_id || "No location"} · {task.priority}</p>
+                <p>Requested by {task.requester_email}{task.assignee_email ? ` · assigned ${task.assignee_email}` : ""}</p>
+                {canChangeTask({ actor, task: view, to: "accepted" }) && <button type="button" onClick={() => run("/connected/tasks/transition", { taskId: task.id, to: "accepted" })}>Accept</button>}
+                {canChangeTask({ actor, task: view, to: "in_progress" }) && <button type="button" onClick={() => run("/connected/tasks/transition", { taskId: task.id, to: "in_progress" })}>Start</button>}
+                {canChangeTask({ actor, task: view, to: "completed" }) && <button type="button" className="staff-primary" onClick={() => run("/connected/tasks/transition", { taskId: task.id, to: "completed", notes: "Completed" })}>Complete</button>}
+                {canChangeTask({ actor, task: view, to: "cancelled" }) && <button type="button" onClick={() => run("/connected/tasks/transition", { taskId: task.id, to: "cancelled" })}>Cancel</button>}
+              </article>
+            );
+          })}
+          {(box?.tasks || []).length === 0 && <p>No tasks for this account.</p>}
+        </section>
+      )}
+      {tab === "notifications" && (
+        <section aria-label="Notifications">
+          <button type="button" onClick={() => run("/connected/read", {})}>Mark read</button>
+          {mine.map((row) => (
+            <article key={row.id} className="staff-card">
+              <h2>{row.kind}</h2>
+              <p>{row.table_id || "No table"} · {row.acked_at ? "Acknowledged" : "Needs acknowledgement"}</p>
+              {!row.acked_at && <button type="button" className="staff-primary" onClick={() => run("/connected/ack", { id: row.id })}>Acknowledge</button>}
+            </article>
+          ))}
+          {mine.length === 0 && <p>No notifications.</p>}
+        </section>
+      )}
+      {tab === "profile" && (
+        <section>
+          <article className="staff-card">
+            <h2>Profile</h2>
+            <p>{session.email}</p>
+            <p>Branch {session.branchId}</p>
+            <p>Duties {actor.duties?.join(", ") || "none recorded"}</p>
+            <button type="button" onClick={() => { window.sessionStorage.removeItem(TOKEN_KEY); setSession(null); }}>Sign out</button>
+          </article>
+        </section>
+      )}
+      <nav className="staff-nav" aria-label="Staff">
+        {["home", "tasks", "notifications", "profile"].map((id) => (
+          <button key={id} type="button" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+            {id === "home" ? "Home" : id === "tasks" ? "Tasks" : id === "notifications" ? <>Notifications {box?.unread ? <span className="staff-badge">{box.unread}</span> : null}</> : "Profile"}
+          </button>
+        ))}
+      </nav>
+    </main>
+  );
+}

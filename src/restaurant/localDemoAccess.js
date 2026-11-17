@@ -10,6 +10,13 @@ export const LOCAL_DEMO_STAFF = Object.freeze([
   Object.freeze({ email: "waiter.khobar@nac.test", role: "waiter", branchId: "khobar" }),
   Object.freeze({ email: "kitchen.khobar@nac.test", role: "kitchen", branchId: "khobar" }),
   Object.freeze({ email: "cashier.khobar@nac.test", role: "cashier", branchId: "khobar" }),
+  Object.freeze({ email: "supervisor.khobar@nac.test", role: "supervisor", branchId: "khobar" }),
+  Object.freeze({ email: "runner.khobar@nac.test", role: "food_runner", branchId: "khobar" }),
+  Object.freeze({ email: "beverage.khobar@nac.test", role: "beverage_runner", branchId: "khobar" }),
+  Object.freeze({ email: "barista.khobar@nac.test", role: "barista", branchId: "khobar" }),
+  Object.freeze({ email: "cleaner.khobar@nac.test", role: "cleaner", branchId: "khobar" }),
+  Object.freeze({ email: "maintenance.khobar@nac.test", role: "maintenance", branchId: "khobar" }),
+  Object.freeze({ email: "floor.khobar@nac.test", role: "waiter", branchId: "khobar" }),
 ]);
 
 export function localDemoAccount(role, branchId = "khobar") {
