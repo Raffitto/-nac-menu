@@ -25,6 +25,7 @@ export default function FloorCanvas({
   showInactive = false,
   hotLabel = null,
   pickedLabels = [],
+  combinePick = false,
   onPullGuest,
   onResize,
   initialFit = false,
@@ -247,6 +248,7 @@ export default function FloorCanvas({
               onMove={onMove}
               hot={hotLabel === table.label}
               picked={pickedLabels.includes(table.label)}
+              combinePick={combinePick}
               onPullGuest={onPullGuest}
               onResize={onResize}
             />
@@ -449,7 +451,7 @@ function seatText(service) {
   return `${service.minSeats} to ${service.maxSeats} seats`;
 }
 
-function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPullGuest, onResize }) {
+function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize }) {
   const drag = useRef(null);
   const service = state.tables.find((row) => row.id === table.id)
     || state.tables.find((row) => row.label === table.label && !String(table.id || "").startsWith("layout-"))
@@ -524,7 +526,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
   return (
     <button
       type="button"
-      className={`kh-table kh-${table.shape}${service?.active === false || service?.removed || table.removed ? " kh-inactive" : ""}${hot ? " kh-hot" : ""}${picked ? " kh-pick" : ""}`}
+      className={`kh-table kh-${table.shape}${service?.active === false || service?.removed || table.removed ? " kh-inactive" : ""}${hot ? " kh-hot" : ""}${picked && combinePick ? " kh-combine-pick" : ""}${picked && !combinePick ? " kh-pick" : ""}`}
       data-status={service ? service.status : "map"}
       data-phase={phase || undefined}
       data-label={table.label}
@@ -540,6 +542,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
         seated ? guestName(state, reservation.guestId) : null,
         linkedLabels.length ? `Linked with ${linkedLabels.join(", ")}` : null,
         combinedWith ? `Combined with ${combinedWith}` : null,
+        picked && combinePick ? "Selected" : null,
       ].filter(Boolean).join(". ")}
       style={{ left: `${table.x}%`, top: `${table.y}%`, width: table.w ? `${Math.max(40, table.w * 10)}px` : undefined, height: table.h ? `${Math.max(40, table.h * 10)}px` : undefined, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)` }}
       onClick={(event) => onSelect(table.label, event)}
@@ -549,6 +552,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
       onKeyDown={onKeyDown}
     >
       <span className="kh-num">{table.label}</span>
+      {picked && combinePick ? <span className="kh-check" aria-hidden="true">✓</span> : null}
       {seated && (
         <span className="kh-guest">
           {guestName(state, reservation.guestId)}

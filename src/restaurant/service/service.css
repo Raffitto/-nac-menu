@@ -1297,6 +1297,47 @@
 .svc .desk .kh-table[data-status="blocked"],
 .svc .desk .kh-table.kh-inactive { background: #8a2418; color: #fff; }
 .svc .desk .kh-table[aria-pressed="true"] { outline: 3px solid #f2f6fb; outline-offset: 3px; }
+.svc .desk .kh-table.kh-combine-pick {
+  outline: 3px solid #6b3fa0;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px #6b3fa0;
+}
+.kh-check {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #6b3fa0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+.desk-combine-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 40;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: min(640px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #161d24;
+  color: #f4f0e8;
+  border: 1px solid #6b3fa0;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+.desk-combine-bar p { margin: 0; flex: 1 1 200px; font-variant-numeric: tabular-nums; }
+.desk-combine-bar button { min-height: 44px; min-width: 44px; }
+.desk-numbers button[data-picked="true"] { box-shadow: inset 0 0 0 2px #6b3fa0; }
 
 .svc .desk button.svc-primary:not(:disabled),
 .svc .desk-drawer button.svc-primary:not(:disabled),

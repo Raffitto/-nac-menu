@@ -61,8 +61,9 @@ test("a host drags an arrived guest onto table 22 and later moves the same sessi
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Available");
   expect(screen.getByRole("button", { name: /Table 22/ }).getAttribute("data-x")).toBe(geometry);
 
+  fireEvent.click(screen.getAllByRole("button", { name: "Combine tables" })[0]);
   fireEvent.click(screen.getByRole("button", { name: /Table 24/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Join tables" }));
+  fireEvent.click(within(screen.getByRole("region", { name: "Table selection" })).getByRole("button", { name: "Combine tables" }));
   expect(screen.getByRole("button", { name: /Table 24/ })).toHaveTextContent("Combined");
   expect(screen.getByRole("button", { name: /Table 22/ }).getAttribute("data-x")).toBe(geometry);
   expect(screen.getByTestId("service-summary")).toHaveTextContent("open sessions 1");
@@ -127,4 +128,65 @@ test("Left keeps the table when a kitchen ticket is still open", () => {
   fireEvent.click(screen.getAllByRole("button", { name: "Left" })[0]);
   expect(screen.getByTestId("service-banner")).toHaveTextContent(/kitchen tickets are still open/i);
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Occupied");
+});
+
+test("multi-table selection keeps every tap until one confirmation", () => {
+  render(<ServiceShell />);
+  book("Nour");
+  fireEvent.click(screen.getByRole("button", { name: "Mark arrived" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Multi-table seat" })[0]);
+  ["30", "31", "16", "32"].forEach((label) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) }));
+  });
+  const bar = screen.getByRole("region", { name: "Table selection" });
+  expect(bar).toHaveTextContent("4 selected");
+  ["30", "31", "16", "32"].forEach((label) => expect(bar).toHaveTextContent(new RegExp(`\\b${label}\\b`)));
+  expect(screen.getByRole("button", { name: /Table 30/ })).toHaveClass("kh-combine-pick");
+  fireEvent.click(screen.getByRole("button", { name: /Table 32/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 34/ }));
+  expect(bar).toHaveTextContent("4 selected");
+  expect(bar).toHaveTextContent(/\b34\b/);
+  expect(bar).not.toHaveTextContent(/\b32\b/);
+  fireEvent.click(within(bar).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("region", { name: "Table selection" })).not.toBeInTheDocument();
+  ["30", "31", "16", "34"].forEach((label) => {
+    expect(screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) })).toHaveTextContent("Available");
+  });
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Multi-table seat" })[0]);
+  ["30", "31", "16", "34"].forEach((label) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) }));
+  });
+  fireEvent.click(within(screen.getByRole("region", { name: "Table selection" })).getByRole("button", { name: "Combine tables" }));
+  const session = screen.getByRole("button", { name: /Table 30/ }).getAttribute("data-session");
+  expect(session).toBeTruthy();
+  ["31", "16", "34"].forEach((label) => {
+    expect(screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) }).getAttribute("data-session")).toBe(session);
+  });
+  expect(screen.getByRole("button", { name: /Table 30/ })).toHaveTextContent("Occupied");
+  expect(screen.getByRole("button", { name: /Table 31/ })).toHaveTextContent("Combined");
+  expect(screen.getByRole("button", { name: /Table 16/ })).toHaveTextContent("Combined");
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Combine tables" })[0]);
+  ["35", "33", "40"].forEach((label) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) }));
+  });
+  fireEvent.click(within(screen.getByRole("region", { name: "Table selection" })).getByRole("button", { name: "Cancel" }));
+  ["35", "33", "40"].forEach((label) => {
+    expect(screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) })).toHaveTextContent("Available");
+  });
+  expect(screen.getByRole("button", { name: /Table 30/ }).getAttribute("data-session")).toBe(session);
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Combine tables" })[0]);
+  fireEvent.click(screen.getByRole("button", { name: /Table 30/ }));
+  expect(screen.getByTestId("service-banner")).toHaveTextContent(/already in this dining session/i);
+  ["35", "33", "40"].forEach((label) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) }));
+  });
+  fireEvent.click(within(screen.getByRole("region", { name: "Table selection" })).getByRole("button", { name: "Combine tables" }));
+  ["35", "33", "40"].forEach((label) => {
+    const table = screen.getByRole("button", { name: new RegExp(`Table ${label}\\b`) });
+    expect(table.getAttribute("data-session")).toBe(session);
+    expect(table).toHaveTextContent("Combined");
+  });
 });

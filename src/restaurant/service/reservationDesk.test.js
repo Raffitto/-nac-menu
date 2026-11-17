@@ -53,8 +53,9 @@ test("a transfer waits for the dining session and then moves it", () => {
   expect(screen.getByRole("button", { name: /Table 14/ })).toHaveTextContent("Layla");
   expect(screen.getByRole("button", { name: /Table 14/ })).toHaveTextContent("Occupied");
   expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("Available");
+  fireEvent.click(screen.getAllByRole("button", { name: "Combine tables" })[0]);
   fireEvent.click(screen.getByRole("button", { name: /Table 16/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Join tables" }));
+  fireEvent.click(within(screen.getByRole("region", { name: "Table selection" })).getByRole("button", { name: "Combine tables" }));
   expect(screen.getByRole("button", { name: /Table 16/ })).toHaveTextContent("Combined");
   fireEvent.click(screen.getByRole("button", { name: /Table 18/ }));
   fireEvent.click(screen.getByRole("button", { name: "Move" }));

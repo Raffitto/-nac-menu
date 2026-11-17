@@ -161,11 +161,19 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     && seatFit.fits;
   const liveCovers = currentSeatedCovers(state);
   const inventory = slotInventory({ tables: state.tables, reservations: dayReservations, date: serviceDate });
-  const pickedLabels = state.tables
-    .filter((row) => joinIds.includes(row.id) || seatPickIds.includes(row.id) || (seatPrompt && row.id === seatPrompt.tableId))
-    .map((row) => row.label);
+  const multiMode = mode === "seatPick" || mode === "join";
+  const multiIds = mode === "join" ? joinIds : seatPickIds;
+  const pickedLabels = multiMode
+    ? state.tables.filter((row) => multiIds.includes(row.id)).map((row) => row.label)
+    : [];
+  const verifiedCovers = pickedLabels.length && state.tables
+    .filter((row) => multiIds.includes(row.id))
+    .every((row) => row.capacity === "verified" && Number.isFinite(row.maxSeats))
+    ? state.tables.filter((row) => multiIds.includes(row.id)).reduce((sum, row) => sum + row.maxSeats, 0)
+    : null;
 
   dropRef.current = (payload, label) => {
+    if (mode === "seatPick" || mode === "join") return;
     const table = state.tables.find((row) => row.label === label && !row.removed);
     if (payload.kind === "seat") {
       // Drag only proposes the table. Host confirms with Seat here.
@@ -229,12 +237,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       setMode(null);
       return;
     }
-    if (mode === "join" && service && seatedSession && service.id !== seatedSession.tableId) {
-      if (!serviceable(service)) {
-        report(`Table ${label} is not open.`);
-        return;
-      }
-      setJoinIds((ids) => (ids.includes(service.id) ? ids.filter((id) => id !== service.id) : [...ids, service.id]));
+    if (mode === "join" || mode === "seatPick") {
+      toggleMulti(service, label);
       return;
     }
     if (
@@ -242,32 +246,51 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       && serviceable(service)
       && selectedReservation
       && ["booked", "arrived"].includes(selectedReservation.status)
-      && (mode === "seatPick" || seatPickIds.length > 0 || seatPrompt || serviceable(service))
     ) {
-      setSeatPickIds((ids) => {
-        if (ids.includes(service.id)) {
-          const next = ids.filter((id) => id !== service.id);
-          if (seatPrompt?.tableId === service.id) {
-            setSeatPrompt(next[0]
-              ? { reservationId: selectedReservation.id, tableId: next[0], label: state.tables.find((row) => row.id === next[0])?.label || label }
-              : null);
-          }
-          return next;
-        }
-        if (service.branchId && ids.length) {
-          const first = state.tables.find((row) => row.id === ids[0]);
-          if (first?.branchId && service.branchId !== first.branchId) {
-            report("Those tables are not on this branch.");
-            return ids;
-          }
-        }
-        if (!seatPrompt) {
-          setSeatPrompt({ reservationId: selectedReservation.id, tableId: service.id, label: service.label });
-        }
-        return [...ids, service.id];
-      });
-      setMode("seatPick");
+      setSeatPrompt({ reservationId: selectedReservation.id, tableId: service.id, label: service.label });
+      setSeatPickIds([service.id]);
     }
+  }
+
+  function toggleMulti(service, label) {
+    const ids = mode === "join" ? joinIds : seatPickIds;
+    const setIds = mode === "join" ? setJoinIds : setSeatPickIds;
+    if (!service) {
+      report("That table is not in the service book.");
+      return;
+    }
+    if (ids.includes(service.id)) {
+      const next = ids.filter((id) => id !== service.id);
+      setIds(next);
+      if (mode === "seatPick") {
+        setSeatPrompt(next[0]
+          ? {
+            reservationId: selectedReservation?.id,
+            tableId: next[0],
+            label: state.tables.find((row) => row.id === next[0])?.label || label,
+          }
+          : null);
+      }
+      return;
+    }
+    if (mode === "join" && seatedSession && (service.id === seatedSession.tableId || (seatedSession.combinedTableIds || []).includes(service.id))) {
+      report(`Table ${label} is already in this dining session.`);
+      return;
+    }
+    if (!serviceable(service)) {
+      report(`Table ${label} is not open.`);
+      return;
+    }
+    const anchorId = mode === "join" ? sessionTable?.id : ids[0];
+    const anchor = state.tables.find((row) => row.id === anchorId);
+    if (anchor?.branchId && service.branchId && anchor.branchId !== service.branchId) {
+      report("Those tables are not on this branch.");
+      return;
+    }
+    if (mode === "seatPick" && selectedReservation && !seatPrompt) {
+      setSeatPrompt({ reservationId: selectedReservation.id, tableId: service.id, label: service.label });
+    }
+    setIds([...ids, service.id]);
   }
 
   async function seatOn(table, reservationId, extraTables = [], knownReservation = null) {
@@ -339,11 +362,48 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       return;
     }
     setMode("seatPick");
-    if (mapService && serviceable(mapService)) {
-      setSeatPickIds((ids) => (ids.includes(mapService.id) ? ids : [...ids, mapService.id]));
-      setSeatPrompt({ reservationId: selectedReservation.id, tableId: mapService.id, label: mapService.label });
+    setSeatPickIds([]);
+    setSeatPrompt(null);
+    setJoinIds([]);
+    report("Tap open tables. Tap a selected table again to remove it, then Combine tables.");
+  }
+
+  function beginCombine() {
+    if (!seatedSession || !sessionTable) {
+      report("Seat the party before combining more tables.");
+      return;
     }
-    report("Select open tables until covers fit this party, then Seat this party.");
+    setMode("join");
+    setJoinIds([]);
+    setSeatPickIds([]);
+    setSeatPrompt(null);
+    report("Tap open tables to join this session. Tap again to remove a table, then Combine tables.");
+  }
+
+  function cancelSelection() {
+    setMode(null);
+    setJoinIds([]);
+    setSeatPickIds([]);
+    setSeatPrompt(null);
+  }
+
+  function confirmSelection() {
+    if (mode === "join") {
+      if (!seatedSession || !sessionTable) return;
+      const tables = joinIds.map((id) => state.tables.find((row) => row.id === id));
+      if (!tables.length || tables.some((table) => !serviceable(table) || table.branchId !== sessionTable.branchId)) {
+        report("Choose open tables on this branch.");
+        return;
+      }
+      const names = tables.map((table) => table.label).join(", ");
+      dispatch("combineTables", [seatedSession.id, joinIds], `Joined table ${names} with this session.`);
+      setMode(null);
+      setJoinIds([]);
+      return;
+    }
+    if (mode !== "seatPick" || !seatPickIds.length) return;
+    const table = state.tables.find((row) => row.id === seatPickIds[0]) || null;
+    seatOn(table, selectedReservation?.id);
   }
 
   function transferTo(destination, fromLabel) {
@@ -443,26 +503,6 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     }
     setMode("move");
     report("Choose the destination table.");
-  }
-
-  function join() {
-    if (!seatedSession || !sessionTable) return;
-    const selectedExtra = serviceable(mapService) && mapService.id !== seatedSession.tableId ? mapService : null;
-    if (mode !== "join" && !selectedExtra && !joinIds.length) {
-      setMode("join");
-      report("Select the open tables to join.");
-      return;
-    }
-    const ids = [...new Set([...(mode === "join" ? joinIds : []), ...(selectedExtra ? [selectedExtra.id] : [])])];
-    const tables = ids.map((id) => state.tables.find((row) => row.id === id));
-    if (!tables.length || tables.some((table) => !serviceable(table) || table.branchId !== sessionTable.branchId)) {
-      report("Choose open tables on this branch.");
-      return;
-    }
-    const names = tables.map((table) => table.label).join(", ");
-    dispatch("combineTables", [seatedSession.id, ids], `Joined table ${names} with this session.`);
-    setMode(null);
-    setJoinIds([]);
   }
 
   function rememberCard(reservationId) {
@@ -856,12 +896,12 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           <div className="desk-floor-tools">
             {((selectedReservation && ["booked", "arrived", "seated"].includes(selectedReservation.status)) || seatedSession) && (
               <>
-                {(seatPrompt || seatPickIds.length > 0) && selectedReservation && ["booked", "arrived"].includes(selectedReservation.status) ? (
+                {!multiMode && ((seatPrompt || seatPickIds.length > 0) && selectedReservation && ["booked", "arrived"].includes(selectedReservation.status) ? (
                   <>
                     <button type="button" className="svc-primary desk-seat-here" disabled={!canSeat} onClick={confirmSeatHere}>
                       Seat here
                     </button>
-                    <button type="button" onClick={() => { setSeatPrompt(null); setSeatPickIds([]); setMode(null); }}>Cancel seat</button>
+                    <button type="button" onClick={cancelSelection}>Cancel seat</button>
                     <p className="desk-mode">
                       {seatTargets.map((row) => row.label).join(" + ")}
                       {" · "}Party {selectedReservation?.partySize ?? "—"}
@@ -870,16 +910,18 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                   </>
                 ) : (
                   <button type="button" disabled={!canSeat} onClick={() => seatOn(mapService)}>Seat on selected table</button>
+                ))}
+                {!multiMode && (
+                  <button
+                    type="button"
+                    disabled={!selectedReservation || !["booked", "arrived"].includes(selectedReservation.status)}
+                    onClick={beginMultiSeat}
+                  >
+                    Multi-table seat
+                  </button>
                 )}
-                <button
-                  type="button"
-                  disabled={!selectedReservation || !["booked", "arrived"].includes(selectedReservation.status)}
-                  onClick={beginMultiSeat}
-                >
-                  Multi-table seat
-                </button>
-                <button type="button" disabled={!seatedSession} onClick={move}>Move</button>
-                <button type="button" disabled={!seatedSession} onClick={join}>Join tables</button>
+                <button type="button" disabled={!seatedSession || multiMode} onClick={move}>Move</button>
+                {!multiMode && <button type="button" disabled={!seatedSession} onClick={beginCombine}>Combine tables</button>}
                 <button type="button" disabled={selectedReservation?.status !== "seated"} onClick={markLeft}>Left</button>
               </>
             )}
@@ -902,15 +944,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
               Operational estimate {inventory.remaining} of {inventory.total}. Not surveyed seating capacity.
             </p>
           )}
-          {mode && (
-            <p className="desk-mode">
-              {mode === "move"
-                ? "Choose the destination table."
-                : mode === "seatPick"
-                  ? "Select open tables for this party, then Seat here."
-                  : "Select open tables, then join them."}
-            </p>
-          )}
+          {mode === "move" && <p className="desk-mode">Choose the destination table.</p>}
           {khobar ? (
             <>
               <div className="desk-floors" role="group" aria-label="Reception view">
@@ -938,6 +972,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                 selectedLabel={activeLabel}
                 hotLabel={drag?.over || null}
                 pickedLabels={pickedLabels}
+                combinePick={multiMode}
                 initialFit
                 onSelect={chooseTable}
                 onPullGuest={(label, x, y) => {
@@ -959,10 +994,12 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                       type="button"
                       data-status={table.status}
                       data-phase={floorPhase(table, state.reservations) || undefined}
+                      data-picked={pickedLabels.includes(table.label) ? "true" : undefined}
                       aria-pressed={table.label === activeLabel}
                       onClick={() => chooseTable(table.label)}
                     >
                       {table.label}
+                      {pickedLabels.includes(table.label) ? <span aria-hidden="true"> ✓</span> : null}
                     </button>
                   ))}
               </div>
@@ -1291,9 +1328,9 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                       ? `Confirm table ${seatPrompt.label}`
                       : "Seat this party"}
                 </button>
-                <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={beginMultiSeat}>Multi-table seat</button>
-                <button type="button" disabled={!seatedSession} onClick={move}>Move table</button>
-                <button type="button" disabled={!seatedSession} onClick={join}>Join table</button>
+                {!multiMode && <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={beginMultiSeat}>Multi-table seat</button>}
+                <button type="button" disabled={!seatedSession || multiMode} onClick={move}>Move table</button>
+                {!multiMode && <button type="button" disabled={!seatedSession} onClick={beginCombine}>Combine tables</button>}
                 <button type="button" disabled={selectedReservation.status !== "seated"} onClick={markLeft}>Left</button>
                 <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={() => dispatch("cancelReservation", selectedReservation.id, "Reservation cancelled.")}>Cancel reservation</button>
                 <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={() => dispatch("markNoShow", selectedReservation.id, "Reservation marked as a no-show.")}>Mark no-show</button>
@@ -1323,6 +1360,24 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
               <button type="button" onClick={() => setCombineOffer(null)}>Cancel</button>
             </div>
           </div>
+        </div>
+      )}
+      {multiMode && (
+        <div className="desk-combine-bar" role="region" aria-label="Table selection">
+          <p>
+            {pickedLabels.length ? `Tables ${pickedLabels.join(", ")}` : "No tables selected"}
+            {` · ${pickedLabels.length} selected`}
+            {verifiedCovers != null ? ` · ${verifiedCovers} seats` : ""}
+          </p>
+          <button
+            type="button"
+            className="svc-primary"
+            disabled={mode === "join" ? joinIds.length < 1 : seatPickIds.length < 1 || !seatFit.fits}
+            onClick={confirmSelection}
+          >
+            Combine tables
+          </button>
+          <button type="button" onClick={cancelSelection}>Cancel</button>
         </div>
       )}
       {drag && (
