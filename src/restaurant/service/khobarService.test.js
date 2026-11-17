@@ -39,7 +39,7 @@ test("table 22 is configured by a manager and then served through the bill", () 
   fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
   fireEvent.click(screen.getByRole("button", { name: /Table 22/ }));
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("2 to 4 seats");
-  expect(screen.getByRole("button", { name: "Seat on selected table" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Seat here" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
@@ -49,7 +49,7 @@ test("table 22 is configured by a manager and then served through the bill", () 
   fireEvent.click(screen.getByRole("button", { name: "Mark arrived" }));
   expect(screen.getByRole("button", { name: /Hana · 2 · Arrived/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Table 22/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Seat on selected table" }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Occupied");
 
   fireEvent.click(screen.getByRole("button", { name: "Edit Floor Plan" }));

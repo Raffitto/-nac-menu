@@ -11,6 +11,7 @@ import { KHOBAR_TABLES } from "../layouts/khobarFloor";
 import {
   formatServiceTime,
   guestName,
+  serviceSlots,
   statusLabel,
 } from "./serviceShared";
 
@@ -64,6 +65,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
   const [partySize, setPartySize] = useState("2");
   const [largeParty, setLargeParty] = useState("");
   const [time, setTime] = useState("19:30");
+  const [draftDate, setDraftDate] = useState(today);
   const [serviceDate, setServiceDate] = useState(today);
   const [shiftId, setShiftId] = useState("dinner");
   const [selectedReservationId, setSelectedReservationId] = useState(null);
@@ -79,6 +81,11 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
   const [mode, setMode] = useState(null);
   const [joinIds, setJoinIds] = useState([]);
   const [seatPickIds, setSeatPickIds] = useState([]);
+  useEffect(() => {
+    setSeatPrompt(null);
+    setSeatPickIds([]);
+    setMode(null);
+  }, [selectedReservationId]);
   const [openGroups, setOpenGroups] = useState({});
   const [waitOpen, setWaitOpen] = useState(false);
   const [drag, setDrag] = useState(null);
@@ -123,9 +130,10 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
   const profileGuest = state.guests.find((guest) => guest.id === (profileId || selectedReservation?.guestId)) || null;
   const history = profileGuest ? guestHistory({ guest: profileGuest, visits: state.visits, branchId: state.branchId }) : null;
   const guests = state.guests.filter((guest) => !query || guest.name.toLowerCase().includes(query));
-  const seatedSession = state.sessions.find((row) => row.status === "open" && row.reservationId === selectedReservation?.id)
-    || state.sessions.find((row) => row.status === "open")
-    || null;
+  const openSessions = state.sessions.filter((row) => row.status === "open");
+  const seatedSession = (selectedReservation
+    ? openSessions.find((row) => row.reservationId === selectedReservation.id)
+    : (openSessions.length === 1 ? openSessions[0] : null)) || null;
   const sessionTable = state.tables.find((row) => row.id === seatedSession?.tableId) || null;
   const seatPickTables = seatPickIds
     .map((id) => state.tables.find((row) => row.id === id))
@@ -236,7 +244,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       && serviceable(service)
       && selectedReservation
       && ["booked", "arrived"].includes(selectedReservation.status)
-      && (mode === "seatPick" || seatPickIds.length > 0 || seatPrompt)
+      && (mode === "seatPick" || seatPickIds.length > 0 || seatPrompt || serviceable(service))
     ) {
       setSeatPickIds((ids) => {
         if (ids.includes(service.id)) {
@@ -490,6 +498,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     setLastName("");
     setPartySize("2");
     setLargeParty("");
+    setDraftDate(serviceDate);
+    setTime(shift?.start || "19:30");
     resetCard();
   }
 
@@ -549,7 +559,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     }
     const walking = draft === "walk";
     const when = walking ? formatServiceTime(new Date(currentTime)) : time;
-    const date = walking ? today : serviceDate;
+    const date = walking ? today : draftDate;
     const bookable = canBookParty({
       tables: state.tables,
       reservations: state.reservations,
@@ -843,28 +853,35 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
             <span>Available tables {state.tables.filter((row) => !row.removed && row.status === "open" && !floorPhase(row, state.reservations)).length}</span>
           </div>
           <div className="desk-floor-tools">
-            {(seatPrompt || seatPickIds.length > 0) ? (
+            {(selectedReservation || seatedSession) && (
               <>
-                <button type="button" className="svc-primary desk-seat-here" disabled={!canSeat} onClick={confirmSeatHere}>
-                  {seatTargets.length > 1
-                    ? `Seat here · ${seatTargets.map((row) => row.label).join(" + ")}`
-                    : `Seat here · Table ${seatPrompt?.label || seatTargets[0]?.label || ""}`}
+                {(seatPrompt || seatPickIds.length > 0) && selectedReservation && ["booked", "arrived"].includes(selectedReservation.status) ? (
+                  <>
+                    <button type="button" className="svc-primary desk-seat-here" disabled={!canSeat} onClick={confirmSeatHere}>
+                      Seat here
+                    </button>
+                    <button type="button" onClick={() => { setSeatPrompt(null); setSeatPickIds([]); setMode(null); }}>Cancel seat</button>
+                    <p className="desk-mode">
+                      {seatTargets.map((row) => row.label).join(" + ")}
+                      {" · "}Party {selectedReservation?.partySize ?? "—"}
+                      {" · "}{seatFit.seats == null ? "Seats unverified" : `${seatFit.seats} seats`}
+                    </p>
+                  </>
+                ) : (
+                  <button type="button" disabled={!canSeat} onClick={() => seatOn(mapService)}>Seat on selected table</button>
+                )}
+                <button
+                  type="button"
+                  disabled={!selectedReservation || !["booked", "arrived"].includes(selectedReservation.status)}
+                  onClick={beginMultiSeat}
+                >
+                  Multi-table seat
                 </button>
-                <button type="button" onClick={() => { setSeatPrompt(null); setSeatPickIds([]); setMode(null); }}>Cancel seat</button>
+                <button type="button" disabled={!seatedSession} onClick={move}>Move</button>
+                <button type="button" disabled={!seatedSession} onClick={join}>Join tables</button>
+                <button type="button" disabled={selectedReservation?.status !== "seated"} onClick={markLeft}>Left</button>
               </>
-            ) : (
-              <button type="button" disabled={!canSeat} onClick={() => seatOn(mapService)}>Seat on selected table</button>
             )}
-            <button
-              type="button"
-              disabled={!selectedReservation || !["booked", "arrived"].includes(selectedReservation.status)}
-              onClick={beginMultiSeat}
-            >
-              Multi-table seat
-            </button>
-            <button type="button" disabled={!seatedSession} onClick={move}>Move</button>
-            <button type="button" disabled={!seatedSession} onClick={join}>Join tables</button>
-            <button type="button" disabled={selectedReservation?.status !== "seated"} onClick={markLeft}>Left</button>
             <label className="desk-turnover">
               Turnover
               <select aria-label="Turnover" value={turnover} onChange={(event) => chooseTurnover(event.target.value)}>
@@ -881,8 +898,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           </div>
           {inventory.counted > 0 && (
             <p className="desk-mode">
-              Bookable covers today: {inventory.remaining} of {inventory.total} free
-              {inventory.full ? " · restaurant full until a table empties" : ""}
+              Operational estimate {inventory.remaining} of {inventory.total}. Not surveyed seating capacity.
             </p>
           )}
           {mode && (
@@ -929,7 +945,9 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                   if (dest) dropRef.current({ kind: "move", from: label }, dest);
                 }}
               />
-              <div className="desk-numbers" aria-label="Table numbers">
+              <details className="desk-numbers">
+                <summary>Table numbers</summary>
+              <div aria-label="Table numbers">
                 {state.tables
                   .filter((row) => row.active !== false && !row.removed && (floorFilter === "all" || row.floorId === floorFilter))
                   .slice()
@@ -947,6 +965,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                     </button>
                   ))}
               </div>
+              </details>
               </>
               )}
             </>
@@ -974,12 +993,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                 <button type="button" className="desk-icon" onClick={() => setDraft(null)} aria-label="Dismiss">×</button>
               </header>
               <p className="desk-field-label" id="party-size-label">Party size</p>
-              {inventory.counted > 0 && (
-                <p>
-                  {inventory.full
-                    ? `Restaurant is full for this date (${inventory.total} covers held). Book again when a table empties.`
-                    : `${inventory.remaining} of ${inventory.total} bookable covers still free today.`}
-                </p>
+              {inventory.counted > 0 && inventory.counted >= state.tables.filter((row) => !row.removed && row.active !== false).length && (
+                <p>Every active table has a published seat count. {inventory.remaining} of {inventory.total} covers remain for this date.</p>
               )}
               <div className="desk-pills" role="group" aria-labelledby="party-size-label">
                 {["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].map((size) => (
@@ -1084,13 +1099,56 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
               {draft === "book" && (
                 <>
                   <label>
-                    Phone
-                    <input aria-label="Reservation phone" value={phone} onChange={(event) => applyPhone(event.target.value)} inputMode="tel" autoComplete="tel" placeholder="Matches an existing guest" />
+                    Reservation date
+                    <input type="date" aria-label="Reservation date" value={draftDate} onChange={(event) => setDraftDate(event.target.value)} />
+                  </label>
+                  <p className="desk-field-label">Service · {shift.label}</p>
+                  <div className="desk-pills" role="group" aria-label="Reservation time">
+                    {serviceSlots().filter((slot) => slot >= shift.start && slot <= shift.end).map((slot) => (
+                      <button key={slot} type="button" aria-pressed={time === slot} onClick={() => setTime(slot)}>{slot}</button>
+                    ))}
+                  </div>
+                  <label>
+                    Other time
+                    <input aria-label="Reservation time override" value={time} onChange={(event) => setTime(event.target.value)} placeholder="HH:MM" />
                   </label>
                   <label>
-                    Time
-                    <input value={time} onChange={(event) => setTime(event.target.value)} />
+                    Phone
+                    <input aria-label="Reservation phone" value={phone} onChange={(event) => applyPhone(event.target.value)} inputMode="tel" autoComplete="tel" placeholder="Name or phone of an existing guest" />
                   </label>
+                  {phone.trim().length >= 2 && (
+                    <ul className="svc-list">
+                      {state.guests.filter((guest) => {
+                        const needle = phone.trim().toLowerCase();
+                        return guest.name.toLowerCase().includes(needle) || String(guest.phone || "").includes(needle);
+                      }).slice(0, 5).map((guest) => (
+                        <li key={guest.id}>
+                          <button type="button" onClick={() => {
+                            const parts = String(guest.name || "").trim().split(/\s+/);
+                            setName(parts[0] || "");
+                            setLastName(parts.slice(1).join(" "));
+                            if (guest.phone) setPhone(String(guest.phone));
+                          }}>{guest.name}{guest.phone ? ` · ${guest.phone}` : ""}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <label>
+                    Area
+                    <select aria-label="Area preference" value={area} onChange={(event) => setArea(event.target.value)}>
+                      {AREAS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </label>
+                  <div className="desk-pills" role="group" aria-label="Occasion">
+                    {TAGS.map((tag) => (
+                      <button key={tag} type="button" aria-pressed={tags.includes(tag)} onClick={() => setTags((current) => (current.includes(tag) ? current.filter((row) => row !== tag) : [...current, tag]))}>{tag}</button>
+                    ))}
+                  </div>
+                  <label>
+                    Notes, allergies, and special requirements
+                    <textarea aria-label="Reservation notes" value={note} onChange={(event) => setNote(event.target.value)} rows={3} />
+                  </label>
+                  <p className="desk-screen-note">Times follow the selected service. Area, occasion, and notes stay with this reservation card. No message is sent to the guest.</p>
                 </>
               )}
               <div className="desk-modal-actions">

@@ -44,7 +44,7 @@ test("a transfer waits for the dining session and then moves it", () => {
   render(<ServiceShell />);
   book("Layla");
   fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Seat on selected table" }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
   // seatParty opens the dining session, so Move is available immediately.
   expect(screen.getByRole("button", { name: "Move" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: /Table 14/ }));
@@ -67,7 +67,7 @@ test("table 22 is in the service book and stays unverified until management sets
   book("Layla");
   fireEvent.click(screen.getByRole("button", { name: /Table 22/ }));
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Seats unverified");
-  expect(screen.getByRole("button", { name: "Seat on selected table" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Seat here" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
   expect(screen.getByRole("button", { name: /Layla · 2 · Cancelled/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Seat on selected table" })).toBeDisabled();

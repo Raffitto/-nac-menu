@@ -851,7 +851,7 @@
   background: transparent;
 }
 .desk-floor .kh-floor-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.desk-floor .kh-viewport { flex: 1; height: auto; min-height: 240px; border-radius: 0; background: #1b242c; }
+.desk-floor .kh-viewport { flex: 1; height: auto; min-height: min(68vh, 720px); border-radius: 0; background: #1b242c; }
 .desk-group {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr) auto auto;
@@ -1804,7 +1804,13 @@
 .svc-live .svc-ticket[data-delayed="true"] {
   border-color: #b42318;
   box-shadow: inset 6px 0 0 #b42318;
-  background: #fff1f0;
+  background: #3b2422;
+  color: #f8ecea;
+}
+.svc-live .svc-ticket[data-delayed="true"] p,
+.svc-live .svc-ticket[data-delayed="true"] li,
+.svc-live .svc-ticket[data-delayed="true"] span:not(.svc-status) {
+  color: #f8ecea;
 }
 .svc-live .svc-ticket[data-status="queued"] { border-left: 4px solid #1d4e89; }
 .svc-live .svc-ticket[data-status="accepted"] { border-left: 4px solid #5b6b7c; }
@@ -1812,7 +1818,7 @@
 .svc-live .svc-ticket[data-status="ready"] { border-left: 4px solid #1f7a4d; }
 .svc-live .svc-ticket[data-status="served"] { border-left: 4px solid #6b7280; }
 @keyframes svc-delay-live {
-  50% { background: #ffe3e0; }
+  50% { box-shadow: inset 6px 0 0 #f0b4ae; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .svc-live .svc-ticket[data-delayed="true"] { animation: svc-delay-live 1.6s ease-in-out infinite; }
@@ -1882,3 +1888,12 @@
   color: #e8eef4;
   font-size: 13px;
 }
+.svc button:active:not(:disabled) { transform: translateY(1px); }
+.svc-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.svc-seg button { width: auto; min-height: 44px; text-align: center; }
+.svc-seg button[aria-pressed="true"] { background: #1e4a38; border-color: #1e4a38; color: #f7fbf8; }
+.svc-keypad { display: grid; grid-template-columns: repeat(3, minmax(44px, 1fr)); gap: 8px; max-width: 280px; }
+.svc-keypad button { min-height: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.svc-paid { margin: 8px 0; padding: 12px 14px; border-radius: 12px; background: #1e4a38; color: #f4fbf7; font-weight: 700; }
+.desk-numbers summary { min-height: 44px; cursor: pointer; }
+.mgr-board button { min-height: 44px; border-radius: 12px; }

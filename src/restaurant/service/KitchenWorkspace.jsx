@@ -179,11 +179,14 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
                           })()}
                           {item.statusAt ? <span>Status recorded {new Date(item.statusAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span> : null}
                           {item.status !== "cancelled" && (
-                            <span className="svc-actions">
-                              <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
-                              <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
-                              <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "cancelled"], "Item cancellation requested.")}>Cancel item</button>
-                            </span>
+                            <details>
+                              <summary>Item controls</summary>
+                              <span className="svc-actions">
+                                <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
+                                <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
+                                <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "cancelled"], "Item cancellation requested.")}>Cancel item</button>
+                              </span>
+                            </details>
                           )}
                         </li>
                       ))}

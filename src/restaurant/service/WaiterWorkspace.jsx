@@ -518,19 +518,24 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
 
             <h3>Ticket</h3>
             <div className="pos-course-bar">
-              <label>
+              <div className="svc-seg" role="group" aria-label="Serving course">
+                {courses.map((name) => (
+                  <button key={name} type="button" aria-pressed={course === name} onClick={() => setCourse(name)}>{name}</button>
+                ))}
+                <button type="button" onClick={() => {
+                  const name = window.prompt("Course name");
+                  const trimmed = String(name || "").trim();
+                  if (!trimmed || courses.includes(trimmed)) return;
+                  setCourses((current) => [...current, trimmed]);
+                  setCourse(trimmed);
+                }}>+</button>
+              </div>
+              <label className="svc-sr">
                 Course
                 <select aria-label="Course" value={course} onChange={(event) => setCourse(event.target.value)}>
                   {courses.map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </label>
-              <button type="button" onClick={() => {
-                const name = window.prompt("Course name");
-                const trimmed = String(name || "").trim();
-                if (!trimmed || courses.includes(trimmed)) return;
-                setCourses((current) => [...current, trimmed]);
-                setCourse(trimmed);
-              }}>Add course</button>
               <button type="button" onClick={() => holdCourse(course)}>Hold {course}</button>
               <button type="button" onClick={() => fireCourse(course)}>Fire {course}</button>
             </div>

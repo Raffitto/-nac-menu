@@ -25,7 +25,7 @@ function selectTable12() {
 function seatLayla() {
   book("Layla");
   selectTable12();
-  fireEvent.click(screen.getByRole("button", { name: "Seat on selected table" }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
 }
 
 function openLayla() {
@@ -97,7 +97,7 @@ test("a walk-in is seated through the reservation contract", () => {
   expect(screen.getByRole("button", { name: /Nora · 2 · Arrived/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Table 12/ })).not.toHaveTextContent("Nora");
   selectTable12();
-  fireEvent.click(screen.getByRole("button", { name: "Seat on selected table" }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
   expect(screen.getByTestId("service-banner")).toHaveTextContent(/seated/i);
   expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("Nora");
   expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("Occupied");

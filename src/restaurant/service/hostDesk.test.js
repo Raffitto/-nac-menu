@@ -34,9 +34,9 @@ test("a host drags an arrived guest onto table 22 and later moves the same sessi
   fireEvent.click(screen.getByRole("button", { name: "Mark arrived" }));
   expect(screen.getByRole("button", { name: /Hana · 2 · Arrived/ })).toBeInTheDocument();
   drag(screen.getByRole("button", { name: /Hana · 2 · Arrived/ }), /Table 22/);
-  expect(screen.getByRole("button", { name: /Seat here · Table 22/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Seat here" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Hana · 2 · Arrived/ })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /Seat here · Table 22/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Hana");
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Occupied");
   expect(screen.getByRole("button", { name: /Hana · 2 · Seated/ })).toBeInTheDocument();
@@ -98,7 +98,7 @@ test("custom combination shares one session and Left frees both tables when noth
   book("Lina");
   fireEvent.click(screen.getByRole("button", { name: "Mark arrived" }));
   drag(screen.getByRole("button", { name: /Lina · 2 · Arrived/ }), /Table 22/);
-  fireEvent.click(screen.getByRole("button", { name: /Seat here · Table 22/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
   const session = screen.getByRole("button", { name: /Table 22/ }).getAttribute("data-session");
   drag(screen.getByRole("button", { name: /Table 22/ }), /Table 23/);
   fireEvent.click(screen.getByRole("button", { name: "Custom combination" }));
@@ -115,7 +115,7 @@ test("Left keeps the table when a kitchen ticket is still open", () => {
   book("Hana");
   fireEvent.click(screen.getByRole("button", { name: "Mark arrived" }));
   drag(screen.getByRole("button", { name: /Hana · 2 · Arrived/ }), /Table 22/);
-  fireEvent.click(screen.getByRole("button", { name: /Seat here · Table 22/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
   role("Waiter");
   const open = screen.queryByRole("button", { name: "Open dining session" });
   if (open && !open.disabled) fireEvent.click(open);

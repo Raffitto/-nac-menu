@@ -97,7 +97,10 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     <span>{item.name}</span>
                     <span>{item.status === "cancelled" ? "Voided" : money(item.price)}</span>
                     {item.status === "cancelled" && <span>Kept in the order history.</span>}
-                    {item.modifiers?.length > 0 && <span>{item.modifiers.map((modifier) => modifier.name).join(", ")}</span>}
+                    {item.modifiers?.length > 0 && <span>{item.modifiers.map((modifier) => {
+                      const price = Number(modifier.price);
+                      return Number.isFinite(price) && price !== 0 ? `${modifier.name} ${price > 0 ? "+" : ""}${price} SAR` : modifier.name;
+                    }).join(", ")}</span>}
                     {screen.notes[item.id] && <span className="svc-screen-note">Screen note: {screen.notes[item.id]}. Not a charge.</span>}
                   </li>
                 ))}
@@ -152,10 +155,30 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               <p className="svc-gap">Some items are not marked served. The contract still allows the bill to open.</p>
             )}
             {bill && bill.status !== "paid" && (
-              <label>
-                Payment amount
-                <input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
-              </label>
+              <div className="svc-pay">
+                <label>
+                  Payment amount
+                  <input inputMode="decimal" aria-label="Payment amount" value={amount} onChange={(event) => setAmount(event.target.value)} />
+                </label>
+                <div className="svc-keypad" role="group" aria-label="Amount keypad">
+                  {["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "C"].map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setAmount((current) => (key === "C" ? "" : `${current}${key}`.replace(/^0+(?=\d)/, "")))}
+                    >
+                      {key === "C" ? "Clear" : key}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" onClick={() => Number.isFinite(due) && setAmount(String(due))}>Pay full balance</button>
+                {Number.isFinite(due) && Number(amount) > due && (
+                  <p>Cash received {amount} SAR · Change due {(Number(amount) - due).toFixed(2)} SAR. The payment records the amount you confirm.</p>
+                )}
+              </div>
+            )}
+            {bill && Number.isFinite(due) && due === 0 && (
+              <p className="svc-paid" role="status">Payment recorded. Outstanding balance is 0. The table stays seated until the host marks Left.</p>
             )}
             <fieldset>
               <legend>Simulated tender</legend>
