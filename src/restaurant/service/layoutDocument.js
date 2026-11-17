@@ -332,6 +332,14 @@ export function commitHistory(history, document) {
   return { past: [...history.past, history.present].slice(-40), present: document, future: [] };
 }
 
+export function stageHistory(history, next, commit, baseline = null) {
+  if (!commit) {
+    return { history: { ...history, present: next }, baseline: baseline || history.present };
+  }
+  const base = baseline || history.present;
+  return { history: commitHistory({ ...history, present: base }, next), baseline: null };
+}
+
 export function undoHistory(history) {
   if (!history.past.length) return history;
   const present = history.past[history.past.length - 1];

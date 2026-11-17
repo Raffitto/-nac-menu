@@ -22,6 +22,7 @@ import {
   saveLayoutDocument,
   serviceLock,
   snapValue,
+  stageHistory,
   undoHistory,
 } from "./layoutDocument";
 import {
@@ -75,6 +76,7 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
   const [selectedZoneId, setSelectedZoneId] = useState("indoor");
   const [vertexIndex, setVertexIndex] = useState(0);
   const zoneBaseline = useRef(null);
+  const moveBaseline = useRef(null);
   const planZones = layout.zones?.length ? layout.zones : zonesFromPlan(KHOBAR_ZONES);
 
   useEffect(() => {
@@ -224,13 +226,9 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
       layouts: document.layouts.map((row) => (row.id === layout.id ? { ...row, zones: next } : row)),
     };
     setHistory((current) => {
-      if (!commit) {
-        if (!zoneBaseline.current) zoneBaseline.current = current.present;
-        return { ...current, present: documentNext };
-      }
-      const base = zoneBaseline.current || current.present;
-      zoneBaseline.current = null;
-      return commitHistory({ ...current, present: base }, documentNext);
+      const staged = stageHistory(current, documentNext, commit, zoneBaseline.current);
+      zoneBaseline.current = staged.baseline;
+      return staged.history;
     });
   }
 
@@ -465,6 +463,7 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
           onMove={(label, next) => {
             const table = layout.tables.find((row) => row.label === label);
             if (!table) return;
+            const commit = Boolean(next?.commit);
             setSelectedId(table.id);
             const ids = pickedIds.includes(table.id) && pickedIds.length > 1 ? pickedIds : [table.id];
             const dx = snapValue(next.x, snap) - Number(table.x);
@@ -472,14 +471,15 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
             const moved = ids.length > 1
               ? moveTables(layout.tables, ids, dx, dy)
               : layout.tables.map((row) => (row.id === table.id ? { ...row, x: snapValue(next.x, snap), y: snapValue(next.y, snap) } : row));
-            const result = {
-              ok: true,
-              document: {
-                ...document,
-                layouts: document.layouts.map((row) => (row.id === layout.id ? { ...row, tables: moved } : row)),
-              },
+            const documentNext = {
+              ...document,
+              layouts: document.layouts.map((row) => (row.id === layout.id ? { ...row, tables: moved } : row)),
             };
-            if (result.ok) setHistory((current) => ({ ...current, present: result.document }));
+            setHistory((current) => {
+              const staged = stageHistory(current, documentNext, commit, moveBaseline.current);
+              moveBaseline.current = staged.baseline;
+              return staged.history;
+            });
           }}
           onMoveArea={(areaId, next) => {
             const result = editArea(document, layout.id, areaId, next);

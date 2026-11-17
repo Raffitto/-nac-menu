@@ -13,6 +13,7 @@ import {
   loadLayoutDocument,
   publishLayout,
   redoHistory,
+  stageHistory,
   restoreLayoutVersion,
   serviceLock,
   undoHistory,
@@ -115,4 +116,18 @@ test("an area can be added and a reserved table cannot be renumbered", () => {
     reservations: [{ tableId: addedTable.table.id, status: "booked" }],
   });
   expect(blocked.reason).toBe("table_in_service");
+});
+
+test("a live drag undoes to the position where the drag started", () => {
+  let history = createHistory({ x: 1 });
+  let baseline = null;
+  [{ x: 2 }, { x: 3 }].forEach((next) => {
+    const staged = stageHistory(history, next, false, baseline);
+    history = staged.history;
+    baseline = staged.baseline;
+  });
+  const done = stageHistory(history, { x: 4 }, true, baseline);
+  expect(done.history.present).toEqual({ x: 4 });
+  expect(done.history.past).toHaveLength(1);
+  expect(undoHistory(done.history).present).toEqual({ x: 1 });
 });

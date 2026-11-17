@@ -4,6 +4,14 @@ import { KHOBAR_ZONES, clampZoom, placedTables } from "../layouts/khobarFloor";
 import { nudgePosition } from "./floorLayout";
 import { moveZone, moveZoneSegment, moveZoneVertex } from "./floorGeometry";
 
+export function capturePointer(target, pointerId) {
+  try {
+    target?.setPointerCapture?.(pointerId);
+  } catch {
+    // The pointer can already be gone. Drag tracking continues from pointermove.
+  }
+}
+
 export default function FloorCanvas({
   state,
   tables,
@@ -92,12 +100,12 @@ export default function FloorCanvas({
     if ((multiSelect || event.shiftKey) && onMarquee && point) {
       drag.current = { kind: "marquee", pointerId: event.pointerId, start: point };
       setMarquee({ x: point.x, y: point.y, w: 0, h: 0 });
-      event.currentTarget.setPointerCapture?.(event.pointerId);
+      capturePointer(event.currentTarget, event.pointerId);
       return;
     }
     if (event.target !== event.currentTarget && !event.target.closest?.(".kh-zones, .kh-world")) return;
     drag.current = { kind: "pan", pointerId: event.pointerId, x: event.clientX, y: event.clientY, view };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
   }
 
   function backgroundMove(event) {
@@ -154,6 +162,8 @@ export default function FloorCanvas({
       <div
         ref={viewportRef}
         className="kh-viewport"
+        role="application"
+        aria-label="Floor canvas"
         onPointerDown={backgroundDown}
         onPointerMove={backgroundMove}
         onPointerUp={backgroundUp}
@@ -292,35 +302,44 @@ function EditableWalls({ zones, selectedZoneId, onSelectZone, onZones }) {
       {zones.filter((zone) => zone.id === selectedZoneId).flatMap((zone) => zone.points.map((point, index) => {
         const next = zone.points[(index + 1) % zone.points.length];
         return (
-          <line
-            key={`${zone.id}-edge-${index}`}
-            x1={point.x}
-            y1={point.y}
-            x2={next.x}
-            y2={next.y}
-            stroke="rgba(215,196,163,0.35)"
-            strokeWidth="2.2"
-            pointerEvents="stroke"
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              const start = pointOf(event);
-              drag.current = { kind: "edge", id: zone.id, index, pointerId: event.pointerId, start, zones };
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-            }}
-            onPointerMove={(event) => {
-              const active = drag.current;
-              if (!active || active.kind !== "edge" || active.pointerId !== event.pointerId) return;
-              const pointNow = pointOf(event);
-              onZones?.(moveZoneSegment(active.zones, active.id, active.index, pointNow.x - active.start.x, pointNow.y - active.start.y), false);
-            }}
-            onPointerUp={(event) => {
-              const active = drag.current;
-              if (!active || active.kind !== "edge" || active.pointerId !== event.pointerId) return;
-              const pointNow = pointOf(event);
-              onZones?.(moveZoneSegment(active.zones, active.id, active.index, pointNow.x - active.start.x, pointNow.y - active.start.y), true);
-              drag.current = null;
-            }}
-          />
+          <g key={`${zone.id}-edge-${index}`}>
+            <line
+              x1={point.x}
+              y1={point.y}
+              x2={next.x}
+              y2={next.y}
+              stroke="rgba(215,196,163,0.35)"
+              strokeWidth="2.2"
+              pointerEvents="stroke"
+            />
+            <circle
+              className="kh-vertex"
+              role="button"
+              aria-label={`Move wall segment ${index + 1}`}
+              cx={(point.x + next.x) / 2}
+              cy={(point.y + next.y) / 2}
+              r="1.6"
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                const start = pointOf(event);
+                drag.current = { kind: "edge", id: zone.id, index, pointerId: event.pointerId, start, zones };
+                capturePointer(event.currentTarget, event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                const active = drag.current;
+                if (!active || active.kind !== "edge" || active.pointerId !== event.pointerId) return;
+                const pointNow = pointOf(event);
+                onZones?.(moveZoneSegment(active.zones, active.id, active.index, pointNow.x - active.start.x, pointNow.y - active.start.y), false);
+              }}
+              onPointerUp={(event) => {
+                const active = drag.current;
+                if (!active || active.kind !== "edge" || active.pointerId !== event.pointerId) return;
+                const pointNow = pointOf(event);
+                onZones?.(moveZoneSegment(active.zones, active.id, active.index, pointNow.x - active.start.x, pointNow.y - active.start.y), true);
+                drag.current = null;
+              }}
+            />
+          </g>
         );
       }))}
       {zones.filter((zone) => zone.id === selectedZoneId).flatMap((zone) => zone.points.map((point, index) => (
@@ -335,7 +354,7 @@ function EditableWalls({ zones, selectedZoneId, onSelectZone, onZones }) {
           onPointerDown={(event) => {
             event.stopPropagation();
             drag.current = { kind: "vertex", id: zone.id, index, pointerId: event.pointerId, zones };
-            event.currentTarget.setPointerCapture?.(event.pointerId);
+            capturePointer(event.currentTarget, event.pointerId);
           }}
           onPointerMove={(event) => {
             const active = drag.current;
@@ -371,7 +390,7 @@ function AreaBox({ area, onMove }) {
     if (!onMove) return;
     event.stopPropagation();
     drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, pos: { x: area.x, y: area.y } };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
   }
   function pointerMove(event) {
     const active = drag.current;
@@ -436,8 +455,8 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
     ? state.tables.find((row) => row.id === service.combinedWith)?.label
     : null;
 
-  function commit(next) {
-    if (next && onMove) onMove(table.label, next);
+  function commit(next, done = false) {
+    if (next && onMove) onMove(table.label, { ...next, commit: done });
   }
 
   function pointerDown(event) {
@@ -449,7 +468,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
       pos: { x: table.x, y: table.y },
       moved: false,
     };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
   }
 
   function pointerMove(event) {
@@ -462,13 +481,20 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
     const dy = ((event.clientY - active.y) / height) * 100;
     if (Math.abs(dx) + Math.abs(dy) < 0.8) return;
     active.moved = true;
-    commit({ x: active.pos.x + dx, y: active.pos.y + dy });
+    commit({ x: active.pos.x + dx, y: active.pos.y + dy }, false);
   }
 
   function pointerUp(event) {
     const active = drag.current;
     if (active?.pointerId === event.pointerId) {
-      if (!onMove && active.moved && onPullGuest) onPullGuest(table.label, event.clientX, event.clientY);
+      if (active.moved && onMove) {
+        const parent = event.currentTarget.offsetParent;
+        const width = parent?.clientWidth || 1;
+        const height = parent?.clientHeight || 1;
+        const dx = ((event.clientX - active.x) / width) * 100;
+        const dy = ((event.clientY - active.y) / height) * 100;
+        commit({ x: active.pos.x + dx, y: active.pos.y + dy }, true);
+      } else if (!onMove && active.moved && onPullGuest) onPullGuest(table.label, event.clientX, event.clientY);
       drag.current = null;
     }
   }
@@ -478,7 +504,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, onPull
     const next = nudgePosition({ x: table.x, y: table.y }, event.key);
     if (!next) return;
     event.preventDefault();
-    commit(next);
+    commit(next, true);
   }
 
   return (

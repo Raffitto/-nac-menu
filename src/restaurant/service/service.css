@@ -146,6 +146,7 @@
   margin: 0;
 }
 .svc summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.svc details:not([open]) > :not(summary) { display: none; }
 
 .svc-roles {
   position: sticky;
@@ -549,7 +550,8 @@
   flex-direction: column;
   width: 100%;
   max-width: 100%;
-  overflow: hidden;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .svc-live main > .desk {
   flex: 1;
