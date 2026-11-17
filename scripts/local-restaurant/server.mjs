@@ -13,7 +13,7 @@ import {
   verifyRegistration,
 } from "./passkeys.mjs";
 import { GUEST_ORDER_MODE, OWNER_EMAILS, guestMenu, issueGuestToken, readGuestToken } from "./guestAccess.mjs";
-import { EGG_PREPARATIONS, validateOrderLine } from "./orderSelections.mjs";
+import { EGG_PREPARATIONS, splitDraftInstructions, validateOrderLine } from "./orderSelections.mjs";
 import { verifySupabaseAccessToken } from "./hostedAuth.mjs";
 import { selectStaffGrant } from "./staffGrant.mjs";
 import { createRequire } from "node:module";
@@ -449,6 +449,10 @@ async function withStaff(email, branchId, fn, options = {}) {
 }
 
 function reasonFrom(error) {
+  const constraint = String(error?.constraint || error?.message || "");
+  if (error?.code === "23505" && /restaurant_one_(seated_reservation|open_session)_per_table|restaurant_session_tables_pkey/.test(constraint)) {
+    return "table_unavailable";
+  }
   const message = String(error?.message || "request_failed").split("\n")[0];
   return message.replaceAll(" ", "_");
 }
@@ -977,8 +981,10 @@ async function act(client, email, action, payload) {
     if (!known) throw new Error("item_not_in_menu");
     const quantity = Number(item?.quantity || 1);
     const requestedIds = Array.isArray(item?.modifierIds) ? item.modifierIds.map(String) : [];
-    const preparationId = item?.preparationId || requestedIds.find((id) => EGG_PREPARATIONS.some((option) => option.id === id)) || "";
-    const modifierIds = requestedIds.filter((id) => !EGG_PREPARATIONS.some((option) => option.id === id));
+    const drafts = splitDraftInstructions(known, requestedIds);
+    if (!drafts.ok) throw new Error(drafts.reason);
+    const preparationId = item?.preparationId || drafts.modifierIds.find((id) => EGG_PREPARATIONS.some((option) => option.id === id)) || "";
+    const modifierIds = drafts.modifierIds.filter((id) => !EGG_PREPARATIONS.some((option) => option.id === id));
     const checked = validateOrderLine({
       item: known,
       preparationId,
@@ -988,7 +994,8 @@ async function act(client, email, action, payload) {
       branchId: grant.branch_id,
     });
     if (!checked.ok) throw new Error(checked.reason);
-    const note = item?.instructions ? String(item.instructions).slice(0, 140) : null;
+    const noteText = [item?.instructions, drafts.instruction].filter(Boolean).join(". ");
+    const note = noteText ? noteText.slice(0, 140) : null;
     const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
     const allergy = allergyNames.length ? allergyNames.join(", ") : null;
     const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";

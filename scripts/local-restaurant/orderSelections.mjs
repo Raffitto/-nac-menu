@@ -20,6 +20,37 @@ export function requiresEggPreparation(item) {
   return calories != null && Math.abs(calories - 461.4) < 0.05;
 }
 
+const DONENESS = Object.freeze({
+  burger: ["Medium Well", "Well Done"],
+  steak: ["Rare", "Medium Rare", "Medium", "Medium Well", "Well Done"],
+  egg: ["Runny", "Medium", "Medium Well", "Well Done"],
+});
+
+function preparationFamily(name) {
+  const label = String(name || "").trim().toLowerCase();
+  if (label.includes("burger")) return "burger";
+  if (label.includes("steak")) return "steak";
+  if (/\beggs?\b/.test(label)) return "egg";
+  return null;
+}
+
+export function splitDraftInstructions(item, modifierIds) {
+  const priced = [];
+  const notes = [];
+  const choices = DONENESS[preparationFamily(item?.name_en || item?.name)] || [];
+  for (const id of (modifierIds || []).map(String)) {
+    const match = id.match(/^local-draft:doneness:(\d+)$/);
+    if (!match) {
+      priced.push(id);
+      continue;
+    }
+    const label = choices[Number(match[1])];
+    if (!label) return { ok: false, reason: "modifier_not_available" };
+    notes.push(`Doneness: ${label}`);
+  }
+  return { ok: true, modifierIds: priced, instruction: notes.join(". ") };
+}
+
 export function validateOrderLine({ item, preparationId, modifierIds, allowedAddonIds, addonById, branchId }) {
   if (!item || item.active === false || item.sold_out === true) return { ok: false, reason: "item_unavailable" };
   if (item.branch_id && branchId && item.branch_id !== branchId) return { ok: false, reason: "item_not_in_menu" };

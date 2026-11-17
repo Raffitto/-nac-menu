@@ -22,6 +22,27 @@ function unverifiedTable(branchId, floorId, label, id = serviceTableId(branchId,
   };
 }
 
+const OPERATIONAL_FLOOR = Object.freeze({
+  "outdoor-top": "outdoor",
+  "outdoor-mid": "outdoor",
+});
+
+function operationalFloors(branchId) {
+  const seen = new Set();
+  const floors = [];
+  KHOBAR_ZONES.forEach((zone) => {
+    const id = OPERATIONAL_FLOOR[zone.id] || zone.id;
+    if (seen.has(id)) return;
+    seen.add(id);
+    floors.push({
+      id,
+      branchId,
+      name: id === "outdoor" ? "Outdoor" : zone.name,
+    });
+  });
+  return floors;
+}
+
 export function khobarLayout(branchId = "khobar") {
   const seen = new Set();
   const tables = [];
@@ -36,7 +57,7 @@ export function khobarLayout(branchId = "khobar") {
     });
   });
   return {
-    floors: KHOBAR_ZONES.map((zone) => ({ id: zone.id, branchId, name: zone.name })),
+    floors: operationalFloors(branchId),
     tables,
   };
 }
