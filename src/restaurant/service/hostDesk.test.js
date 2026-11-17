@@ -46,7 +46,7 @@ test("a host drags an arrived guest onto table 22 and later moves the same sessi
   if (open && !open.disabled) fireEvent.click(open);
   fireEvent.click(screen.getByRole("button", { name: "Send Olives" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "Configure Olives" })).getByRole("button", { name: /Add to Ticket/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   role("Host");
   const session = screen.getByRole("button", { name: /Table 22/ }).getAttribute("data-session");
   expect(session).toBeTruthy();
@@ -121,7 +121,7 @@ test("Left keeps the table when a kitchen ticket is still open", () => {
   if (open && !open.disabled) fireEvent.click(open);
   fireEvent.click(screen.getByRole("button", { name: "Send Olives" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "Configure Olives" })).getByRole("button", { name: /Add to Ticket/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   role("Host");
   fireEvent.click(screen.getByRole("button", { name: /Hana · 2 · Seated/ }));
   fireEvent.click(screen.getAllByRole("button", { name: "Left" })[0]);

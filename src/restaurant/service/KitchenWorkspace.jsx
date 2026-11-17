@@ -69,8 +69,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
     const code = viewCode(ticket.station);
     if (code && !views.has(code)) views.set(code, ticket.stationName || stationLabel(code));
   });
-  if (!views.has("bar")) views.set("bar", "Bar");
-  const [stationCode, setStationCode] = useState("kitchen");
+  const [stationCode, setStationCode] = useState(views.keys().next().value || "kitchen");
   const selected = stationCode === "unassigned" || views.has(stationCode) ? stationCode : "kitchen";
   const visibleTickets = tickets.filter((ticket) => viewCode(ticket.station) === selected);
 

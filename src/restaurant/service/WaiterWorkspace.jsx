@@ -283,6 +283,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     if (!session || !rows.length || sending) return;
     setSending(true);
     let failed = null;
+    const unrouted = [];
     for (const row of rows) {
       const courseLabel = `Course: ${row.course || "Mains"}`;
       const note = String(row.instructions || "").trim();
@@ -304,6 +305,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
         failed = row.name;
         break;
       }
+      if (result.reason === "station_not_configured") unrouted.push(row.name);
       setDrafts((prev) => prev.filter((item) => item.id !== row.id));
     }
     setSending(false);
@@ -311,7 +313,9 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       report(`${failed} could not be sent. Other unsent items stay on the ticket.`);
       return;
     }
-    report(doneMessage);
+    report(unrouted.length
+      ? `${doneMessage} Pending routing: ${unrouted.join(", ")}. The price was saved. A manager can choose a station without adding another charge.`
+      : doneMessage);
   }
 
   function sendToKitchen() {

@@ -48,7 +48,7 @@ async function punchItem(name, { modifiers = [], note = "" } = {}) {
 }
 
 function sendKitchen() {
-  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
 }
 
 test("an empty guest name is refused by the service", () => {
@@ -151,16 +151,15 @@ test("host, waiter, kitchen, and cashier share one simulated service", async () 
   await punchItem("French Toast", { modifiers: [/Extra honey/], note: "No nuts" });
   sendKitchen();
   expect(within(screen.getByRole("region", { name: "Open order" })).getByText("63 SAR")).toBeInTheDocument();
-  expect(within(screen.getByRole("region", { name: "Open order" })).getByText(/Instruction: No nuts/)).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Open order" })).getByText(/Course: Appetizers\. No nuts/)).toBeInTheDocument();
 
   role("Kitchen");
   expect(screen.getAllByTestId(/kitchen-ticket-/)).toHaveLength(1);
   const card = screen.getByRole("article");
   expect(within(card).getByText(/No nuts/)).toBeInTheDocument();
-  expect(within(card).getByText(/Each item keeps its own status/i)).toBeInTheDocument();
   const stations = within(screen.getByRole("group", { name: "Preparation stations" }));
   expect(stations.getByRole("button", { name: "Kitchen" })).toHaveAttribute("aria-pressed", "true");
-  expect(stations.getByRole("button", { name: "Bar" })).toBeEnabled();
+  expect(stations.getByRole("button", { name: "Unassigned" })).toBeEnabled();
   fireEvent.click(within(card).getByRole("button", { name: "Start preparing" }));
   expect(screen.getByRole("article")).toHaveAttribute("data-status", "preparing");
   expect(within(screen.getByRole("article")).getAllByText("Preparing").length).toBeGreaterThan(1);

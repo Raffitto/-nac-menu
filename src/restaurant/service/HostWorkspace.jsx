@@ -250,8 +250,9 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     }
   }
 
-  async function seatOn(table, reservationId, extraTables = []) {
-    const reservation = state.reservations.find((row) => row.id === (reservationId || selectedReservation?.id));
+  async function seatOn(table, reservationId, extraTables = [], knownReservation = null) {
+    const reservation = knownReservation
+      || state.reservations.find((row) => row.id === (reservationId || selectedReservation?.id));
     if (!reservation || !["booked", "arrived"].includes(reservation.status)) {
       report("Choose a guest who is waiting for a table.");
       return;
@@ -301,6 +302,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       setMode(null);
       setDrawer(true);
     }
+    return result;
   }
 
   function confirmSeatHere() {
@@ -503,6 +505,10 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       return;
     }
     const guest = [name.trim(), lastName.trim()].filter(Boolean).join(" ");
+    if (!name.trim()) {
+      report("Guest name required. Enter a first name. Last name is optional.");
+      return;
+    }
     if (kind === "wait") {
       if (!guest) {
         report("Enter a name and party size. This list is only on the screen.");
@@ -566,9 +572,23 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     if (arrived && typeof arrived.then === "function") await arrived;
     if (kind === "seat") {
       const table = mapService;
+      const ready = {
+        id: result.reservation.id,
+        status: "arrived",
+        partySize: party,
+        guestId: result.guest.id,
+      };
       const fits = !table || knownSeats(table) == null || party <= knownSeats(table);
-      if (serviceable(table) && fits) seatOn(table, result.reservation.id);
-      else report(`${result.guest.name} is in Arrived. Choose open table(s) to seat them now.`);
+      const seated = serviceable(table) && fits
+        ? await seatOn(table, result.reservation.id, [], ready)
+        : null;
+      if (!seated?.ok) {
+        setSelectedReservationId(result.reservation.id);
+        setProfileId(result.guest.id);
+        setMode("seatPick");
+        setDrawer(true);
+        report(`${result.guest.name} is ready to sit. Select an open table, then Seat this party.`);
+      }
     }
   }
 

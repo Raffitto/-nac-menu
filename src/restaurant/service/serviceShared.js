@@ -80,6 +80,7 @@ export function reasonText(reason) {
     role_forbidden: "This action needs the kitchen or manager role.",
     outstanding_balance: "This guest still has an unpaid bill. Settle it in Cashier before marking Left.",
     kitchen_open: "Kitchen tickets are still open. Finish or cancel them before marking Left.",
+    table_unavailable: "That table was just seated. Choose another open table.",
     price_unresolved: "A price on this check is unresolved, so the table cannot be released.",
     station_not_on_ticket: "That station has no items on this ticket.",
     pilot_disabled: "Restaurant Pilot Mode is off. Launch with LOCAL_RESTAURANT_DEMO=1 for the local demo.",

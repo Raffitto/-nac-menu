@@ -76,6 +76,18 @@ function menuItem(itemId) {
   return menuById.get(String(itemId)) || null;
 }
 
+function routeIdsFor(known) {
+  const ids = new Set([known.id, known.cloned_from_id, known.placement_group_id].filter(Boolean).map(String));
+  const group = known.placement_group_id ? String(known.placement_group_id) : "";
+  if (group) {
+    for (const row of menu.items || []) {
+      if (String(row.placement_group_id || "") === group) ids.add(String(row.id));
+      if (String(row.cloned_from_id || "") === String(known.id)) ids.add(String(row.id));
+    }
+  }
+  return [...ids];
+}
+
 function moneyAmount(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   const match = String(value ?? "").replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
@@ -786,9 +798,7 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   }
   const priced = buildPriceSnapshot({ item: known, quantity, modifiers });
   if (!priced) throw new Error("price_unavailable");
-  const routeIds = [...new Set([known.id, known.cloned_from_id, known.placement_group_id]
-    .filter(Boolean)
-    .map(String))];
+  const routeIds = routeIdsFor(known);
   const station = (await client.query(
     `select s.id
      from restaurant_item_stations a
@@ -855,6 +865,22 @@ async function act(client, email, action, payload) {
       "select * from restaurant_create_guest($1, $2, $3)",
       [grant.branch_id, body.guestName, phone || null],
     )).rows[0];
+    const waiting = (await client.query(
+      `select id from restaurant_reservations
+       where guest_id = $1 and branch_id = $2 and status in ('booked', 'arrived')
+         and table_id is null and party_size = $3
+       order by created_at desc limit 1`,
+      [guest.id, grant.branch_id, Number(body.partySize || 2)],
+    )).rows[0];
+    if (waiting) {
+      return {
+        ok: true,
+        reused: true,
+        guest: { id: guest.id, name: guest.name },
+        reservation: { id: waiting.id },
+        inventory: bookable.inventory,
+      };
+    }
     const reservation = (await client.query(
       "select * from restaurant_create_reservation($1, $2, $3, $4)",
       [guest.id, Number(body.partySize || 2), body.date || null, body.time || null],

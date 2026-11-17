@@ -62,7 +62,7 @@ test("table 22 is configured by a manager and then served through the bill", () 
   if (open && !open.disabled) fireEvent.click(open);
   fireEvent.click(screen.getByRole("button", { name: "Send Olives" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "Configure Olives" })).getByRole("button", { name: /Add to Ticket/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   role("Kitchen");
   fireEvent.click(screen.getByRole("button", { name: "Start preparing" }));
   fireEvent.click(screen.getByRole("button", { name: "Mark ready" }));
