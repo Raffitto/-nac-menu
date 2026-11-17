@@ -223,12 +223,35 @@ export function discountExplanation(role) {
   };
 }
 
-export function reservationByTable(state, tableId) {
-  return state.reservations.find((row) => row.tableId === tableId && row.status === "seated") || null;
+export function openSessionForTable(state, tableId) {
+  const table = (state.tables || []).find((row) => row.id === tableId);
+  if (table?.sessionId) {
+    const linked = (state.sessions || []).find((row) => row.id === table.sessionId && row.status === "open");
+    if (linked) return linked;
+  }
+  return (state.sessions || []).find((row) => row.tableId === tableId && row.status === "open")
+    || (state.sessions || []).find((row) => row.status === "open" && (row.combinedTableIds || []).includes(tableId))
+    || null;
 }
 
-export function openSessionForTable(state, tableId) {
-  return state.sessions.find((row) => row.tableId === tableId && row.status === "open") || null;
+export function reservationByTable(state, tableId) {
+  const direct = (state.reservations || []).find((row) => row.tableId === tableId && row.status === "seated");
+  if (direct) return direct;
+  const session = openSessionForTable(state, tableId);
+  if (!session?.reservationId) return null;
+  return (state.reservations || []).find((row) => row.id === session.reservationId && row.status === "seated") || null;
+}
+
+export function tableGroupLabel(state, tableId) {
+  const session = openSessionForTable(state, tableId);
+  const primary = session ? (state.tables || []).find((row) => row.id === session.tableId) : null;
+  const extras = session
+    ? (session.combinedTableIds || []).map((id) => (state.tables || []).find((row) => row.id === id)?.label).filter(Boolean)
+    : [];
+  const labels = [...new Set([primary?.label, ...extras].filter(Boolean))];
+  if (labels.length > 1) return `Tables ${labels.join(" + ")}`;
+  const own = (state.tables || []).find((row) => row.id === tableId);
+  return `Table ${labels[0] || own?.label || ""}`.trim();
 }
 
 export function orderForSession(state, sessionId) {

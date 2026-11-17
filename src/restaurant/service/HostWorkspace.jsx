@@ -797,13 +797,18 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           <section aria-label="Guests on this branch">
             {state.guests.length === 0 && <p>No guests yet.</p>}
             {state.guests.length > 0 && guests.length === 0 && <p>No matching guest on this branch.</p>}
-            <ul>
-              {guests.map((guest) => (
-                <li key={guest.id}>
-                  <button type="button" onClick={() => { setProfileId(guest.id); setDrawer(true); }}>{guest.name}</button>
-                </li>
-              ))}
-            </ul>
+            {guests.length > 0 && (
+              <details>
+                <summary>Guest directory</summary>
+                <ul>
+                  {guests.map((guest) => (
+                    <li key={guest.id}>
+                      <button type="button" onClick={() => { setProfileId(guest.id); setDrawer(true); }}>{guest.name}</button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </section>
         </aside>
         <div

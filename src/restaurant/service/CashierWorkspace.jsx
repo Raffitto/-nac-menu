@@ -8,6 +8,7 @@ import {
   SEPARATE_BILL_MESSAGE,
   SIMULATED_TENDERS,
   statusLabel,
+  tableGroupLabel,
 } from "./serviceShared";
 
 export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role }) {
@@ -21,7 +22,6 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const bill = sessionBills.find((row) => !row.partId) || null;
   const checks = sessionBills.filter((row) => row.partId);
   const history = selected ? (state.adjustments || []).filter((row) => row.sessionId === selected.id) : [];
-  const table = selected ? state.tables.find((row) => row.id === selected.tableId) : null;
   const paid = bill ? paidToward(state.payments, bill.id) : 0;
   const totalKnown = Number.isFinite(bill?.total);
   const due = state.developmentDatabase && Number.isFinite(bill?.outstanding)
@@ -66,13 +66,12 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
         {openSessions.length === 0 && <p>No open table to bill.</p>}
         <ul className="svc-list">
           {openSessions.map((session) => {
-            const sessionTable = state.tables.find((row) => row.id === session.tableId);
             const sessionBill = state.bills.find((row) => row.sessionId === session.id && !row.partId);
             const requested = screen.billRequests[session.id] && !sessionBill;
             return (
               <li key={session.id}>
                 <button type="button" aria-pressed={selected?.id === session.id} onClick={() => setSelectedId(session.id)}>
-                  {sessionTable ? `Table ${sessionTable.label}` : "Table unavailable"}
+                  {tableGroupLabel(state, session.tableId)}
                   {" · "}{guestName(state, session.guestId)}
                   {requested ? " · Bill requested" : ""}
                   {sessionBill ? ` · ${statusLabel(sessionBill.status)}` : " · No bill"}
@@ -87,7 +86,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
         {!selected && <p>Select an open table.</p>}
         {selected && (
           <>
-            <h2>{table ? `Table ${table.label}` : "Table unavailable"}</h2>
+            <h2>{tableGroupLabel(state, selected.tableId)}</h2>
             <p>{guestName(state, selected.guestId)}</p>
             {screen.billRequests[selected.id] && !bill && <p className="svc-screen-flag">Bill requested on the waiter screen</p>}
             <h3>Itemized charges</h3>

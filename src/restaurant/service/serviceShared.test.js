@@ -3,10 +3,34 @@ import {
   dedupeTickets,
   discountExplanation,
   formatElapsed,
+  openSessionForTable,
   paymentCall,
+  reservationByTable,
   serviceSlots,
+  tableGroupLabel,
   ticketDelay,
 } from "./serviceShared";
+
+test("every table in a combination resolves to the same open session", () => {
+  const state = {
+    tables: [
+      { id: "t50", label: "50", sessionId: "session-1" },
+      { id: "t51", label: "51", sessionId: "session-1" },
+      { id: "t52", label: "52", sessionId: "session-1" },
+    ],
+    sessions: [{
+      id: "session-1",
+      tableId: "t50",
+      reservationId: "res-1",
+      status: "open",
+      combinedTableIds: ["t51", "t52"],
+    }],
+    reservations: [{ id: "res-1", tableId: "t50", status: "seated", guestId: "g1", partySize: 6 }],
+  };
+  expect(openSessionForTable(state, "t52").id).toBe("session-1");
+  expect(reservationByTable(state, "t52").guestId).toBe("g1");
+  expect(tableGroupLabel(state, "t52")).toBe("Tables 50 + 51 + 52");
+});
 
 test("queued and ready tickets are marked late only after their limit", () => {
   const since = 1000;

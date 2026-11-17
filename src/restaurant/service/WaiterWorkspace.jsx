@@ -5,6 +5,7 @@ import { hostTables } from "./floorLayout";
 import {
   guestName,
   money,
+  tableGroupLabel,
   openSessionForTable,
   orderForSession,
   reservationByTable,
@@ -15,6 +16,33 @@ import {
 import { presentLines, sectionGroups } from "./posCatalogue";
 
 const COURSE_PRESETS = ["Drinks", "Appetizers", "Mains", "Desserts"];
+
+function courseNameFromNote(note) {
+  const match = String(note || "").match(/Course:\s*([^.]*)/);
+  return match ? match[1].trim() : "Sent";
+}
+
+function pricedModifierText(modifiers) {
+  return modifiers.map((modifier) => {
+    const price = Number(modifier.price);
+    if (Number.isFinite(price) && price !== 0) return `${modifier.name} ${price > 0 ? "+" : ""}${price} SAR`;
+    return modifier.name;
+  }).join(", ");
+}
+
+function courseGroups(courses, drafts, items) {
+  const names = [...courses];
+  drafts.forEach((row) => { if (row.course && !names.includes(row.course)) names.push(row.course); });
+  items.forEach((item) => {
+    const name = courseNameFromNote(item.instructions);
+    if (!names.includes(name)) names.push(name);
+  });
+  return names.map((name) => {
+    const groupDrafts = drafts.filter((row) => row.course === name);
+    const sent = items.filter((item) => courseNameFromNote(item.instructions) === name);
+    return { name, drafts: groupDrafts, sent, held: groupDrafts.some((row) => row.held) };
+  }).filter((group) => group.drafts.length || group.sent.length);
+}
 
 function guestStatus(status) {
   if (status === "queued" || status === "ordered" || status === "accepted") return "Sent";
@@ -345,6 +373,27 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     return sendRows(sessionDrafts.filter((row) => !row.held), "Unheld items were sent. Held courses stay on the ticket.");
   }
 
+  function moveDraft(row, nextCourse) {
+    if (!nextCourse || nextCourse === row.course) return;
+    const next = { ...row, course: nextCourse };
+    setDrafts((prev) => prev.map((item) => (item.id === row.id ? next : item)));
+    if (state.developmentDatabase) {
+      dispatch("saveDraft", {
+        id: next.id,
+        sessionId: next.sessionId,
+        clientKey: next.clientKey,
+        itemId: next.itemId,
+        name: next.name,
+        quantity: next.quantity,
+        modifierIds: next.modifierIds,
+        instructions: next.instructions,
+        course: next.course,
+        held: next.held,
+        unitPrice: next.unitPrice,
+      }, `${next.name} moved to ${nextCourse}. It was not sent.`);
+    }
+  }
+
   function holdCourse(name) {
     setDrafts((prev) => prev.map((row) => (row.sessionId === session?.id && row.course === name ? { ...row, held: true } : row)));
     if (state.developmentDatabase && session) {
@@ -370,7 +419,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       <header className="desk-top">
         <div>
           <p className="desk-kicker">Waiter</p>
-          <strong>{posOpen ? `Table ${selected.label}` : "Floor · pick a table"}</strong>
+          <strong>{posOpen ? tableGroupLabel(state, selected.id) : "Floor · pick a table"}</strong>
         </div>
         <p className="desk-screen-note">
           {posOpen
@@ -440,7 +489,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             <header className="pos-ticket-head">
               <div>
                 <p className="desk-kicker">{tableStatusLabel(selected.status)} · DINE IN</p>
-                <h2>Table {selected.label}</h2>
+                <h2>{tableGroupLabel(state, selected.id)}</h2>
               </div>
               <button type="button" className="desk-icon" onClick={leavePos} aria-label="Back to tables">×</button>
             </header>
@@ -490,37 +539,54 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             )}
 
             <ul className="pos-lines">
-              {courses.filter((name) => sessionDrafts.some((row) => row.course === name)).map((name) => (
-                <li key={`course-${name}`} className="pos-course">
-                  <strong>{name}</strong>
-                  <span>{sessionDrafts.some((row) => row.course === name && row.held) ? "Held" : "Not sent"}</span>
-                </li>
-              ))}
-              {sessionDrafts.map((row) => (
-                <li key={row.id} className="is-draft">
-                  <div className="pos-line-main">
-                    <strong>{row.quantity} × {row.name}</strong>
-                    <span>{money(row.linePrice)}</span>
+              {courseGroups(courses, sessionDrafts, order?.items || []).map((group) => (
+                <li key={group.name} className="pos-course-group">
+                  <div className="pos-course">
+                    <strong>{group.name}{group.held ? " — Held" : ""}</strong>
+                    <span>
+                      {group.drafts.length ? (
+                        <>
+                          <button type="button" onClick={() => holdCourse(group.name)}>Hold</button>
+                          <button type="button" onClick={() => fireCourse(group.name)}>Fire</button>
+                        </>
+                      ) : null}
+                    </span>
                   </div>
-                  {row.modifiers.length > 0 && (
-                    <span className="pos-line-meta">{row.modifiers.map((modifier) => modifier.name).join(", ")}</span>
-                  )}
-                  {row.instructions ? <span className="pos-line-meta">{row.instructions}</span> : null}
-                  <span className="pos-line-status">{row.held ? "Held" : "Not sent"} · {row.course}</span>
-                  <button type="button" className="pos-line-remove" onClick={() => removeDraft(row.id)}>Remove</button>
-                </li>
-              ))}
-              {(order?.items || []).map((item) => (
-                <li key={item.id}>
-                  <div className="pos-line-main">
-                    <strong>{item.quantity || 1} × {item.name}</strong>
-                    <span>{money(item.price)}</span>
-                  </div>
-                  {item.modifiers?.length > 0 && (
-                    <span className="pos-line-meta">{item.modifiers.map((modifier) => modifier.name).join(", ")}</span>
-                  )}
-                  {item.instructions ? <span className="pos-line-meta">{item.instructions}</span> : null}
-                  <span className="pos-line-status">{guestStatus(item.status)}</span>
+                  <ul>
+                    {group.drafts.map((row) => (
+                      <li key={row.id} className="is-draft">
+                        <div className="pos-line-main">
+                          <strong>{row.quantity} × {row.name}</strong>
+                          <span>{money(row.linePrice)}</span>
+                        </div>
+                        {row.modifiers.length > 0 && (
+                          <span className="pos-line-meta">{pricedModifierText(row.modifiers)}</span>
+                        )}
+                        {row.instructions ? <span className="pos-line-meta">{row.instructions}</span> : null}
+                        <span className="pos-line-status">{row.held ? "Held" : "Not sent"}</span>
+                        <label>
+                          Move course
+                          <select aria-label={`Move ${row.name}`} value={row.course} onChange={(event) => moveDraft(row, event.target.value)}>
+                            {courses.map((name) => <option key={name} value={name}>{name}</option>)}
+                          </select>
+                        </label>
+                        <button type="button" className="pos-line-remove" onClick={() => removeDraft(row.id)}>Remove</button>
+                      </li>
+                    ))}
+                    {group.sent.map((item) => (
+                      <li key={item.id}>
+                        <div className="pos-line-main">
+                          <strong>{item.quantity || 1} × {item.name}</strong>
+                          <span>{money(item.price)}</span>
+                        </div>
+                        {item.modifiers?.length > 0 && (
+                          <span className="pos-line-meta">{pricedModifierText(item.modifiers)}</span>
+                        )}
+                        {item.instructions ? <span className="pos-line-meta">{item.instructions}</span> : null}
+                        <span className="pos-line-status">{guestStatus(item.status)}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
             </ul>

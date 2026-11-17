@@ -600,6 +600,17 @@
   clip: rect(0, 0, 0, 0);
 }
 .svc-live h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0; color: inherit; }
+.svc-role-chip {
+  font-size: 12px;
+  font-weight: 700;
+  color: #d7efe4;
+  background: #1e4a38;
+  border-radius: 999px;
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+.pos-course-group { list-style: none; margin: 0 0 10px; }
+.pos-course-group > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .svc-live .svc-kicker { display: none; }
 .svc-live .svc-brand { min-width: 72px; }
 .svc-live .svc-header {

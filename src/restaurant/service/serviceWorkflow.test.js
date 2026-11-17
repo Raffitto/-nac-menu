@@ -82,6 +82,7 @@ test("the waiting list stays on the screen until it is booked", () => {
   fireEvent.change(screen.getByLabelText("Search guests"), { target: { value: "Sami" } });
   expect(screen.getByText("No guests yet.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Book from waiting list" }));
+  fireEvent.click(screen.getByText("Guest directory"));
   expect(within(screen.getByRole("region", { name: "Guests on this branch" })).getAllByText(/Sami/).length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText("Search guests"), { target: { value: "Nope" } });
   expect(screen.getByText("No matching guest on this branch.")).toBeInTheDocument();

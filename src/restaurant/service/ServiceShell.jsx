@@ -490,6 +490,7 @@ export default function ServiceShell({
             </button>
           ))}
         </nav>
+        <span className="svc-role-chip">Signed in as {ROLES.find((row) => row.id === role)?.label || role}</span>
         <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Desk access
           <select aria-label="Desk access" value={access} onChange={(event) => { setAccess(event.target.value); setEditing(false); }}>

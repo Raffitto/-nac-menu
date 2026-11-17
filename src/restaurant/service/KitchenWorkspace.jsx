@@ -7,6 +7,7 @@ import {
   KITCHEN_COLUMNS,
   orderForSession,
   statusLabel,
+  tableGroupLabel,
   ticketDelay,
 } from "./serviceShared";
 
@@ -109,11 +110,10 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
             {pending.length === 0 && <p>No items are pending routing.</p>}
             {pending.map(({ item, order }) => {
               const session = state.sessions.find((row) => row.id === order.sessionId) || null;
-              const table = session ? state.tables.find((row) => row.id === session.tableId) : null;
               const summary = orderLineSummary(item);
               return (
                 <article key={item.id} className="svc-ticket" data-routing="unassigned">
-                  <p className="svc-table-label">{table ? `Table ${table.label}` : "Table unavailable"}</p>
+                  <p className="svc-table-label">{session ? tableGroupLabel(state, session.tableId) : "Table unavailable"}</p>
                   <p><span className="svc-status" data-status="queued">Pending Routing</span></p>
                   <p>{item.quantity} × {item.name}</p>
                   <p>{submittedAgo(item.pricedAt, currentTime)}</p>
@@ -134,7 +134,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
               <h3>{column.label}</h3>
               {rows.length === 0 && <p>No {column.label.toLowerCase()} tickets.</p>}
               {rows.map((ticket) => {
-                const { session, table, order } = ticketTable(state, ticket);
+                const { session, order } = ticketTable(state, ticket);
                 const items = order?.items || [];
                 const clock = screen.clocks[ticket.id];
                 const delay = items.length && clock
@@ -149,7 +149,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
                     data-status={ticket.status}
                     data-delayed={delay.delayed ? "true" : "false"}
                   >
-                    <p className="svc-table-label">{table ? `Table ${table.label}` : "Table unavailable"}</p>
+                    <p className="svc-table-label">{session ? tableGroupLabel(state, session.tableId) : "Table unavailable"}</p>
                     <p>{session ? guestName(state, session.guestId) : "Guest unavailable"}</p>
                     <p>
                       <span className="svc-status" data-status={ticket.status}>{statusLabel(ticket.status)}</span>
