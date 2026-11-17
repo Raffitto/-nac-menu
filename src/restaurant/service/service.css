@@ -1725,7 +1725,7 @@
   font-weight: 650;
 }
 .svc-live .svc-ticket [data-testid^="ticket-timer"] {
-  color: #1f2a36 !important;
+  color: #f4f0e8 !important;
   font-weight: 700;
   font-size: 14px;
 }
@@ -1800,6 +1800,15 @@
   background: #1e4a38;
   border-color: #1e4a38;
   color: #fff;
+}
+.svc-live .svc-ticket button:disabled {
+  background: #2a333c;
+  border-color: #526070;
+  color: #d5dee8;
+}
+.svc-live .svc-ticket button:focus-visible {
+  outline: 3px solid #f4f0e8;
+  outline-offset: 2px;
 }
 .svc-live .svc-ticket[data-delayed="true"] {
   border-color: #b42318;
@@ -1888,7 +1897,13 @@
   color: #e8eef4;
   font-size: 13px;
 }
+.svc button { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
 .svc button:active:not(:disabled) { transform: translateY(1px); }
+.svc .desk-shifts button,
+.svc .desk-pills button,
+.svc .desk-date button,
+.svc .desk-floor-tools button,
+.svc .kh-zoom button { min-height: 44px; }
 .svc-seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .svc-seg button { width: auto; min-height: 44px; text-align: center; }
 .svc-seg button[aria-pressed="true"] { background: #1e4a38; border-color: #1e4a38; color: #f7fbf8; }

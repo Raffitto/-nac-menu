@@ -67,7 +67,7 @@ function submittedAgo(pricedAt, currentTime) {
   return `Submitted ${formatElapsed(Math.max(0, currentTime - at))} ago`;
 }
 
-export default function KitchenWorkspace({ restaurant, dispatch, screen, currentTime, onRole, canRoute = false }) {
+export default function KitchenWorkspace({ restaurant, dispatch, currentTime, onRole, canRoute = false }) {
   const state = restaurant.state;
   const { tickets, duplicates } = dedupeTickets(state.tickets);
   const ready = tickets.some((ticket) => ticket.status === "ready");
@@ -136,11 +136,14 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
               {rows.map((ticket) => {
                 const { session, order } = ticketTable(state, ticket);
                 const items = order?.items || [];
-                const clock = screen.clocks[ticket.id];
-                const delay = items.length && clock
-                  ? ticketDelay(ticket.status, clock.since, currentTime)
-                  : { delayed: false, elapsedMs: clock ? Math.max(0, currentTime - clock.since) : 0 };
-                const seen = clock ? new Date(clock.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+                const sentAt = items.reduce((earliest, item) => {
+                  const at = Date.parse(item.pricedAt || "");
+                  if (!Number.isFinite(at)) return earliest;
+                  return earliest == null || at < earliest ? at : earliest;
+                }, null);
+                const delay = sentAt == null
+                  ? { delayed: false, elapsedMs: 0 }
+                  : ticketDelay(ticket.status, sentAt, currentTime);
                 return (
                   <article
                     key={ticket.id}
@@ -156,7 +159,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
                       {delay.delayed && <span className="svc-status" data-status="delayed">Delayed</span>}
                     </p>
                     <p data-testid={`ticket-timer-${ticket.orderId}`}>
-                      {seen ? `Seen at ${seen} · ${formatElapsed(delay.elapsedMs)}` : "Timer starts when this screen sees the ticket."}
+                      {sentAt == null ? "Submission time not recorded" : `Elapsed ${formatElapsed(delay.elapsedMs)}`}
                     </p>
                     {items.length === 0 && <p>Waiting for items.</p>}
                     <ul className="svc-lines">

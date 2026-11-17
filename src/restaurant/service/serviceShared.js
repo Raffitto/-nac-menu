@@ -124,9 +124,12 @@ export function formatServiceTime(date) {
 export function formatElapsed(ms) {
   const safe = Number.isFinite(ms) ? Math.max(0, ms) : 0;
   const total = Math.floor(safe / 1000);
-  const minutes = Math.floor(total / 60);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  return `${seconds}s`;
 }
 
 export function ticketDelay(status, since, now) {

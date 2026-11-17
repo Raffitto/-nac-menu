@@ -70,7 +70,7 @@ test("table 22 is in the service book and stays unverified until management sets
   expect(screen.getByRole("button", { name: "Seat here" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
   expect(screen.getByRole("button", { name: /Layla · 2 · Cancelled/ })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Seat on selected table" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Seat on selected table" })).not.toBeInTheDocument();
 });
 
 test("a moved Khobar table is stored apart from the service snapshot", () => {

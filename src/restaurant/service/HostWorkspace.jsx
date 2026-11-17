@@ -230,10 +230,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
       return;
     }
     if (mode === "join" && service && seatedSession && service.id !== seatedSession.tableId) {
-      if (!serviceable(service) || service.floorId !== sessionTable?.floorId) {
-        report(service.floorId !== sessionTable?.floorId
-          ? "Join tables in the same seating area."
-          : `Table ${label} is not open.`);
+      if (!serviceable(service)) {
+        report(`Table ${label} is not open.`);
         return;
       }
       setJoinIds((ids) => (ids.includes(service.id) ? ids.filter((id) => id !== service.id) : [...ids, service.id]));
@@ -256,9 +254,12 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           }
           return next;
         }
-        if (ids.length && service.floorId !== state.tables.find((row) => row.id === ids[0])?.floorId) {
-          report("Combine tables in the same seating area.");
-          return ids;
+        if (service.branchId && ids.length) {
+          const first = state.tables.find((row) => row.id === ids[0]);
+          if (first?.branchId && service.branchId !== first.branchId) {
+            report("Those tables are not on this branch.");
+            return ids;
+          }
         }
         if (!seatPrompt) {
           setSeatPrompt({ reservationId: selectedReservation.id, tableId: service.id, label: service.label });
@@ -454,8 +455,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     }
     const ids = [...new Set([...(mode === "join" ? joinIds : []), ...(selectedExtra ? [selectedExtra.id] : [])])];
     const tables = ids.map((id) => state.tables.find((row) => row.id === id));
-    if (!tables.length || tables.some((table) => !serviceable(table) || table.floorId !== sessionTable.floorId)) {
-      report("Join open tables in the same seating area.");
+    if (!tables.length || tables.some((table) => !serviceable(table) || table.branchId !== sessionTable.branchId)) {
+      report("Choose open tables on this branch.");
       return;
     }
     const names = tables.map((table) => table.label).join(", ");
@@ -853,7 +854,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
             <span>Available tables {state.tables.filter((row) => !row.removed && row.status === "open" && !floorPhase(row, state.reservations)).length}</span>
           </div>
           <div className="desk-floor-tools">
-            {(selectedReservation || seatedSession) && (
+            {((selectedReservation && ["booked", "arrived", "seated"].includes(selectedReservation.status)) || seatedSession) && (
               <>
                 {(seatPrompt || seatPickIds.length > 0) && selectedReservation && ["booked", "arrived"].includes(selectedReservation.status) ? (
                   <>
@@ -994,7 +995,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
               </header>
               <p className="desk-field-label" id="party-size-label">Party size</p>
               {inventory.counted > 0 && inventory.counted >= state.tables.filter((row) => !row.removed && row.active !== false).length && (
-                <p>Every active table has a published seat count. {inventory.remaining} of {inventory.total} covers remain for this date.</p>
+                <p>Operational estimate {inventory.remaining} of {inventory.total}. Not a surveyed seat count.</p>
               )}
               <div className="desk-pills" role="group" aria-labelledby="party-size-label">
                 {["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].map((size) => (
@@ -1276,7 +1277,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                   {walkCard.note ? <p>Notes {walkCard.note}</p> : null}
                 </div>
               )}
-              <div className="desk-drawer-actions">
+              {["booked", "arrived", "seated"].includes(selectedReservation.status) && <div className="desk-drawer-actions">
                 <button type="button" disabled={selectedReservation.status !== "booked"} onClick={() => dispatch("markArrived", selectedReservation.id, "Guest arrived. Choose a table to seat them.")}>Mark arrived</button>
                 <button
                   type="button"
@@ -1297,7 +1298,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                 <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={() => dispatch("cancelReservation", selectedReservation.id, "Reservation cancelled.")}>Cancel reservation</button>
                 <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={() => dispatch("markNoShow", selectedReservation.id, "Reservation marked as a no-show.")}>Mark no-show</button>
                 <button type="button" disabled>Change covers</button>
-              </div>
+              </div>}
             </>
           )}
           {!history?.ok && <p>Select a guest.</p>}

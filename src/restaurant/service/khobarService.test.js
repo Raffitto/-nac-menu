@@ -14,7 +14,7 @@ test("a no-show stays on the reservation and does not take a table", () => {
   fireEvent.click(screen.getByRole("button", { name: "Mark no-show" }));
   expect(screen.getByRole("button", { name: /Sami · 2 · No-show/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Table 22/ })).toHaveTextContent("Available");
-  expect(screen.getByRole("button", { name: "Seat on selected table" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Seat on selected table" })).not.toBeInTheDocument();
 });
 
 test("table 22 is configured by a manager and then served through the bill", () => {

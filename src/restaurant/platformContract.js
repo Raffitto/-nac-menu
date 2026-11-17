@@ -125,8 +125,8 @@ export function planTableCombine({ tables = [], session } = {}) {
   if (!session || session.status !== "open") return { ok: false, reason: "session_not_open", writes: 0 };
   if (tables.length < 2) return { ok: false, reason: "combine_needs_two_tables", writes: 0 };
   const branchId = tables[0]?.branchId;
-  if (tables.some((table) => table.branchId !== branchId || table.floorId !== tables[0].floorId)) {
-    return { ok: false, reason: "combine_floor_mismatch", writes: 0 };
+  if (tables.some((table) => table.branchId !== branchId)) {
+    return { ok: false, reason: "branch_mismatch", writes: 0 };
   }
   const capacities = tables.map((table) => (
     Number.isFinite(table.maxSeats) ? table.maxSeats : (Number.isFinite(table.seats) ? table.seats : null)

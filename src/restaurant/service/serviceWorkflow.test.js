@@ -139,7 +139,7 @@ test("a delayed ticket is marked from the screen clock", async () => {
   const card = screen.getByRole("article");
   expect(card).toHaveAttribute("data-delayed", "true");
   expect(within(card).getByText("Delayed")).toBeInTheDocument();
-  expect(within(card).getByText(/Seen at/)).toBeInTheDocument();
+  expect(within(card).getByText(/Elapsed/)).toBeInTheDocument();
   expect(screen.getAllByTestId(/kitchen-ticket-/)).toHaveLength(1);
 });
 

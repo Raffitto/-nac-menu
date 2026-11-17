@@ -228,6 +228,7 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
         price: unit * quantity,
         station: "pass",
         status: "ordered",
+        pricedAt: new Date().toISOString(),
       };
       order.items.push(item);
       if (ticket.status !== "queued") ticket.status = "queued";
@@ -459,8 +460,8 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
       const primary = table(session?.tableId);
       const extras = [...new Set(tableIds)].map((tableId) => table(tableId)).filter((row) => row && row.id !== primary?.id);
       if (!session || !primary || extras.length < 1) return deny("combine_needs_two_tables");
-      if (extras.some((row) => row.floorId !== primary.floorId || row.status !== "open" || row.active === false || row.removed)) {
-        return deny("combine_floor_mismatch");
+      if (extras.some((row) => row.branchId !== primary.branchId || row.status !== "open" || row.active === false || row.removed)) {
+        return deny("table_unavailable");
       }
       extras.forEach((row) => {
         row.status = "combined";

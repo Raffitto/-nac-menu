@@ -75,7 +75,8 @@ test("simulated payments and discount permission stay on the shared contract", (
   expect(discountExplanation("cashier").message).toMatch(/not permitted/i);
   expect(discountExplanation("ceo").permitted).toBe(true);
   expect(discountExplanation("ceo").message).toMatch(/no discount action/i);
-  expect(formatElapsed(125000)).toBe("2:05");
+  expect(formatElapsed(125000)).toBe("2m 05s");
+  expect(formatElapsed((2 * 60 * 60 * 1000) + (15 * 60 * 1000))).toBe("2h 15m");
   expect(serviceSlots()).toContain("19:30");
   expect(serviceSlots()).toContain("08:00");
 });
