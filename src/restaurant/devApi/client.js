@@ -26,14 +26,14 @@ async function authorizationHeader() {
   return devToken() ? `Bearer ${devToken()}` : "";
 }
 
-async function request(path, body) {
+async function request(path, body, tokenOverride) {
   const base = restaurantApiBase();
   if (!base) return { ok: false, reason: "service_unavailable" };
   try {
     const headers = {
       "content-type": "application/json",
     };
-    const auth = await authorizationHeader();
+    const auth = tokenOverride ? `Bearer ${tokenOverride}` : await authorizationHeader();
     // Omit empty Authorization — Safari is strict about CORS preflight for unused auth headers.
     if (auth) headers.authorization = auth;
     const branch = typeof sessionStorage !== "undefined" ? sessionStorage.getItem(BRANCH_KEY) : "";
@@ -87,6 +87,18 @@ export function devState(revision) {
 
 export function devAct(action, payload, expectedRevision) {
   return request("/act", { action, payload, expectedRevision });
+}
+
+export async function devManagerAct(action, payload) {
+  const base = restaurantApiBase();
+  if (!base) return { ok: false, reason: "service_unavailable" };
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") return { ok: false, reason: "demo_session_local_only" };
+  }
+  const signed = await request("/demo-session", { email: "manager.khobar@nac.test", role: "manager" });
+  if (!signed?.token) return signed || { ok: false, reason: "sign_in_failed" };
+  return request("/act", { action, payload }, signed.token);
 }
 
 export function devJson(path, body) {

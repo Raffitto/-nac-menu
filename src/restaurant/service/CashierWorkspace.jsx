@@ -10,7 +10,7 @@ import {
   statusLabel,
 } from "./serviceShared";
 
-export default function CashierWorkspace({ restaurant, dispatch, screen, setScreen, role }) {
+export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role }) {
   const state = restaurant.state;
   const openSessions = state.sessions.filter((row) => row.status === "open");
   const [selectedId, setSelectedId] = useState(null);
@@ -135,7 +135,7 @@ export default function CashierWorkspace({ restaurant, dispatch, screen, setScre
               <ul className="svc-lines">
                 {history.map((entry) => (
                   <li key={entry.id}>
-                    <span>{entry.kind === "void" ? "Void" : entry.kind === "discount" ? "Discount" : entry.checkBillId ? "Unpaid check" : "Split note, not a separate check"} · {entry.reason}</span>
+                    <span>{entry.kind === "void" ? "Void" : entry.kind === "discount" ? "Discount" : entry.kind === "discount_request" ? "Discount request" : entry.checkBillId ? "Unpaid check" : "Split note, not a separate check"} · {entry.reason}</span>
                     <span>{Number.isFinite(entry.amount) ? money(entry.amount) : "Amount recorded on the line"}</span>
                   </li>
                 ))}
@@ -174,8 +174,21 @@ export default function CashierWorkspace({ restaurant, dispatch, screen, setScre
             </fieldset>
             <button type="button" disabled aria-describedby="discount-gap">Apply discount</button>
             <p id="discount-gap" className="svc-gap">{state.developmentDatabase
-              ? "Discounts and voids need a manager. A cashier can divide the remaining balance into unpaid checks. Nothing is marked paid."
+              ? "A cashier can request a discount. A manager approves it without the cashier taking the manager role."
               : discount.message}</p>
+            {state.developmentDatabase && role === "cashier" && bill?.status === "open" && !bill.finalizedAt && (
+              <button type="button" onClick={() => dispatch("requestDiscount", { billId: bill.id, amount: 5, reason: "Guest courtesy", idempotencyKey: `request-5:${bill.id}` }, "Discount requested. A manager must approve it.")}>
+                Request 5 SAR discount
+              </button>
+            )}
+            {state.developmentDatabase && (state.adjustments || []).filter((row) => row.billId === bill?.id && row.kind === "discount_request").map((row) => (
+              <p key={row.id}>
+                Pending {money(row.amount)} requested by {row.actorEmail}. {row.reason}
+                <button type="button" onClick={() => managerAct("approveDiscount", { billId: bill.id, requestId: row.id }, "Manager approved the discount. The cashier session was not changed.")}>
+                  Approve discount
+                </button>
+              </p>
+            ))}
             {state.developmentDatabase && bill?.status === "open" && !bill.finalizedAt && (
               <>
                 {role === "manager" && (

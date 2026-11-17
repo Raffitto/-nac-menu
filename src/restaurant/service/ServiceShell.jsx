@@ -15,7 +15,7 @@ import {
 import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
 import LayoutEditor from "./LayoutEditor";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { devAct, devJson, devListen, devLogin, devDemoLogin, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
+import { devAct, devJson, devListen, devLogin, devDemoLogin, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
 import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
@@ -150,6 +150,18 @@ export default function ServiceShell({
     setBanner(result.ok ? (success || "Saved in this simulation only.") : reasonText(result.reason));
     setRevision((value) => value + 1);
     return result;
+  }
+
+  function managerAct(action, payload, success) {
+    return devManagerAct(action, payload).then((result) => {
+      if (result?.state) {
+        revisionRef.current = result.revision ?? result.state.revision ?? revisionRef.current;
+        setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+        setRevision(revisionRef.current);
+      }
+      setBanner(result?.ok ? (success || "Manager approval saved. The cashier session was not changed.") : reasonText(result?.reason));
+      return result;
+    });
   }
 
   function report(message) {
@@ -430,6 +442,7 @@ export default function ServiceShell({
     restaurant,
     role,
     dispatch,
+    managerAct,
     report,
     screen,
     setScreen,

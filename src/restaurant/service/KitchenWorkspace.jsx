@@ -42,6 +42,16 @@ function RouteControl({ item, stations, dispatch }) {
   );
 }
 
+function advanceTicket(dispatch, ticket, status, payload, success, pending, setPending) {
+  const key = `${ticket.orderId}:${ticket.station}`;
+  if (pending === key) return;
+  setPending(key);
+  const result = dispatch("setKitchenStatus", payload, success);
+  const clear = () => setPending((current) => (current === key ? "" : current));
+  if (result && typeof result.then === "function") result.then(clear, clear);
+  else clear();
+}
+
 function pendingItems(state) {
   return (state.orders || []).flatMap((order) => (
     (order.items || [])
@@ -70,6 +80,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
     if (code && !views.has(code)) views.set(code, ticket.stationName || stationLabel(code));
   });
   const [stationCode, setStationCode] = useState(views.keys().next().value || "kitchen");
+  const [pendingTicket, setPendingTicket] = useState("");
   const selected = stationCode === "unassigned" || views.has(stationCode) ? stationCode : "kitchen";
   const visibleTickets = tickets.filter((ticket) => viewCode(ticket.station) === selected);
 
@@ -178,28 +189,43 @@ export default function KitchenWorkspace({ restaurant, dispatch, screen, current
                       ))}
                     </ul>
                     <div className="svc-actions">
-                      <button
-                        type="button"
-                        className="svc-primary"
-                        disabled={!items.length || (ticket.status !== "queued" && ticket.status !== "accepted")}
-                        onClick={() => dispatch("setKitchenStatus", state.developmentDatabase ? [ticket.orderId, "preparing", ticket.station] : [ticket.orderId, "preparing"], "Ticket is preparing.")}
-                      >
-                        Start preparing
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!items.length || ticket.status !== "queued"}
-                        onClick={() => dispatch("setKitchenStatus", state.developmentDatabase ? [ticket.orderId, "accepted", ticket.station] : [ticket.orderId, "accepted"], "Ticket accepted.")}
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!items.length || ticket.status === "ready" || ticket.status === "served"}
-                        onClick={() => dispatch("setKitchenStatus", state.developmentDatabase ? [ticket.orderId, "ready", ticket.station] : [ticket.orderId, "ready"], "Ticket is ready for the waiter.")}
-                      >
-                        Mark ready
-                      </button>
+                      {(() => {
+                        const busy = pendingTicket === `${ticket.orderId}:${ticket.station}`;
+                        const payload = (status) => (state.developmentDatabase ? [ticket.orderId, status, ticket.station] : [ticket.orderId, status]);
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              className="svc-primary"
+                              disabled={busy || !items.length || (ticket.status !== "queued" && ticket.status !== "accepted")}
+                              onClick={() => advanceTicket(dispatch, ticket, "preparing", payload("preparing"), "Ticket is preparing.", pendingTicket, setPendingTicket)}
+                            >
+                              Start preparing
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || !items.length || ticket.status !== "queued"}
+                              onClick={() => advanceTicket(dispatch, ticket, "accepted", payload("accepted"), "Ticket accepted.", pendingTicket, setPendingTicket)}
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || !items.length || ticket.status === "ready" || ticket.status === "served"}
+                              onClick={() => advanceTicket(dispatch, ticket, "ready", payload("ready"), "Ticket is ready for the waiter.", pendingTicket, setPendingTicket)}
+                            >
+                              Mark ready
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || !items.length || ticket.status !== "ready"}
+                              onClick={() => advanceTicket(dispatch, ticket, "served", payload("served"), "Ticket served.", pendingTicket, setPendingTicket)}
+                            >
+                              Mark served
+                            </button>
+                          </>
+                        );
+                      })()}
                     </div>
                   </article>
                 );

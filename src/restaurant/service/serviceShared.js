@@ -78,6 +78,7 @@ export function reasonText(reason) {
     service_unavailable: "Restaurant API unreachable. Use Demo NAC OS.command so the UI talks to port 4197, not a stale tab.",
     branch_forbidden: "That staff role is not granted for this branch.",
     role_forbidden: "This action needs the kitchen or manager role.",
+    discount_request_not_found: "That discount request is no longer waiting for approval.",
     outstanding_balance: "This guest still has an unpaid bill. Settle it in Cashier before marking Left.",
     kitchen_open: "Kitchen tickets are still open. Finish or cancel them before marking Left.",
     table_unavailable: "That table was just seated. Choose another open table.",

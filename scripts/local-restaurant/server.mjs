@@ -1249,6 +1249,29 @@ async function act(client, email, action, payload) {
     )).rows[0];
     return { ok: true, testMode: true, shift: row, paymentCaptured: false };
   }
+  if (action === "requestDiscount") {
+    const allowed = (await client.query("select public.restaurant_can($1, 'bill_read') as ok", [grant.branch_id])).rows[0].ok;
+    if (!allowed) throw new Error("role_forbidden");
+    const body = payload || {};
+    const reason = String(body.reason || "").trim();
+    if (!reason) throw new Error("reason_required");
+    const bill = (await client.query(
+      "select id, status from restaurant_bills where id = $1 or session_id = $1 limit 1",
+      [body.billId || body.sessionId],
+    )).rows[0];
+    if (!bill || bill.status !== "open") throw new Error("bill_not_open");
+    const amountMinor = decimalToMinor(body.amount ?? 5);
+    if (!Number.isInteger(amountMinor) || amountMinor <= 0) throw new Error("discount_exceeds_total");
+    await client.query(
+      "select restaurant_record_adjustment($1, 'discount_request', null, 'amount', $2, null, $3, $4, null)",
+      [bill.id, amountMinor, reason, body.idempotencyKey || null],
+    );
+    return { ok: true, paymentCaptured: false };
+  }
+  if (action === "approveDiscount") {
+    await client.query("select restaurant_approve_discount_request($1, $2)", [payload?.requestId, payload?.billId || null]);
+    return { ok: true, paymentCaptured: false };
+  }
   if (action === "discountBill" || action === "voidItem" || action === "splitBill") {
     const body = payload || {};
     const reason = String(body.reason || "").trim();
