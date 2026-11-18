@@ -26,10 +26,9 @@ export function restaurantApiBase() {
   if (configured) return alignLocalApiHost(configured);
   if (process.env.REACT_APP_RESTAURANT_HOSTED === "1") return "/api/restaurant";
   if (process.env.NODE_ENV !== "production") {
-    const host = typeof window !== "undefined" && window.location?.hostname === "localhost"
-      ? "localhost"
-      : "127.0.0.1";
-    return `http://${host}:4197`;
+    // The local API listens on IPv4 only. On this Mac, localhost resolves to
+    // ::1 first, and that address refuses the connection.
+    return "http://127.0.0.1:4197";
   }
   return "";
 }

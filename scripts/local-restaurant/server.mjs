@@ -1991,8 +1991,14 @@ export async function handleNodeRequest(req, res) {
         user: "nac_restaurant_api",
         password: process.env.LOCAL_API_ROLE_PASSWORD,
       });
-      await listener.connect();
-      await listener.query("listen restaurant_service");
+      try {
+        await listener.connect();
+        await listener.query("listen restaurant_service");
+      } catch {
+        listener.end().catch(() => {});
+        res.end();
+        return;
+      }
       const onNote = (message) => {
         let notice = null;
         try {

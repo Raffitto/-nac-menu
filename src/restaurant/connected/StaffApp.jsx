@@ -16,15 +16,19 @@ function readSession() {
 }
 
 async function post(path, body, token) {
-  const response = await fetch(`${restaurantApiBase()}${path}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(body || {}),
-  });
-  return response.json();
+  try {
+    const response = await fetch(`${restaurantApiBase()}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body || {}),
+    });
+    return await response.json();
+  } catch {
+    return { ok: false, reason: "offline" };
+  }
 }
 
 export default function StaffApp() {
@@ -35,6 +39,7 @@ export default function StaffApp() {
   const [sectionName, setSectionName] = useState("");
   const [pickedTables, setPickedTables] = useState([]);
   const [assignee, setAssignee] = useState("");
+  const [offline, setOffline] = useState(false);
 
   useEffect(() => {
     const link = document.querySelector("link[rel='manifest']");
@@ -47,9 +52,22 @@ export default function StaffApp() {
   useEffect(() => {
     if (!session?.token) return undefined;
     let stop = false;
+    let loading = false;
     async function load() {
-      const next = await post("/connected/inbox", {}, session.token);
-      if (!stop && next?.ok) setBox(next);
+      if (loading) return;
+      loading = true;
+      try {
+        const next = await post("/connected/inbox", {}, session.token);
+        if (stop) return;
+        if (next?.ok) {
+          setBox(next);
+          setOffline(false);
+        } else if (next?.reason === "offline") {
+          setOffline(true);
+        }
+      } finally {
+        loading = false;
+      }
     }
     load();
     const timer = setInterval(load, 4000);
@@ -121,6 +139,7 @@ export default function StaffApp() {
         <p>{actor.duties?.map((duty) => DUTY_LABELS[duty] || duty).join(" · ") || session.role} · {session.branchId}</p>
         <p>{session.email}</p>
       </header>
+      {offline ? <p role="status">Reconnecting to the restaurant.</p> : null}
       {note ? <p role="status">{note}</p> : null}
       {tab === "home" && (
         <section>
