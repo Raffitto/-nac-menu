@@ -4,6 +4,7 @@ import { LOCAL_DEMO_STAFF } from "../localDemoAccess";
 import { DUTY_LABELS, canChangeTask } from "./routing";
 import { WEB_PUSH_STATUS } from "./webPush";
 import LiveCommand from "./LiveCommand";
+import RestaurantSettings from "./RestaurantSettings";
 import ServiceIntelligence from "./ServiceIntelligence";
 import "./staff.css";
 
@@ -276,6 +277,9 @@ export default function StaffApp() {
       {note ? <p role="status">{note}</p> : null}
       {tab === "home" && (
         <section>
+          {(session.role === "manager" || session.role === "administrator") && (
+            <RestaurantSettings token={session.token} />
+          )}
           <article className="staff-card" aria-label="Needs attention">
             <h2>Needs you</h2>
             <p>{mine.filter((row) => !row.acked_at).length} to acknowledge · {(box?.tasks || []).filter((task) => task.status !== "completed" && task.status !== "cancelled" && (!task.assignee_email || task.assignee_email.toLowerCase() === session.email.toLowerCase())).length} of your open tasks</p>

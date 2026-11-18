@@ -44,6 +44,8 @@
 .staff-app[data-appearance="light"] button { background: #fff; color: #1c242c; border-color: #b7b1a4; }
 .staff-app[data-appearance="light"] .staff-nav { background: #fff; }
 .staff-shell input { min-height: 44px; margin-left: 8px; }
+.restaurant-settings label { display: block; margin: 8px 0; }
+.restaurant-settings input { min-height: 44px; margin-left: 8px; }
 @media (min-width: 900px) {
   .staff-nav { position: static; margin-top: 12px; }
   .staff-app { padding-bottom: 24px; }

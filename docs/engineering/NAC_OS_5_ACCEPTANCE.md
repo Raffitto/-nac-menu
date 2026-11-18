@@ -1,5 +1,18 @@
 # NAC OS 5.0 acceptance register
 
+Phase 5 workstreams are in isolated worktrees and are not accepted yet. A passing unit test or a rendered card is not acceptance.
+
+| Workstream | Status | Evidence expected |
+| --- | --- | --- |
+| Security and toolchain | In progress | Before-and-after audit, kept or reverted Vite migration, login limit, session revoke |
+| Reservations and guest CRM | In progress | Drag move, conflict refusal, duration, source, VIP, synthetic merge |
+| POS, kitchen, expediter | In progress | Whole-check repeat, price choice, collect, deliver, recall, remake without a new charge |
+| Commercial intelligence | In progress | Fixture with expected totals, live card still refuses missing covers and categories |
+| Configuration and sandbox | Implemented, automated tests passed, not independently accepted | Worktree `1666d3ea`, integrated on `feature/nac-os-5-phase5`. Tax and currency stay locked. Sandbox tasks are not live tasks. |
+| Independent acceptance | Not started | Browser, mobile, money, concurrency, branch isolation, public menu |
+
+## Phase 4 register
+
 A feature is complete only when the screen, the saved record, the authorization check, the validation, the empty state, and a test all exist. A card or a note is not complete.
 
 This register is the phase 4 status. It does not claim production release.

@@ -48,6 +48,7 @@ import { FEATURE_FLAGS, flagEnabled } from "../../src/restaurant/platform/featur
 import { handlePhase2 } from "./phase2.mjs";
 import { handlePhase3 } from "./phase3.mjs";
 import { handlePhase4 } from "./phase4.mjs";
+import { handlePhase5 } from "./phase5.mjs";
 import {
   acknowledgeHandover,
   completeChecklistItem,
@@ -2275,6 +2276,8 @@ export async function handleNodeRequest(req, res) {
           if (phase3) return phase3;
           const phase4 = await handlePhase4(client, session, body);
           if (phase4) return phase4;
+          const phase5 = await handlePhase5(client, session, body);
+          if (phase5) return phase5;
           if (body.action === "flags") {
             let overrides = {};
             try {
