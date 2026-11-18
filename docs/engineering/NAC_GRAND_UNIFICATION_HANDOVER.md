@@ -13,7 +13,8 @@ An engineer can continue from the git checkpoint and the files named here. Chat 
 | Billing rounds | `19d2cde88784eceb745fc7b081c7d6767fd82b4c` | `feature/nac-os-4-guest` |
 | Service intelligence | `63c2dbcf435c607ccd185377c80b8e8a62a33ae5` | `feature/nac-os-4-guest` |
 | Operational automation | `87a503c96ad831bf63de7106c94b8592bfd7cf0e` | `feature/nac-os-4-guest` |
-| Infrastructure readiness | the commit that adds this file | `feature/nac-os-4-guest` |
+| Infrastructure readiness | `6ef3faf08f2c36d3e55a95ad21835f0787e0b70a` | `feature/nac-os-4-guest` |
+| Competitive advantage, phase 1 | the commit that adds `docs/engineering/NAC_OS_5_COMPETITIVE_REGISTER.md` | `feature/nac-os-4-guest` |
 
 Production `main` was not moved. ChatGPT Work was not present in this checkout. Its repository, branch, and migrations are still missing.
 
@@ -144,6 +145,14 @@ Still open, and acceptable only on the local demo:
 - Owner controls use a fixed email list.
 - Health and pilot status are unauthenticated and contain no guest names.
 - `npm audit --omit=dev` reported 4 critical and 35 high advisories. The direct application packages in that set are `pdfjs-dist`, `react-scripts`, and `xlsx`. They come from the existing admin app. This milestone did not add a package and did not upgrade those libraries.
+
+## NAC OS 5.0 phase 1
+
+`docs/engineering/NAC_OS_5_COMPETITIVE_REGISTER.md` records what was verified from public competitor pages and what NAC has not built. `docs/engineering/nac-os-5.0-inventory.json` marks each new module as partial, logic-only, or preview-only.
+
+The waiter POS can rank a search, show recent items on the open check, assign a line to a seat or the whole table, and keep a held line off the send. Guest profile rules hide management notes from waiters. Revenue, forecast, pairing, and automation helpers refuse missing evidence and refuse financial actions. They are not yet workspaces.
+
+Dependency advisories from `npm audit` and the shortened guest join code remain production release blockers. They were not force-upgraded in this phase.
 
 ## Missing from other streams
 

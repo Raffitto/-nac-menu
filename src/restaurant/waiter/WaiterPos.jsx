@@ -51,6 +51,8 @@ import {
   CLOCK_KEY,
   COURSE_KEY,
 } from "./posActions";
+import { dedupeOrderableLines } from "../service/posCatalogue";
+import { partitionHeld, rankProducts, seatTarget } from "../pro/posSpeed";
 import "./waiterPos.css";
 
 function resolveStorage(override, kind) {
@@ -345,12 +347,12 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const courseMap = readMap(clocks, COURSE_KEY);
   const seatingMap = readMap(clocks, CLOCK_KEY);
   const needle = query.trim().toLowerCase();
+  const recentIds = (order?.items || []).map((item) => item.itemId).filter(Boolean);
+  const recentNames = new Set((order?.items || []).map((item) => String(item.name || "").trim().toLowerCase()));
+  const orderableLines = dedupeOrderableLines(catalogueLines);
   const results = needle
-    ? catalogueLines.filter((line) => {
-      if (line.available === false) return false;
-      return [line.name, line.nameAr, line.sectionName, line.categoryName].join(" ").toLowerCase().includes(needle);
-    }).slice(0, 48)
-    : [];
+    ? rankProducts(orderableLines, { query: needle, recentIds })
+    : rankProducts(orderableLines, { query: "", recentIds, limit: 12 }).filter((line) => line.recent && recentNames.has(String(line.name || "").trim().toLowerCase()));
 
   function openOrder(tableId) {
     setActiveTableId(tableId);
@@ -459,6 +461,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       setNotice("That add-on is not on this product.");
       return;
     }
+    const seated = seatTarget(covers, composer.seat);
+    if (!seated.ok) {
+      setNotice(seated.reason === "seat_not_in_party" ? "That seat is outside this party." : "Choose a seat or the whole table.");
+      return;
+    }
     const station = resolveStation(composer.line);
     addStaged({
       localId: composer.localId || `draft-${draftSeq.current++}`,
@@ -468,6 +475,8 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       modifiers: priced.modifiers,
       instructions: composer.instructions.trim().slice(0, 140),
       course: composer.course || activeCourse,
+      held: composer.held === true,
+      seat: seated.seat,
       price: priced.price,
       unitPrice: priced.price / priced.quantity,
       categorySlug: composer.line.categorySlug || null,
@@ -510,18 +519,19 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     sending.current = true;
     setSendBusy(true);
     setNotice("Sending to the kitchen…");
+    const readyToSend = partitionHeld(staged);
+    if (!readyToSend.send.length) {
+      sending.current = false;
+      setSendBusy(false);
+      setNotice(readyToSend.held.length ? "Held items stay on the check until you remove the hold." : noticeFor("nothing_to_send"));
+      return;
+    }
     if (databaseMode) {
-      if (!staged.length) {
-        sending.current = false;
-        setSendBusy(false);
-        setNotice(noticeFor("nothing_to_send"));
-        return;
-      }
       let latest = null;
       let unrouted = 0;
       const sentLocal = [];
       try {
-      for (const line of staged) {
+      for (const line of readyToSend.send) {
         latest = await devAct("addItem", [session.id, {
           itemId: line.itemId,
           quantity: line.quantity,
@@ -559,11 +569,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
         : `Sent to ${latest.stationName || "the configured station"}.`);
       return;
     }
-    const result = sendToStation(restaurant, session.id, staged, destination);
+    const result = sendToStation(restaurant, session.id, readyToSend.send, destination);
     sending.current = false;
     setSendBusy(false);
     if (result.sent?.length) {
-      const kitchen = staged.filter((line) => resolveStation(line).station === "pass");
+      const kitchen = readyToSend.send.filter((line) => resolveStation(line).station === "pass");
       const sentLocal = new Set(kitchen.slice(0, result.sent.length).map((line) => line.localId));
       setDrafts((prev) => ({
         ...prev,
@@ -701,13 +711,15 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   }
 
   function openProduct(line) {
-    if (!session) return;
+    if (!session || line.unavailable) return;
     setComposer({
       line,
       quantity: 1,
       modifierIds: [],
       instructions: "",
       course: activeCourse,
+      held: false,
+      seat: "table",
       localId: null,
     });
   }
@@ -993,7 +1005,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                               <small>{posMoney(unitPriceOf(line))} each</small>
                               {line.modifiers.map((modifier) => <small key={modifier.id}>+ {modifier.name}</small>)}
                               {line.instructions ? <small>{line.instructions}</small> : null}
-                              <span className="pos-course-pill">{line.course}</span>
+                              <span className="pos-course-pill">{line.course}{line.held ? " · Held" : ""}{line.seat ? ` · Seat ${line.seat}` : ""}</span>
                               <span className="pos-unsent">{stationLabel(line.station)} · Not sent</span>
                             </span>
                             <span className="pos-price">{posMoney(line.price)}</span>
@@ -1111,6 +1123,14 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                       ))}
                     </div>
                     <div className="pos-menu-scroll">
+                      {!needle && results.length > 0 && (
+                        <div className="pos-tiles">
+                          <p className="pos-quiet">Recent on this check</p>
+                          {results.map((line) => (
+                            <ProductButton key={`recent-${line.itemId}`} line={line} onOpen={openProduct} />
+                          ))}
+                        </div>
+                      )}
                       {needle ? (
                         <div className="pos-tiles">
                           {results.length === 0 && <p className="pos-quiet">No matching products.</p>}
@@ -1294,6 +1314,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
               />
             </label>
             <div className="pos-course-row">
+              <button type="button" className="pos-chip" aria-pressed={composer.seat === "table" || !composer.seat} onClick={() => setComposer((current) => ({ ...current, seat: "table" }))}>Whole table</button>
+              {Array.from({ length: Number.isInteger(covers) ? covers : 0 }, (_, index) => (
+                <button key={index + 1} type="button" className="pos-chip" aria-pressed={composer.seat === index + 1} onClick={() => setComposer((current) => ({ ...current, seat: index + 1 }))}>Seat {index + 1}</button>
+              ))}
+              <button type="button" className="pos-chip" aria-pressed={composer.held === true} onClick={() => setComposer((current) => ({ ...current, held: !current.held }))}>Hold</button>
               {COURSES.map((course) => (
                 <button
                   key={course}
@@ -1342,10 +1367,10 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
 
 function ProductButton({ line, onOpen }) {
   return (
-    <button type="button" className="pos-product" onClick={() => onOpen(line)}>
+    <button type="button" className="pos-product" disabled={line.unavailable} onClick={() => onOpen(line)}>
       <Photo src={line.image} label={line.name} />
       <b>{line.name}</b>
-      <small>{line.portionLabel || posMoney(line.price)}</small>
+      <small>{line.unavailable ? "Out of stock" : (line.portionLabel || posMoney(line.price))}</small>
     </button>
   );
 }
