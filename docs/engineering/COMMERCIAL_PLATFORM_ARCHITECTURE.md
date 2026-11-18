@@ -44,6 +44,23 @@ Cloud-only is the default. The website and request API can stay on a serverless 
 
 An optional edge box can cache the menu and queue tickets if the shop's internet fails. It is not required to open the product. Orders still commit only when the database accepts them. No offline payment is allowed.
 
+## Workload assumptions
+
+These are design assumptions. They are not measurements from a production restaurant.
+
+A small café is assumed to send under 2 orders a minute at peak, keep one year of tickets, and run backups nightly. A high-volume restaurant is assumed to send under 20 orders a minute at peak. Notification delivery is a queue on the shared worker. Bandwidth is menu images plus ticket updates, not video. Storage growth is orders, payments, and uploaded menus. None of those rates were measured here.
+
+Fixed cost is the shared application, the smallest database, and one worker. Per-customer cost is added database storage, backup retention, and support. An edge box is optional and is not included in the cloud price.
+
+| Scenario | Assumed peak | Database | Worker |
+| --- | --- | --- | --- |
+| One café | Under 2 orders a minute | Smallest shared database | Shared |
+| One high-volume restaurant | Under 20 orders a minute | Same database, more storage | Shared |
+| Four branches | One company, four isolated branches | One database, branch row security | Shared |
+| Ten restaurants | Independent companies | Larger database, still one worker | Shared |
+| One hundred locations | Mixed companies | Separate database capacity | Second worker |
+| One thousand locations | Regional | Pooled or split databases | Workers by region |
+
 ## Scale sketch
 
 Costs are public list-price illustrations, not a quote. The owner's current invoices were not read.
@@ -56,6 +73,10 @@ Costs are public list-price illustrations, not a quote. The owner's current invo
 | 1,000 | Several databases or a pooled cluster, workers by region | Several thousand USD, driven by database and support, not by one server per site |
 
 Tenant backup is a database dump plus that tenant's configuration export. Restoring one tenant must not overwrite another tenant. The local backup script restores into a new database name and is the pattern to keep.
+
+## NAC-specific assumptions still in the software
+
+The brand name in the interface is NAC. Displayed currency is SAR. Inclusive VAT is 15 percent, rounded half-up in halalas, inside the billing code. Khobar floor geometry and the three recorded stations are restaurant data, not a template applied to a new company. Guest ordering flags for Khobar are explicit local rows. Owner emails are a fixed list. These were not rewritten in phase 3. A future tenant must not inherit them by default.
 
 ## Not built
 

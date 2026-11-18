@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import FloorCanvas from "./FloorCanvas";
 import ReceptionTimeline from "./ReceptionTimeline";
+import ReceptionPace from "./ReceptionPace";
 import { currentSeatedCovers, guestHistory } from "../platformContract";
 import { serviceDateValue as dateValue, shiftServiceDate } from "./floorLayout";
 import { DEFAULT_SHIFTS, activeLayout } from "./layoutDocument";
@@ -951,9 +952,12 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
               <div className="desk-floors" role="group" aria-label="Reception view">
                 <button type="button" aria-pressed={floorView === "floor"} onClick={() => setFloorView("floor")}>Floor</button>
                 <button type="button" aria-pressed={floorView === "timeline"} onClick={() => setFloorView("timeline")}>Timeline</button>
+                <button type="button" aria-pressed={floorView === "pacing"} onClick={() => setFloorView("pacing")}>Pacing</button>
               </div>
               {floorView === "timeline" ? (
                 <ReceptionTimeline state={state} reservations={visibleReservations} shift={shift} />
+              ) : floorView === "pacing" ? (
+                <ReceptionPace state={state} reservations={visibleReservations} />
               ) : (
               <>
               <div className="desk-floors" role="group" aria-label="Floors">

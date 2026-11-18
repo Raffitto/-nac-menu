@@ -50,6 +50,9 @@ export default function StaffApp() {
   const [guests, setGuests] = useState(null);
   const [guestDetail, setGuestDetail] = useState(null);
   const [revenue, setRevenue] = useState(null);
+  const [forecast, setForecast] = useState(null);
+  const [automation, setAutomation] = useState(null);
+  const [assumptions, setAssumptions] = useState(null);
 
   useEffect(() => {
     const link = document.querySelector("link[rel='manifest']");
@@ -164,7 +167,10 @@ export default function StaffApp() {
         }}>{appearance === "dark" ? "Light appearance" : "Dark appearance"}</button>
         {manages && <button type="button" onClick={async () => setFlags(await post("/connected/intelligence", { action: "flags" }, session.token))}>Feature flags</button>}
         {guestDesk && <button type="button" onClick={async () => setGuests(await post("/connected/intelligence", { action: "searchGuests", query: guestQuery }, session.token))}>Guests</button>}
-        {manages && <button type="button" onClick={async () => setRevenue(await post("/connected/intelligence", { action: "revenue" }, session.token))}>Revenue</button>}
+        {manages && <button type="button" onClick={async () => setRevenue(await post("/connected/intelligence", { action: "commercial" }, session.token))}>Revenue</button>}
+        {manages && <button type="button" onClick={async () => setForecast(await post("/connected/intelligence", { action: "forecast" }, session.token))}>Forecast</button>}
+        {manages && <button type="button" onClick={async () => setAutomation(await post("/connected/intelligence", { action: "listAutomations" }, session.token))}>Autopilot</button>}
+        {manages && <button type="button" onClick={async () => setAssumptions(await post("/connected/intelligence", { action: "branchAssumptions" }, session.token))}>Restaurant settings</button>}
       </header>
       {guests?.ok && (
         <article className="staff-card" aria-label="Guest directory">
@@ -184,6 +190,10 @@ export default function StaffApp() {
               <p>Spend {guestDetail.profile.spendStatus === "hidden" ? "hidden" : guestDetail.profile.spendStatus === "simulated_payments" ? `${(guestDetail.profile.spendMinor / 100).toFixed(2)} SAR simulated` : "not recorded"}</p>
               {Object.entries(guestDetail.profile.recorded).map(([key, value]) => <p key={key}>{key}: {value}</p>)}
               <p>Frequent dishes are {guestDetail.profile.inferredLabel}. {guestDetail.profile.inferredDishes.map((dish) => `${dish.name} ${dish.times}`).join(", ") || "None recorded."}</p>
+              <p>Recorded preferences stay in the fields above. Dish counts are inferred from orders.</p>
+              {(guestDetail.profile.reservations || []).map((row) => (
+                <p key={`${row.service_date}-${row.service_time}-${row.status}`}>{row.service_date || "Date not recorded"} {row.service_time || ""} · {row.status} · party {row.party_size ?? "not recorded"}</p>
+              ))}
             </div>
           )}
         </article>
@@ -191,13 +201,58 @@ export default function StaffApp() {
       {revenue?.ok && (
         <article className="staff-card" aria-label="Revenue">
           <h2>Revenue</h2>
-          <p>{revenue.definition}</p>
-          <p>Source {revenue.provenance}. {revenue.simulated ? "These payments are simulated." : "A non-simulated payment is included."}</p>
-          <p>Food cost {revenue.foodCostStatus}.</p>
-          {revenue.hours.length === 0 && <p>No payment hours are recorded.</p>}
-          <p>Latest recorded hours. Earlier hours are not listed on this card.</p>
-          {revenue.hours.slice(-6).map((hour) => <p key={hour.hour}>{hour.hour}: {(hour.amountMinor / 100).toFixed(2)} SAR · {hour.count} payments</p>)}
-          {revenue.adjustmentCounts.map((row) => <p key={row.kind}>{row.kind}: {row.count}</p>)}
+          <p>Item sales {revenue.itemSalesStatus}. {revenue.itemSalesMinor == null ? "A line amount is missing, so the total is not shown." : `${(revenue.itemSalesMinor / 100).toFixed(2)} SAR on recorded lines.`}</p>
+          <p>Collected payments {revenue.collectedMinor == null ? "are missing an amount." : `${(revenue.collectedMinor / 100).toFixed(2)} SAR.`} {revenue.collectedLabel}. {revenue.simulated === true ? "These payments are simulated." : revenue.simulated === false ? "A non-simulated payment is included." : "No payments are recorded."}</p>
+          <p>Discounts {(revenue.discountMinor / 100).toFixed(2)} SAR · Refunds {(revenue.refundMinor / 100).toFixed(2)} SAR · Complimentary {(revenue.complimentaryMinor / 100).toFixed(2)} SAR · Voids {revenue.voidCount}.</p>
+          <p>Category {revenue.categoryStatus}. Channel {revenue.channelStatus}. Profitability {revenue.profitability}.</p>
+          <p>{revenue.extraOrderDefinition} {revenue.extraOrderSessions}.</p>
+          <p>Turnover {revenue.turnoverStatus}. Spend per guest {revenue.spendPerGuestStatus}.</p>
+          {revenue.reservationStatusRatio ? (
+            <p>Reservation status ratio {revenue.reservationStatusRatio.seatedOrCompleted} of {revenue.reservationStatusRatio.reservations}. {revenue.reservationStatusRatio.label}.</p>
+          ) : <p>No reservations are recorded for a conversion ratio.</p>}
+          <p>Guests with a reservation {revenue.guestReturn.guestsWithReservation}. More than one reservation {revenue.guestReturn.guestsWithMoreThanOneReservation}. Source {revenue.guestReturn.source}.</p>
+          {revenue.products.map((product) => (
+            <p key={product.name}>{product.name}: {product.amountStatus === "recorded_item_lines" ? `${(product.amountMinor / 100).toFixed(2)} SAR` : "amount missing"} · {product.lines} lines</p>
+          ))}
+        </article>
+      )}
+      {forecast?.ok && (
+        <article className="staff-card" aria-label="Forecast">
+          <h2>Forecast</h2>
+          <p>Attendance uses reservation covers. Observed days {forecast.observedDays}. {forecast.attendance.ok ? `Expected ${forecast.attendance.expected} by arithmetic mean.` : `${forecast.attendance.reason}. ${forecast.attendance.observations} observations, ${forecast.attendance.required} required.`}</p>
+          <p>Sales forecast {forecast.salesForecast.reason}. Staffing {forecast.staffing.reason}. Preparation {forecast.preparation.reason}.</p>
+          <p>Nothing here changes the schedule, a purchase, or a bill.</p>
+        </article>
+      )}
+      {automation?.ok && (
+        <article className="staff-card" aria-label="Autopilot">
+          <h2>Autopilot</h2>
+          <p>New rules stay inactive. Financial actions are refused. A simulation writes a history row and does not send a notification.</p>
+          <button type="button" onClick={async () => setAutomation(await post("/connected/intelligence", {
+            action: "saveAutomation",
+            name: "VIP arrival",
+            trigger: "reservation_arrived",
+            actionKind: "notify",
+          }, session.token))}>Save inactive VIP arrival rule</button>
+          {automation.rules.length === 0 && <p>No automation rules are stored.</p>}
+          {automation.rules.map((rule) => (
+            <p key={rule.id}>{rule.name} · {rule.trigger_kind} · {rule.action_kind} · {rule.status}
+              <button type="button" onClick={async () => {
+                const preview = await post("/connected/intelligence", { action: "simulateAutomation", id: rule.id }, session.token);
+                const listed = await post("/connected/intelligence", { action: "listAutomations" }, session.token);
+                setAutomation({ ...listed, fired: preview?.fired, duplicate: preview?.duplicate });
+              }}>Simulate</button>
+            </p>
+          ))}
+          {automation.runs?.map((run) => <p key={`${run.automation_id}-${run.created_at}`}>{run.result}</p>)}
+          {automation.fired != null && <p>Last simulation fired: {automation.fired ? "yes" : "no"}. Duplicate: {automation.duplicate ? "yes" : "no"}.</p>}
+        </article>
+      )}
+      {assumptions?.ok && (
+        <article className="staff-card" aria-label="Restaurant settings">
+          <h2>Restaurant settings</h2>
+          <p>Stored branch settings: {assumptions.storedSettings}. Active service periods: {assumptions.activeServicePeriods.length}. The current NAC configuration was not changed.</p>
+          {assumptions.assumptions.map((row) => <p key={row.key}>{row.key}: {row.value} · {row.source}</p>)}
         </article>
       )}
       {flags?.ok && (

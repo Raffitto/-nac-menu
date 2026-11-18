@@ -4,7 +4,7 @@
  * A remake never carries a charge.
  */
 
-const SERVICE_FIELDS = ["dietary", "allergies", "seating", "vip", "birthday", "anniversary", "communication", "notes"];
+const SERVICE_FIELDS = ["dietary", "allergies", "seating", "vip", "birthday", "anniversary", "communication", "notes", "serviceRecovery"];
 
 export function presentGuest(row, role) {
   if (!row) return { ok: false, reason: "guest_not_recorded" };
@@ -20,6 +20,7 @@ export function presentGuest(row, role) {
     inferredLabel: "inferred_from_orders",
     visits: manager || host ? row.visits ?? null : null,
     noShows: manager || host ? row.noShows ?? null : null,
+    reservations: manager || host ? (row.reservations || []) : [],
     spendMinor: manager && Number.isInteger(row.spendMinor) ? row.spendMinor : null,
     spendStatus: manager ? (Number.isInteger(row.spendMinor) ? "simulated_payments" : "not_recorded") : "hidden",
     phone: manager || host ? (row.phone || null) : null,
@@ -33,6 +34,7 @@ export function presentGuest(row, role) {
     anniversary: row.anniversary,
     communication: row.communication,
     notes: row.notes,
+    serviceRecovery: row.service_recovery || row.serviceRecovery,
   };
   const keys = waiter ? ["dietary", "allergies", "seating", "vip"] : SERVICE_FIELDS;
   keys.forEach((key) => {

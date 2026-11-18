@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { orderLineSummary, stationLabel } from "../waiter/posActions";
 import { devIntelligence } from "../devApi/client";
+import { prioritizeTicket } from "../pro/commercial";
+import { stationWorkload } from "../pro/phase3";
 import {
   dedupeTickets,
   formatElapsed,
@@ -98,6 +100,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
           <button type="button" aria-pressed={selected === "unassigned"} onClick={() => setStationCode("unassigned")}>
             Unassigned{pending.length ? ` ${pending.length}` : ""}
           </button>
+          <button type="button" aria-pressed={selected === "expediter"} onClick={() => setStationCode("expediter")}>Expediter</button>
         </div>
         {duplicates > 0 && (
           <p role="alert">{duplicates} duplicate ticket ids were hidden. The service keeps one ticket per order.</p>
@@ -106,6 +109,48 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
         {remakeMessage && <p role="status">{remakeMessage}</p>}
       </header>
       <div className="svc-kds" data-testid="kitchen-board">
+        {selected === "expediter" && (
+          <section aria-label="Expediter">
+            <h3>Expediter</h3>
+            <p>Coordinates the recorded Kitchen, Bar, and Dessert tickets. A recall or collection note does not change the item status or the bill.</p>
+            {stationWorkload((state.orders || []).flatMap((order) => order.items || [])).map((row) => (
+              <p key={row.station}>{row.station}: {row.items} open items</p>
+            ))}
+            {tickets.map((ticket) => {
+              const { order } = ticketTable(state, ticket);
+              const items = (order?.items || []).filter((item) => item.status !== "cancelled" && item.status !== "served");
+              const priority = prioritizeTicket({
+                allergy: items.some((item) => item.allergyAlert),
+                elapsedSeconds: null,
+                targetSeconds: null,
+              });
+              return (
+                <article key={ticket.id} className="svc-ticket">
+                  <p>{ticket.stationName || stationLabel(ticket.station)} · {priority.priority} · {priority.reason}</p>
+                  {items.map((item) => (
+                    <p key={item.id}>
+                      {item.quantity} × {item.name}
+                      {item.allergyAlert ? ` · Allergy: ${item.allergyAlert}` : ""}
+                      {item.course ? ` · ${item.course}` : ""}
+                      <button type="button" onClick={async () => {
+                        const result = await devIntelligence({ action: "kitchenEvent", kind: "recall", itemId: item.id });
+                        setRemakeMessage(result?.ok ? "Recall recorded. The item status and bill were not changed." : "Recall was not recorded.");
+                      }}>Recall</button>
+                      <button type="button" onClick={async () => {
+                        const result = await devIntelligence({ action: "kitchenEvent", kind: "collect", itemId: item.id });
+                        setRemakeMessage(result?.ok ? "Collection recorded. No charge was added." : "Collection was not recorded.");
+                      }}>Collected</button>
+                      <button type="button" onClick={async () => {
+                        const result = await devIntelligence({ action: "kitchenEvent", kind: "deliver", itemId: item.id });
+                        setRemakeMessage(result?.ok ? "Delivery recorded. No charge was added." : "Delivery was not recorded.");
+                      }}>Delivered</button>
+                    </p>
+                  ))}
+                </article>
+              );
+            })}
+          </section>
+        )}
         {selected === "unassigned" && (
           <section aria-label="Unassigned orders">
             <h3>Unassigned orders</h3>
@@ -136,7 +181,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
             })}
           </section>
         )}
-        {selected !== "unassigned" && KITCHEN_COLUMNS.map((column) => {
+        {selected !== "unassigned" && selected !== "expediter" && KITCHEN_COLUMNS.map((column) => {
           const rows = visibleTickets.filter((ticket) => ticket.status === column.id);
           return (
             <section key={column.id} aria-label={`${column.label} tickets`}>

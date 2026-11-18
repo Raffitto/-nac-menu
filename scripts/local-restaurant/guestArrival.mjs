@@ -306,7 +306,8 @@ async function seatCheckout(deps, checkout, key) {
   const joinCode = newCode();
   await deps.withStaff(host, checkout.branch_id, (client) => client.query(
     `update restaurant_guest_checkouts
-     set session_id = $2, status = 'seated', join_code_hash = $3, hold_until = null
+     set session_id = $2, status = 'seated', join_code_hash = $3, hold_until = null,
+         join_code_expires_at = now() + interval '24 hours'
      where id = $1 and session_id is null`,
     [checkout.id, seatedParty.sessionId, hash(joinCode)],
   ));

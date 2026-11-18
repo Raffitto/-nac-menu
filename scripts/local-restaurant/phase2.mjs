@@ -12,7 +12,7 @@ function clean(value, max = 80) {
 async function guestRow(client, branchId, guestId) {
   const guest = (await client.query(
     `select id, name, phone, allergies, preferences, notes, vip, dietary, seating_preference,
-            birthday, anniversary, communication, management_notes
+            birthday, anniversary, communication, management_notes, service_recovery
      from restaurant_guests where id = $1 and branch_id = $2`,
     [guestId, branchId],
   )).rows[0];
@@ -32,6 +32,14 @@ async function guestRow(client, branchId, guestId) {
      where r.guest_id = $1 and r.branch_id = $2`,
     [guestId, branchId],
   )).rows[0];
+  const history = (await client.query(
+    `select to_char(service_date, 'YYYY-MM-DD') as service_date, service_time, status, party_size
+     from restaurant_reservations
+     where guest_id = $1 and branch_id = $2
+     order by service_date desc nulls last, service_time desc nulls last
+     limit 8`,
+    [guestId, branchId],
+  )).rows;
   const dishes = (await client.query(
     `select i.item_name as name, count(*)::int as times
      from restaurant_order_items i
@@ -50,6 +58,7 @@ async function guestRow(client, branchId, guestId) {
     noShows: visits.no_shows,
     spendMinor: spend.minor,
     inferredDishes: dishes,
+    reservations: history,
   };
 }
 
@@ -78,6 +87,7 @@ export async function handlePhase2(client, session, body) {
       `update restaurant_guests set
          dietary = $3, allergies = $4, seating_preference = $5, vip = $6,
          birthday = $7, anniversary = $8, communication = $9, notes = $10,
+         service_recovery = $13,
          management_notes = case when $11::boolean then $12 else management_notes end
        where id = $1 and branch_id = $2`,
       [
@@ -93,6 +103,7 @@ export async function handlePhase2(client, session, body) {
         clean(body.notes, 240),
         MANAGER.has(role),
         MANAGER.has(role) ? clean(body.managementNotes, 240) : null,
+        clean(body.serviceRecovery, 240),
       ],
     );
     return presentGuest(await guestRow(client, branchId, id), role);

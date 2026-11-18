@@ -46,6 +46,7 @@ import {
 import { paymentRejectionAudited, recordedCourse } from "../../src/restaurant/connected/serviceMetrics.js";
 import { FEATURE_FLAGS, flagEnabled } from "../../src/restaurant/platform/featureFlags.js";
 import { handlePhase2 } from "./phase2.mjs";
+import { handlePhase3 } from "./phase3.mjs";
 import {
   acknowledgeHandover,
   completeChecklistItem,
@@ -552,12 +553,12 @@ async function snapshot(client, branchId) {
     [branchId],
   )).rows;
   const guests = (await client.query(
-    `select id, branch_id, name, phone, allergies, preferences, notes, vip
+    `select id, branch_id, name, phone, allergies, preferences, notes, vip, dietary, seating_preference
      from restaurant_guests where branch_id = $1`,
     [branchId],
   )).rows;
   const reservations = (await client.query(
-    `select id, branch_id, guest_id, party_size, to_char(service_date, 'YYYY-MM-DD') as service_date, service_time, status, table_id, revision
+    `select id, branch_id, guest_id, party_size, to_char(service_date, 'YYYY-MM-DD') as service_date, service_time, status, table_id, revision, source
      from restaurant_reservations where branch_id = $1 order by service_time nulls last, created_at`,
     [branchId],
   )).rows;
@@ -735,6 +736,8 @@ function sessionMinor(sessionId) {
       name: row.name,
       phone: canContact ? row.phone : null,
       allergies: row.allergies,
+      dietary: row.dietary || null,
+      seating: row.seating_preference || null,
       preferences: canContact ? row.preferences : null,
       notes: canContact ? row.notes : null,
       vip: row.vip === true,
@@ -748,6 +751,7 @@ function sessionMinor(sessionId) {
       time: row.service_time,
       status: row.status === "completed" ? "completed" : row.status,
       tableId: row.table_id,
+      source: row.source || null,
       revision: row.revision,
     })),
     sessions: sessions.map((row) => ({
@@ -2271,6 +2275,8 @@ export async function handleNodeRequest(req, res) {
           if (body.action === "queuePush") return queuePushAttempt(client, session, body);
           const phase2 = await handlePhase2(client, session, body);
           if (phase2) return phase2;
+          const phase3 = await handlePhase3(client, session, body);
+          if (phase3) return phase3;
           if (body.action === "flags") {
             let overrides = {};
             try {

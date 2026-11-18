@@ -54,6 +54,7 @@ import {
 } from "./posActions";
 import { dedupeOrderableLines } from "../service/posCatalogue";
 import { partitionHeld, rankProducts, seatTarget } from "../pro/posSpeed";
+import { repeatDecision } from "../pro/phase3";
 import "./waiterPos.css";
 
 function resolveStorage(override, kind) {
@@ -726,8 +727,21 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
 
   function repeatSent(item) {
     const source = orderableLines.find((line) => line.itemId === item.itemId) || orderableLines.find((line) => line.name === item.name);
-    if (!source || source.unavailable || source.available === false) {
-      setNotice("That product cannot be repeated.");
+    const previous = orderLineSummary(item).unit;
+    const decision = repeatDecision({
+      previousUnit: previous,
+      currentUnit: Number.isFinite(source?.price) ? source.price : null,
+      available: Boolean(source) && source.unavailable !== true && source.available !== false,
+      allergenConflict: Boolean(item.allergyAlert && source?.allergens?.some((tag) => String(item.allergyAlert).toLowerCase().includes(String(tag).toLowerCase()))),
+    });
+    if (!decision.ok) {
+      const reason = {
+        unavailable: "That product cannot be repeated. It is not available.",
+        allergen_conflict: "That product was not repeated because it conflicts with the recorded allergy.",
+        current_price_not_recorded: "That product cannot be repeated. The current price is not recorded.",
+        price_changed: "The current price differs from the earlier line. It was not added.",
+      }[decision.reason] || "That product cannot be repeated.";
+      setNotice(reason);
       return;
     }
     const priced = stagedPrice(source, [], item.quantity || 1);
@@ -1027,7 +1041,15 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                         className="pos-guest"
                         onClick={() => setSheet({
                           title: "Guest",
-                          text: `${guestName(state, session.guestId)} is already seated. The name cannot be changed from this terminal.`,
+                          text: [
+                            `${guestName(state, session.guestId)} is already seated. The name cannot be changed from this terminal.`,
+                            state.guests?.find((guest) => guest.id === session.guestId)?.allergies
+                              ? `Recorded allergy: ${state.guests.find((guest) => guest.id === session.guestId).allergies}.`
+                              : "No allergy is recorded on this profile.",
+                            state.guests?.find((guest) => guest.id === session.guestId)?.dietary
+                              ? `Dietary: ${state.guests.find((guest) => guest.id === session.guestId).dietary}.`
+                              : null,
+                          ].filter(Boolean).join(" "),
                           tone: "unavailable",
                         })}
                       >
@@ -1145,6 +1167,13 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                         </button>
                       ))}
                     </div>
+                    {favorites.length > 0 && (
+                      <div className="pos-cats" aria-label="Favorite products">
+                        {orderableLines.filter((line) => favorites.includes(line.itemId)).map((line) => (
+                          <button key={line.itemId} type="button" disabled={line.unavailable === true} onClick={() => openProduct(line)}>{line.name}</button>
+                        ))}
+                      </div>
+                    )}
                     <form className="pos-search" role="search" onSubmit={(event) => event.preventDefault()}>
                       <label>
                         <span className="pos-sr">Search products</span>

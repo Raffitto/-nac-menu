@@ -1,16 +1,17 @@
 {
   "generation": "5.0",
-  "phase": 2,
-  "checkpointParent": "6ef3faf08f2c36d3e55a95ad21835f0787e0b70a",
+  "phase": 3,
+  "checkpointParent": "d4be569a2c741d736af74fce63f788e579699bad",
   "grandUnification": false,
   "modules": [
-    { "id": "pos-speed", "status": "partial", "files": ["src/restaurant/pro/posSpeed.js", "src/restaurant/waiter/WaiterPos.jsx", "scripts/local-restaurant/phase2.mjs"] },
-    { "id": "guest-intelligence", "status": "partial", "files": ["src/restaurant/pro/operations.js", "src/restaurant/connected/StaffApp.jsx"] },
-    { "id": "reservations", "status": "existing", "files": ["src/restaurant/service/seatingAdvice.js"] },
-    { "id": "kitchen-priority", "status": "logic-only", "files": ["src/restaurant/pro/commercial.js"] },
-    { "id": "upsell", "status": "logic-only", "files": ["src/restaurant/pro/commercial.js"] },
-    { "id": "revenue", "status": "logic-only", "files": ["src/restaurant/pro/commercial.js"] },
-    { "id": "forecast", "status": "logic-only", "files": ["src/restaurant/pro/commercial.js"] },
-    { "id": "autopilot", "status": "preview-only", "files": ["src/restaurant/pro/commercial.js"] }
+    { "id": "pos-speed", "status": "partial", "files": ["src/restaurant/waiter/WaiterPos.jsx", "src/restaurant/pro/phase3.js"] },
+    { "id": "guest-intelligence", "status": "partial", "files": ["src/restaurant/connected/StaffApp.jsx", "scripts/local-restaurant/phase2.mjs"] },
+    { "id": "reservations", "status": "partial", "files": ["src/restaurant/service/ReceptionPace.jsx", "src/restaurant/service/HostWorkspace.jsx"] },
+    { "id": "kitchen-priority", "status": "partial", "files": ["src/restaurant/service/KitchenWorkspace.jsx", "scripts/local-restaurant/phase3.mjs"] },
+    { "id": "upsell", "status": "partial", "files": ["src/restaurant/waiter/WaiterPos.jsx"] },
+    { "id": "revenue", "status": "partial", "files": ["src/restaurant/connected/StaffApp.jsx", "src/restaurant/pro/phase3.js"] },
+    { "id": "forecast", "status": "partial", "files": ["src/restaurant/pro/phase3.js", "scripts/local-restaurant/phase3.mjs"] },
+    { "id": "autopilot", "status": "partial", "files": ["scripts/local-restaurant/phase3.mjs", "src/restaurant/connected/StaffApp.jsx"] },
+    { "id": "restaurant-settings", "status": "read-only", "files": ["scripts/local-restaurant/phase3.sql", "docs/engineering/COMMERCIAL_PLATFORM_ARCHITECTURE.md"] }
   ]
 }
