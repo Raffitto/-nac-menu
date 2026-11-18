@@ -43,9 +43,20 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
     },
     publicDir: "public",
+    esbuild: {
+      loader: "jsx",
+      include: /src\/.*\.js$/,
+      exclude: [],
+    },
+    optimizeDeps: {
+      esbuildOptions: {
+        loader: { ".js": "jsx" },
+      },
+    },
     server: {
+      host: "127.0.0.1",
       port: 4196,
-      strictPort: false,
+      strictPort: true,
     },
   };
 });
