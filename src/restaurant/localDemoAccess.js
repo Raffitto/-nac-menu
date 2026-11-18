@@ -34,21 +34,34 @@ export function isLoopbackHost(value) {
   return host === "127.0.0.1" || host === "::1" || host === "localhost";
 }
 
+export function isPrivateLanHost(value) {
+  const host = String(value || "").trim().replace(/^\[|\]$/g, "").split("%")[0].replace(/^::ffff:/, "");
+  if (isLoopbackHost(host)) return true;
+  const parts = host.split(".").map((part) => Number(part));
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  if (parts[0] === 10) return true;
+  if (parts[0] === 192 && parts[1] === 168) return true;
+  if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+  return false;
+}
+
 export function localDemoSessionAllowed({
   demoEnabled = false,
   hostedPlatform = false,
   remoteAddress = "",
   hostHeader = "",
   origin = "",
+  lanEnabled = false,
 } = {}) {
   if (!demoEnabled || hostedPlatform) return false;
-  if (!isLoopbackHost(remoteAddress)) return false;
+  const allowedHost = lanEnabled ? isPrivateLanHost : isLoopbackHost;
+  if (!allowedHost(remoteAddress)) return false;
   const host = String(hostHeader || "").split(":")[0];
-  if (!isLoopbackHost(host)) return false;
+  if (!allowedHost(host)) return false;
   if (origin) {
     try {
       const url = new URL(origin);
-      if (!isLoopbackHost(url.hostname)) return false;
+      if (!allowedHost(url.hostname)) return false;
     } catch {
       return false;
     }

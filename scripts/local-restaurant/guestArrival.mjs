@@ -9,6 +9,7 @@ import { publishEvent } from "./connectedStore.mjs";
 
 const require = createRequire(import.meta.url);
 const { inclusiveVat, equalSplit } = require("../../src/restaurant/halala.js");
+const QRCode = require("qrcode");
 
 const HOSTS = { khobar: "host.khobar@nac.test" };
 const limits = new Map();
@@ -32,8 +33,30 @@ function newCode() {
   return randomBytes(9).toString("base64url");
 }
 
-function origin() {
-  return "http://localhost:4196/?nac-table=";
+function privateLanHost(value) {
+  const parts = String(value || "").split(".").map((part) => Number(part));
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  if (parts[0] === 10 || (parts[0] === 192 && parts[1] === 168)) return true;
+  return parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31;
+}
+
+function origin(pageOrigin) {
+  const fallback = "http://localhost:4196/?nac-qr=local&nac-table=";
+  if (!pageOrigin) return fallback;
+  try {
+    const url = new URL(pageOrigin);
+    const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    const lan = process.env.LOCAL_RESTAURANT_LAN === "1" && privateLanHost(url.hostname);
+    if (url.protocol !== "http:" || url.port !== "4196" || (!loopback && !lan)) return fallback;
+    return `${url.origin}/?nac-qr=local&nac-table=`;
+  } catch {
+    return fallback;
+  }
+}
+
+function paymentKeyFor(lines) {
+  const ids = lines.map((line) => line.id).sort().join(",");
+  return `guest-lines:${hash(ids)}`;
 }
 
 function refused(reason, extra = {}) {
@@ -107,7 +130,7 @@ function resolveModifiers(item, body, addonById, addonIdsByItem) {
 
 async function quoteFor(client, checkout, partySize) {
   const lines = (await client.query(
-    "select id, item_name, quantity, line_minor, modifier_ids, note from restaurant_guest_checkout_lines where checkout_id = $1 order by id",
+    "select id, item_name, quantity, line_minor, modifier_ids, note, settled_at from restaurant_guest_checkout_lines where checkout_id = $1 order by id",
     [checkout.id],
   )).rows;
   const gross = lines.reduce((sum, line) => sum + Number(line.line_minor), 0);
@@ -120,6 +143,7 @@ async function quoteFor(client, checkout, partySize) {
       quantity: line.quantity,
       lineMinor: line.line_minor,
       note: line.note,
+      settled: Boolean(line.settled_at),
     })),
     grossMinor: gross,
     vatMinor: vat?.vatMinor ?? null,
@@ -132,6 +156,30 @@ async function quoteFor(client, checkout, partySize) {
   };
 }
 
+async function paySessionBill(deps, cashier, branchId, sessionId, amountMinor, idempotencyKey) {
+  return deps.withStaff(cashier, branchId, async (client) => {
+    const billId = `bill:${sessionId}`;
+    const existing = (await client.query(
+      "select id, status, finalized_at from restaurant_bills where id = $1",
+      [billId],
+    )).rows[0];
+    if (existing?.finalized_at || (existing && existing.status !== "open")) return refused("bill_not_open");
+    if (!existing) {
+      const opened = await deps.act(client, cashier, "openBill", [sessionId]);
+      if (opened?.ok === false) return refused(opened.reason || "bill_not_opened");
+    }
+    const recorded = await deps.act(client, cashier, "recordSimulatedPayment", [{}, {
+      billId,
+      sessionId,
+      tender: "card",
+      amount: (amountMinor / 100).toFixed(2),
+      idempotencyKey,
+    }]);
+    if (recorded?.ok === false) return refused(recorded.reason || "payment_failed");
+    return { ok: true, billId, paymentCaptured: false, guestPayments: false, simulated: true };
+  });
+}
+
 async function seatCheckout(deps, checkout, key) {
   const host = HOSTS[checkout.branch_id];
   const waiter = checkout.branch_id === "khobar" ? "waiter.khobar@nac.test" : null;
@@ -140,10 +188,38 @@ async function seatCheckout(deps, checkout, key) {
   const prepared = await deps.withStaff(host, checkout.branch_id, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [`guest:${checkout.table_id}`]);
     const current = (await client.query("select * from restaurant_guest_checkouts where id = $1 for update", [checkout.id])).rows[0];
-    if (current.session_id && (current.payment_status === "confirmed" || current.idempotency_key === key)) {
+    const unsettled = (await client.query(
+      "select * from restaurant_guest_checkout_lines where checkout_id = $1 and settled_at is null order by id",
+      [checkout.id],
+    )).rows;
+    if (current.session_id && !unsettled.length) {
       return { done: { ok: true, idempotent: true, sessionId: current.session_id, paymentCaptured: false, guestPayments: false, simulated: true } };
     }
-    if (current.session_id && current.payment_status === "joined") return { joined: current };
+    if (current.session_id && unsettled.length) {
+      const fresh = unsettled.filter((line) => !line.claim_key);
+      const groups = new Map();
+      for (const line of (fresh.length ? fresh : unsettled)) {
+        const key = fresh.length ? paymentKeyFor(fresh) : line.claim_key;
+        const group = groups.get(key) || [];
+        group.push(line);
+        groups.set(key, group);
+      }
+      if (fresh.length) {
+        const key = paymentKeyFor(fresh);
+        await client.query(
+          "update restaurant_guest_checkout_lines set claim_key = $2 where id = any($1::text[]) and claim_key is null and settled_at is null",
+          [fresh.map((line) => line.id), key],
+        );
+      }
+      return {
+        rounds: [...groups.entries()].map(([payKey, lines]) => ({
+          current,
+          lines,
+          gross: lines.reduce((sum, line) => sum + Number(line.line_minor), 0),
+          payKey,
+        })),
+      };
+    }
     const snap = await deps.snapshot(client, checkout.branch_id);
     const rules = await policy(client, checkout.branch_id);
     const view = describe({ snap, policy: rules }, checkout.table_id);
@@ -180,43 +256,46 @@ async function seatCheckout(deps, checkout, key) {
   });
   if (prepared?.ok === false) return prepared;
   if (prepared.done) return prepared.done;
-  if (prepared.joined) {
-    const current = prepared.joined;
-    const added = await deps.withStaff(waiter, checkout.branch_id, async (client) => {
-      const lines = (await client.query("select * from restaurant_guest_checkout_lines where checkout_id = $1 order by id", [checkout.id])).rows;
-      if (!lines.length) return refused("basket_empty");
-      for (const line of lines) {
-        const saved = await deps.act(client, waiter, "addItem", [current.session_id, {
-          itemId: line.item_id,
-          quantity: line.quantity,
-          modifierIds: line.modifier_ids || [],
-          note: line.note,
-          clientKey: `guest:${line.id}`,
-        }]);
-        if (saved?.ok === false) return refused(saved.reason || "item_not_added");
-      }
-      return { ok: true, gross: lines.reduce((sum, line) => sum + Number(line.line_minor), 0) };
-    });
-    if (added.ok === false) return added;
-    const billId = `bill:${current.session_id}:${checkout.id}`;
-    const paid = await deps.withStaff(cashier, checkout.branch_id, async (client) => {
-      await client.query("select restaurant_open_bill($1, $2)", [billId, current.session_id]);
-      const recorded = await deps.act(client, cashier, "recordSimulatedPayment", [{}, {
-        billId,
-        sessionId: current.session_id,
-        tender: "card",
-        amount: (added.gross / 100).toFixed(2),
-        idempotencyKey: `guest-${checkout.id}`,
-      }]);
-      if (recorded?.ok === false) return recorded;
-      return deps.act(client, cashier, "finalizeBill", { billId });
-    });
-    if (paid?.ok === false) return refused(paid.reason || "payment_failed");
+  if (prepared.rounds) {
+    let grossMinor = 0;
+    for (const round of prepared.rounds) {
+      const added = await deps.withStaff(waiter, checkout.branch_id, async (client) => {
+        for (const line of round.lines) {
+          const saved = await deps.act(client, waiter, "addItem", [round.current.session_id, {
+            itemId: line.item_id,
+            quantity: line.quantity,
+            modifierIds: line.modifier_ids || [],
+            note: line.note,
+            clientKey: `guest:${line.id}`,
+          }]);
+          if (saved?.ok === false) return refused(saved.reason || "item_not_added");
+        }
+        return { ok: true };
+      });
+      if (added.ok === false) return added;
+      const paid = await paySessionBill(deps, cashier, checkout.branch_id, round.current.session_id, round.gross, round.payKey);
+      if (paid.ok === false) return paid;
+      await deps.withStaff(host, checkout.branch_id, (client) => client.query(
+        "update restaurant_guest_checkout_lines set settled_at = now() where id = any($1::text[]) and claim_key = $2",
+        [round.lines.map((line) => line.id), round.payKey],
+      ));
+      grossMinor += round.gross;
+    }
     await deps.withStaff(host, checkout.branch_id, (client) => client.query(
       "update restaurant_guest_checkouts set payment_status = 'confirmed', idempotency_key = $2, amount_minor = $3 where id = $1",
-      [checkout.id, key, added.gross],
+      [checkout.id, key, grossMinor],
     ));
-    return { ok: true, sessionId: current.session_id, additional: true, grossMinor: added.gross, simulated: true, paymentCaptured: false, guestPayments: false };
+    return {
+      ok: true,
+      sessionId: prepared.rounds[0].current.session_id,
+      additional: true,
+      grossMinor,
+      simulated: true,
+      paymentCaptured: false,
+      guestPayments: false,
+      sessionClosed: false,
+      receipt: "Simulated receipt. This is not a Saudi tax invoice.",
+    };
   }
   const { current, lines, gross, view } = prepared;
   const seatedParty = await deps.withStaff(host, checkout.branch_id, async (client) => {
@@ -232,6 +311,13 @@ async function seatCheckout(deps, checkout, key) {
     return deps.act(client, host, "seatParty", [reservation.id, checkout.table_id, []]);
   });
   if (seatedParty?.ok === false || !seatedParty?.sessionId) return refused(seatedParty?.reason || "seat_failed");
+  const joinCode = newCode().slice(0, 8);
+  await deps.withStaff(host, checkout.branch_id, (client) => client.query(
+    `update restaurant_guest_checkouts
+     set session_id = $2, status = 'seated', join_code_hash = $3, hold_until = null
+     where id = $1 and session_id is null`,
+    [checkout.id, seatedParty.sessionId, hash(joinCode)],
+  ));
   const ordered = await deps.withStaff(waiter, checkout.branch_id, async (client) => {
     for (const line of lines) {
       const added = await deps.act(client, waiter, "addItem", [seatedParty.sessionId, {
@@ -246,28 +332,21 @@ async function seatCheckout(deps, checkout, key) {
     return { ok: true };
   });
   if (ordered.ok === false) return ordered;
-  const billId = `bill:${seatedParty.sessionId}`;
-  const paid = await deps.withStaff(cashier, checkout.branch_id, async (client) => {
-    const opened = await deps.act(client, cashier, "openBill", [seatedParty.sessionId]);
-    if (opened?.ok === false) return refused(opened.reason || "bill_not_opened");
-    const recorded = await deps.act(client, cashier, "recordSimulatedPayment", [{}, {
-      billId,
-      sessionId: seatedParty.sessionId,
-      tender: "card",
-      amount: (gross / 100).toFixed(2),
-      idempotencyKey: `guest-${checkout.id}`,
-    }]);
-    if (recorded?.ok === false) return refused(recorded.reason || "payment_failed");
-    return deps.act(client, cashier, "finalizeBill", { billId });
-  });
-  if (paid?.ok === false) return paid;
-  const joinCode = newCode().slice(0, 8);
+  const firstKey = paymentKeyFor(lines);
+  await deps.withStaff(host, checkout.branch_id, (client) => client.query(
+    "update restaurant_guest_checkout_lines set claim_key = $2 where checkout_id = $1 and claim_key is null and settled_at is null",
+    [checkout.id, firstKey],
+  ));
+  const paid = await paySessionBill(deps, cashier, checkout.branch_id, seatedParty.sessionId, gross, firstKey);
+  if (paid.ok === false) return paid;
+  await deps.withStaff(host, checkout.branch_id, (client) => client.query(
+    "update restaurant_guest_checkout_lines set settled_at = now() where checkout_id = $1 and claim_key = $2 and settled_at is null",
+    [checkout.id, firstKey],
+  ));
   return deps.withStaff(host, checkout.branch_id, async (client) => {
     await client.query(
-      `update restaurant_guest_checkouts
-       set session_id = $2, payment_status = 'confirmed', status = 'seated', join_code_hash = $3, hold_until = null
-       where id = $1`,
-      [checkout.id, seatedParty.sessionId, hash(joinCode)],
+      "update restaurant_guest_checkouts set payment_status = 'confirmed' where id = $1",
+      [checkout.id],
     );
     const label = view.table?.label || checkout.table_id;
     await publishEvent(client, {
@@ -438,13 +517,34 @@ export async function guestSelf(pathname, body, deps) {
           status: item.status === "served" ? "served" : item.status === "ready" ? "ready" : item.status === "preparing" ? "preparing" : "confirmed",
         }));
         const assists = (await client.query(
-          "select id, kind, status, created_at from restaurant_guest_assists where checkout_id = $1 order by created_at",
+          `select a.id, a.kind, a.status, a.created_at, t.status as task_status,
+                  exists (
+                    select 1 from restaurant_events e
+                    join restaurant_notifications n on n.event_id = e.id
+                    where e.dedupe_key = 'assist:' || $1 || ':' || a.kind || ':' || a.id
+                      and n.acked_at is not null
+                  ) as acked
+           from restaurant_guest_assists a
+           left join restaurant_tasks t on t.id = 'task-' || a.id
+           where a.checkout_id = $1
+           order by a.created_at`,
           [checkout.id],
         )).rows.map((row) => ({
           id: row.id,
           kind: row.kind,
-          status: row.status === "submitted" && Date.now() - new Date(row.created_at).getTime() > ESCALATE_MS ? "escalated" : row.status,
+          status: row.task_status === "completed" ? "completed"
+            : row.acked ? "acknowledged"
+              : row.status === "submitted" && Date.now() - new Date(row.created_at).getTime() > ESCALATE_MS ? "escalated"
+                : row.status,
         }));
+        const receipts = (snap?.state?.payments || [])
+          .filter((row) => row.billId === `bill:${checkout.session_id}`)
+          .map((row) => ({
+            amountMinor: row.amountMinor,
+            recordedAt: row.recordedAt,
+            simulated: true,
+            receipt: "Simulated receipt. This is not a Saudi tax invoice.",
+          }));
         const table = snap?.state?.tables?.find((row) => row.id === checkout.table_id);
         return {
           ...quote,
@@ -453,6 +553,8 @@ export async function guestSelf(pathname, body, deps) {
           paymentStatus: checkout.payment_status,
           items,
           assists,
+          receipts,
+          sessionClosed: snap?.state?.sessions?.find((row) => row.id === checkout.session_id)?.status === "closed",
           simulated: true,
         };
       });
@@ -519,7 +621,7 @@ export async function guestSelf(pathname, body, deps) {
   return refused("not_found");
 }
 
-export async function qrAdmin(client, session, body) {
+export async function qrAdmin(client, session, body, pageOrigin) {
   const duties = (await client.query(
     "select duty from restaurant_staff_duties where lower(email) = lower($1) and branch_id = $2",
     [session.email, session.branchId],
@@ -571,17 +673,49 @@ export async function qrAdmin(client, session, body) {
     [session.branchId],
   )).rows;
   const flags = await policy(client, session.branchId);
+  const listed = [];
+  for (const row of codes) {
+    const url = row.status === "active" ? `${origin(pageOrigin)}${row.public_code}` : null;
+    const svg = url ? await QRCode.toString(url, { type: "svg", margin: 1, width: 280, errorCorrectionLevel: "M" }) : null;
+    listed.push({
+      tableId: row.table_id,
+      label: row.label,
+      status: row.status,
+      url,
+      svg,
+      localDemo: true,
+    });
+  }
+  listed.sort((left, right) => {
+    const a = Number(left.label);
+    const b = Number(right.label);
+    if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return a - b;
+    return String(left.label).localeCompare(String(right.label));
+  });
+  if (action === "verify") {
+    const match = listed.find((row) => row.url && row.url.endsWith(String(body.code || "")));
+    return {
+      ok: Boolean(match && match.status === "active"),
+      tableId: match?.tableId || null,
+      label: match?.label || null,
+      localDemo: true,
+      reason: match ? null : "qr_invalid",
+      paymentCaptured: false,
+    };
+  }
+  if (action === "png") {
+    const match = listed.find((row) => row.tableId === body.tableId && row.url);
+    if (!match) return refused("qr_invalid");
+    const png = await QRCode.toBuffer(match.url, { type: "png", width: 512, margin: 1, errorCorrectionLevel: "M" });
+    return { ok: true, tableId: match.tableId, label: match.label, png: png.toString("base64"), localDemo: true, paymentCaptured: false };
+  }
   return {
     ok: true,
     suspended: flags.ordering_suspended,
     paymentCaptured: false,
     guestPayments: false,
-    codes: codes.map((row) => ({
-      tableId: row.table_id,
-      label: row.label,
-      status: row.status,
-      url: row.status === "active" ? `${origin()}${row.public_code}` : null,
-    })),
+    localDemo: true,
+    codes: listed,
   };
 }
 

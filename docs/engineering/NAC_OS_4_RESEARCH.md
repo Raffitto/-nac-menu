@@ -20,8 +20,9 @@ Public guest ordering stays disabled. The new routes answer only while `LOCAL_RE
 | shadcn/ui, Motion | MIT | Not added. The menu already uses its own layout and Motion. |
 | OWASP Juice Shop | MIT | Not reused. It is an intentionally vulnerable application. |
 | QRMeal, MenuScanOrder, Digital Menu Ordering System, Big Boy, QRMENU_SITE | MIT, small or single-maintainer projects on Firebase, PHP, Laravel, or Next.js | Patterns only: opaque table code, server-priced lines, idempotency key, short-lived token. No source was copied. |
+| `qrcode` 1.5.4, https://github.com/soldair/node-qrcode | MIT. Runtime helpers `pngjs` and `dijkstrajs` are also MIT. | Used only to draw table QR SVG and PNG. NAC still owns the table code, branch, and session. The printed mark says it is a local demonstration code. |
 
-No attribution notice is required because no third-party source was copied. No new package was installed.
+No third-party ordering source was copied. The QR package is attributed here. Its command-line dependency tree includes an old `tar` package that this server does not execute.
 
 ## Security choices
 
@@ -36,10 +37,22 @@ No attribution notice is required because no third-party source was copied. No n
 - The guest receipt says it is simulated and is not a Saudi tax invoice.
 - Physical presence is not claimed. `physicalPresenceVerified` is false.
 
+## Payment decision
+
+`restaurant_bill_gross` is the whole dining session. `restaurant_finalize_simulated_bill` accepts a bill only when the payments on that bill equal that gross. A second bill for a later round therefore cannot be finalized for the later round alone.
+
+Each dining session keeps one open bill, `bill:{session}`. Every guest round and the cashier's remaining collection are payments on that bill. The bill is finalized only when the paid amount equals the session gross. Finalizing does not close the session or release the table. A payment against an already finalized bill returns `bill_not_open`. The financial functions are unchanged.
+
+A round's payment key is a hash of its unsettled line ids. Repeating that round returns the existing payment. A new round has new line ids and a new payment. Two confirms for one empty table still produce one session.
+
+## Phone demonstration
+
+The API listens on `127.0.0.1` unless `LOCAL_RESTAURANT_LAN=1`. That flag allows a private Wi-Fi address and makes the API listen on `0.0.0.0`. The database stays on `127.0.0.1`. A public IP is still rejected. The menu must be started with `HOST=0.0.0.0`. A QR printed from the staff page uses the page origin only when that origin is `http://localhost:4196` or, with the LAN flag, `http://{private-ip}:4196`.
+
 ## Not done
 
 - Apple Pay, mada, Visa, and Mastercard gateways.
 - SMS OTP.
 - Background Web Push on a physical iPhone or Android device.
 - Production QR ordering. It remains off.
-- A scannable QR image library. Managers receive the stable local URL for each active code.
+- Another guest payment after the session bill has been finalized. The session can stay open, and the waiter can still add items, but the finalized bill cannot take another payment.

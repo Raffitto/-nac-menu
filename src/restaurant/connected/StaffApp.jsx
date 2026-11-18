@@ -189,13 +189,41 @@ export default function StaffApp() {
               </label>
               <button type="button" className="staff-primary" onClick={() => run("/connected/sections", { name: sectionName, tableIds: pickedTables, assignments: assignee ? [{ email: assignee, kind: "primary" }] : [] })}>Save section</button>
               <button type="button" onClick={() => run("/connected/tasks", { kind: "clean_washroom", location: "Washroom", priority: "normal" })}>Request washroom cleaning</button>
-              <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: "list" }, session.token))}>Table QR codes</button>
+              <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: "list", pageOrigin: window.location.origin }, session.token))}>Table QR codes</button>
               {qr?.ok && (
                 <div>
-                  <p>{qr.suspended ? "Guest ordering is suspended." : "Guest ordering is available on this local demo."} {qr.codes?.length || 0} codes</p>
-                  <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: qr.suspended ? "resume" : "suspend" }, session.token))}>{qr.suspended ? "Resume guest ordering" : "Suspend guest ordering"}</button>
-                  {(qr.codes || []).slice(0, 8).map((row) => (
-                    <p key={row.tableId}>{row.label} · {row.status}{row.url ? ` · ${row.url}` : ""}</p>
+                  <p>{qr.suspended ? "Guest ordering is suspended." : "Local demonstration codes. These are not production QR codes."}</p>
+                  <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: qr.suspended ? "resume" : "suspend", pageOrigin: window.location.origin }, session.token))}>{qr.suspended ? "Resume guest ordering" : "Suspend guest ordering"}</button>
+                  <button type="button" onClick={() => {
+                    const page = window.open("", "_blank");
+                    if (!page) return;
+                    const cards = (qr.codes || []).filter((row) => row.svg).map((row) => `<section><strong>NAC</strong><p>Table ${row.label}</p><p>Local demonstration</p>${row.svg}</section>`).join("");
+                    page.document.write(`<html><head><title>NAC table QR codes</title><style>body{font-family:sans-serif}section{break-inside:avoid;display:inline-block;width:240px;margin:12px;text-align:center}svg{width:180px;height:180px}</style></head><body>${cards}</body></html>`);
+                    page.document.close();
+                    page.print();
+                  }}>Print branch QR codes</button>
+                  {(qr.codes || []).filter((row) => row.status === "active").slice(0, 6).map((row) => (
+                    <article key={row.tableId}>
+                      <p>Table {row.label}</p>
+                      {row.svg ? <div dangerouslySetInnerHTML={{ __html: row.svg }} /> : null}
+                      <button type="button" onClick={async () => {
+                        const file = await post("/connected/qr", { action: "png", tableId: row.tableId, pageOrigin: window.location.origin }, session.token);
+                        if (!file?.png) return;
+                        const link = document.createElement("a");
+                        link.href = `data:image/png;base64,${file.png}`;
+                        link.download = `nac-table-${row.label}-local.png`;
+                        link.click();
+                      }}>Download PNG</button>
+                      <button type="button" onClick={() => {
+                        const blob = new Blob([row.svg], { type: "image/svg+xml" });
+                        const link = document.createElement("a");
+                        link.href = URL.createObjectURL(blob);
+                        link.download = `nac-table-${row.label}-local.svg`;
+                        link.click();
+                      }}>Download SVG</button>
+                      <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: "rotate", tableId: row.tableId, pageOrigin: window.location.origin }, session.token))}>Regenerate</button>
+                      <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: "revoke", tableId: row.tableId, pageOrigin: window.location.origin }, session.token))}>Revoke</button>
+                    </article>
                   ))}
                 </div>
               )}

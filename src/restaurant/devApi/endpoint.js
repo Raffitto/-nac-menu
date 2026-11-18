@@ -26,9 +26,11 @@ export function restaurantApiBase() {
   if (configured) return alignLocalApiHost(configured);
   if (process.env.REACT_APP_RESTAURANT_HOSTED === "1") return "/api/restaurant";
   if (process.env.NODE_ENV !== "production") {
-    // The local API listens on IPv4 only. On this Mac, localhost resolves to
-    // ::1 first, and that address refuses the connection.
-    return "http://127.0.0.1:4197";
+    // localhost prefers IPv6 on this Mac, and the API listens on IPv4.
+    // A phone on the same Wi-Fi uses the computer's private address.
+    const host = typeof window !== "undefined" ? window.location.hostname : "";
+    const privateLan = /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)$/.test(host);
+    return `http://${privateLan ? host : "127.0.0.1"}:4197`;
   }
   return "";
 }

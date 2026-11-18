@@ -47,6 +47,7 @@ create table if not exists public.restaurant_guest_checkout_lines (
   modifier_ids jsonb not null default '[]'::jsonb,
   note text,
   line_minor integer not null,
+  settled_at timestamptz,
   client_key text,
   unique (checkout_id, client_key)
 );
@@ -132,6 +133,9 @@ $$;
 grant execute on function public.restaurant_lookup_table_code(text) to nac_restaurant_api;
 grant execute on function public.restaurant_lookup_guest_checkout(text) to nac_restaurant_api;
 grant execute on function public.restaurant_lookup_guest_join(text) to nac_restaurant_api;
+
+alter table public.restaurant_guest_checkout_lines add column if not exists settled_at timestamptz;
+alter table public.restaurant_guest_checkout_lines add column if not exists claim_key text;
 
 drop policy if exists guest_assists_branch on public.restaurant_guest_assists;
 create policy guest_assists_branch on public.restaurant_guest_assists

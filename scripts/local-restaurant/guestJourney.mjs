@@ -82,9 +82,10 @@ step("steak with house salad is priced by the server", steak.ok === true && stea
 const mismatch = await call("/guest/self/line", { token: welcome.token, name: "Olives", quantity: 1, price: 1, clientKey: "cheap-olives" });
 step("client price is rejected", mismatch.reason === "price_mismatch", mismatch.reason || "accepted");
 
-const confirmed = await call("/guest/self/confirm", { token: welcome.token, idempotencyKey: "guest-journey-1" });
+const confirmKey = `guest-journey-${Date.now()}`;
+const confirmed = await call("/guest/self/confirm", { token: welcome.token, idempotencyKey: confirmKey });
 step("simulated payment confirms one session", Boolean(confirmed.sessionId) && confirmed.paymentCaptured === false, confirmed.reason || confirmed.sessionId);
-const replay = await call("/guest/self/confirm", { token: welcome.token, idempotencyKey: "guest-journey-1" });
+const replay = await call("/guest/self/confirm", { token: welcome.token, idempotencyKey: confirmKey });
 step("repeated confirmation does not create another session", replay.sessionId === confirmed.sessionId && replay.idempotent === true, replay.sessionId || replay.reason);
 
 const hostBox = await call("/connected/inbox", {}, host);
@@ -114,17 +115,18 @@ const other = await call("/guest/self/welcome", {
 });
 await call("/guest/self/line", { token: other.token, name: "Olives", quantity: 1, clientKey: "other-olives" });
 const raced = await Promise.all([
-  call("/guest/self/confirm", { token: welcome.token, idempotencyKey: "not-the-second-table" }),
-  call("/guest/self/confirm", { token: other.token, idempotencyKey: "other-party" }),
+  call("/guest/self/confirm", { token: welcome.token, idempotencyKey: `${confirmKey}-again` }),
+  call("/guest/self/confirm", { token: other.token, idempotencyKey: `${confirmKey}-other` }),
 ]);
 const winners = raced.filter((row) => row.sessionId && row.sessionId !== confirmed.sessionId);
 step("a second party can confirm a different open table", winners.length === 1, raced.map((row) => row.reason || row.sessionId).join(" | "));
 
 const left = await call("/guest/self/welcome", { code: codeFor(third).url.split("nac-table=")[1], name: "Hold Guest", partySize: 2 });
 await call("/guest/self/line", { token: left.token, name: "Olives", quantity: 1, clientKey: "hold-olives" });
-const interrupted = await call("/guest/self/confirm", { token: left.token, idempotencyKey: "hold-guest", simulate: "interrupt" });
+const holdKey = `${confirmKey}-hold`;
+const interrupted = await call("/guest/self/confirm", { token: left.token, idempotencyKey: holdKey, simulate: "interrupt" });
 step("interrupted confirmation is recoverable", interrupted.recoverable === true && !interrupted.sessionId, interrupted.reason || "session created");
-const recovered = await call("/guest/self/confirm", { token: left.token, idempotencyKey: "hold-guest" });
+const recovered = await call("/guest/self/confirm", { token: left.token, idempotencyKey: holdKey });
 step("recovery creates one session", Boolean(recovered.sessionId), recovered.reason || recovered.sessionId);
 
 const revoked = await call("/connected/qr", { action: "revoke", tableId: third.id }, manager);

@@ -249,6 +249,7 @@ function demoSessionRequestAllowed(req) {
     remoteAddress: req.socket?.remoteAddress || "",
     hostHeader: req.headers.host || "",
     origin: req.headers.origin || "",
+    lanEnabled: process.env.LOCAL_RESTAURANT_LAN === "1",
   });
 }
 
@@ -2072,7 +2073,7 @@ export async function handleNodeRequest(req, res) {
         if (url.pathname === "/connected/tasks/transition") return changeTask(client, session, body);
         if (url.pathname === "/connected/sections") return saveSection(client, session, body);
         if (url.pathname === "/connected/signal") return signal(client, session, body);
-        if (url.pathname === "/connected/qr") return qrAdmin(client, session, body);
+        if (url.pathname === "/connected/qr") return qrAdmin(client, session, body, body.pageOrigin);
         return { ok: false, reason: "not_found" };
       });
       send(res, result?.ok === false ? 403 : 200, result);
@@ -2225,8 +2226,9 @@ const direct = process.argv[1] && import.meta.url === pathToFileURL(process.argv
 if (direct) {
   assertMigrated().then(() => {
     const server = http.createServer(handleNodeRequest);
-    server.listen(port, "127.0.0.1", () => {
-      process.stdout.write(`local restaurant api on 127.0.0.1:${port}\n`);
+    const listenHost = process.env.LOCAL_RESTAURANT_LAN === "1" ? "0.0.0.0" : "127.0.0.1";
+    server.listen(port, listenHost, () => {
+      process.stdout.write(`local restaurant api on ${listenHost}:${port}\n`);
     });
   }).catch((error) => {
     process.stderr.write(`${error.message}\n`);

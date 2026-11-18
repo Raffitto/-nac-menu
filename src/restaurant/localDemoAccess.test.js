@@ -25,4 +25,8 @@ test("passwordless demo sessions stay on a loopback demo process", () => {
   expect(localDemoSessionAllowed({ ...allowed, remoteAddress: "203.0.113.8" })).toBe(false);
   expect(localDemoSessionAllowed({ ...allowed, hostHeader: "nac.example" })).toBe(false);
   expect(localDemoSessionAllowed({ ...allowed, origin: "https://preview.example" })).toBe(false);
+  expect(localDemoSessionAllowed({ ...allowed, remoteAddress: "192.168.1.20", hostHeader: "192.168.1.20:4197", origin: "http://192.168.1.20:4196" })).toBe(false);
+  expect(localDemoSessionAllowed({ ...allowed, lanEnabled: true, remoteAddress: "192.168.1.20", hostHeader: "192.168.1.20:4197", origin: "http://192.168.1.20:4196" })).toBe(true);
+  expect(localDemoSessionAllowed({ ...allowed, lanEnabled: true, remoteAddress: "203.0.113.8", hostHeader: "203.0.113.8:4197" })).toBe(false);
+  expect(localDemoSessionAllowed({ ...allowed, lanEnabled: true, remoteAddress: "172.15.0.4", hostHeader: "172.15.0.4:4197" })).toBe(false);
 });

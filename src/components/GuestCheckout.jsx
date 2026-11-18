@@ -30,6 +30,15 @@ function money(minor) {
   return `${(minor / 100).toFixed(2)} SAR`;
 }
 
+const WORDS = {
+  en: { confirmed: "confirmed", preparing: "preparing", ready: "ready", served: "served", submitted: "sent", acknowledged: "acknowledged", completed: "completed", escalated: "waiting", waiter: "waiter", water: "water", cutlery: "cutlery", napkins: "napkins", cleaning: "cleaning", manager: "manager", bill: "bill" },
+  ar: { confirmed: "مؤكد", preparing: "قيد التحضير", ready: "جاهز", served: "قُدّم", submitted: "أُرسل", acknowledged: "تم الاستلام", completed: "اكتمل", escalated: "بانتظار المتابعة", waiter: "النادل", water: "ماء", cutlery: "أدوات المائدة", napkins: "مناديل", cleaning: "تنظيف", manager: "المدير", bill: "الحساب" },
+};
+
+function word(arabic, value) {
+  return WORDS[arabic ? "ar" : "en"][value] || value;
+}
+
 export default function GuestCheckout({ isArabic = false }) {
   const code = tableCode();
   const [token, setToken] = useState(() => (typeof window === "undefined" ? "" : window.sessionStorage.getItem(TOKEN_KEY) || ""));
@@ -85,20 +94,28 @@ export default function GuestCheckout({ isArabic = false }) {
   }
 
   async function confirm(simulate) {
-    const result = await post("/guest/self/confirm", { token, idempotencyKey: `guest-${token.slice(0, 12)}`, simulate });
+    const openLines = (quote?.lines || []).filter((line) => !line.settled);
+    const idempotencyKey = `guest-${token.slice(0, 12)}-${openLines.map((line) => line.id).join(".")}`;
+    const result = await post("/guest/self/confirm", { token, idempotencyKey, simulate });
     if (result?.recoverable) {
-      const again = await post("/guest/self/confirm", { token, idempotencyKey: `guest-${token.slice(0, 12)}` });
+      const again = await post("/guest/self/confirm", { token, idempotencyKey });
       setTrack(again);
-      setNote(again?.ok ? "" : (again?.reason || "Payment needs another try."));
+      setNote(again?.ok ? (arabic ? "تم الدفع. يمكنكم متابعة الطلب." : "Paid. You can keep ordering.") : (again?.reason || (arabic ? "يحتاج الدفع إلى محاولة أخرى." : "Payment needs another try.")));
+      if (again?.ok) setOpen(false);
       return;
     }
     setTrack(result);
-    setNote(result?.ok ? "" : (result?.reason || "Payment was not confirmed."));
+    setNote(result?.ok ? (arabic ? "تم الدفع. يمكنكم متابعة الطلب." : "Paid. You can keep ordering.") : (result?.reason || (arabic ? "لم يتم تأكيد الدفع." : "Payment was not confirmed.")));
+    if (result?.ok) setOpen(false);
   }
 
   async function assist(kind) {
     const result = await post("/guest/self/assist", { token, kind });
-    setNote(result?.ok ? (arabic ? "وصل الطلب." : "Request sent.") : (result?.reason || "Not sent."));
+    setNote(result?.duplicate
+      ? (arabic ? "هذا الطلب موجود بالفعل." : "This request is already with the team.")
+      : result?.ok
+        ? (arabic ? "وصل الطلب." : "Request sent.")
+        : (result?.reason || (arabic ? "لم يُرسل." : "Not sent.")));
     const dining = await post("/guest/self/track", { token });
     if (dining?.sessionId) setTrack(dining);
   }
@@ -137,21 +154,31 @@ export default function GuestCheckout({ isArabic = false }) {
             <div>
               {(quote?.lines || []).map((line) => <p key={line.id}>{line.quantity} × {line.name} · {money(line.lineMinor)}</p>)}
               <p>{arabic ? "المجموع" : "Total"} {money(quote?.grossMinor)}</p>
-              <p>{arabic ? "ضريبة القيمة المضافة" : "VAT"} {money(quote?.vatMinor)}</p>
+              <p>{arabic ? "ضريبة القيمة المضافة شاملة" : "VAT included"} {money(quote?.vatMinor)}</p>
               <p>{quote?.receipt}</p>
-              <button type="button" className="guest-primary" onClick={() => confirm()}>{arabic ? "ادفع تجريبياً" : "Pay simulated total"}</button>
+              <button type="button" className="guest-primary" disabled={!quote?.lines?.length} onClick={() => confirm()}>{arabic ? "ادفع تجريبياً" : "Pay simulated total"}</button>
             </div>
           )}
           {seated && (
             <div>
-              <p>{arabic ? "تم تأكيد الجلسة." : "Dining session confirmed."} {track.sessionId}</p>
-              <p>{track.receipt || quote?.receipt}</p>
-              {(track.items || []).map((item, index) => <p key={`${item.name}-${index}`}>{item.name} · {item.status}</p>)}
+              <p>{arabic ? `الجلسة مفتوحة على الطاولة ${track.tableLabel || ""}. يمكنكم الطلب مرة أخرى.` : `Your table ${track.tableLabel || ""} stays open. Order again whenever you like.`}</p>
+              {(quote?.lines || []).filter((line) => !line.settled).map((line) => <p key={line.id}>{line.quantity} × {line.name} · {money(line.lineMinor)}</p>)}
+              {(quote?.lines || []).some((line) => !line.settled) && (
+                <button type="button" className="guest-primary" onClick={() => confirm()}>
+                  {arabic ? "ادفع هذه الجولة" : "Pay this round"} · {money((quote?.lines || []).filter((line) => !line.settled).reduce((sum, line) => sum + Number(line.lineMinor), 0))}
+                </button>
+              )}
+              {(track.items || []).map((item, index) => <p key={`${item.name}-${index}`}>{item.name} · {word(arabic, item.status)}</p>)}
               <button type="button" onClick={() => assist("waiter")}>{arabic ? "النادل" : "Waiter"}</button>
               <button type="button" onClick={() => assist("water")}>{arabic ? "ماء" : "Water"}</button>
+              <button type="button" onClick={() => assist("cutlery")}>{arabic ? "أدوات المائدة" : "Cutlery"}</button>
+              <button type="button" onClick={() => assist("napkins")}>{arabic ? "مناديل" : "Napkins"}</button>
               <button type="button" onClick={() => assist("cleaning")}>{arabic ? "تنظيف" : "Cleaning"}</button>
+              <button type="button" onClick={() => assist("manager")}>{arabic ? "المدير" : "Manager"}</button>
               <button type="button" onClick={() => assist("bill")}>{arabic ? "الحساب" : "Bill"}</button>
-              {(track.assists || []).map((row) => <p key={row.id}>{row.kind} · {row.status}</p>)}
+              {(track.assists || []).map((row) => <p key={row.id}>{word(arabic, row.kind)} · {word(arabic, row.status)}</p>)}
+              {(track.receipts || []).map((row, index) => <p key={`${row.recordedAt}-${index}`}>{money(row.amountMinor)} · {arabic ? "إيصال تجريبي. هذه ليست فاتورة ضريبية سعودية." : row.receipt}</p>)}
+              <button type="button" onClick={() => setOpen(false)}>{arabic ? "العودة إلى القائمة" : "Back to the menu"}</button>
             </div>
           )}
           {note ? <p role="status">{note}</p> : null}
