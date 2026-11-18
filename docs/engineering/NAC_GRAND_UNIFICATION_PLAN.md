@@ -2,7 +2,9 @@
 
 Read-only assessment on 18 November 2026. No merge, production deploy, production database change, or cross-project integration was performed.
 
-Starting point: local branch `feature/nac-os-4-guest`, checkpoint `c9ca63f5`, plus the NAC OS 4.2 local commercial-engine work. ChatGPT Work artifacts were not in this checkout and were not assumed.
+Starting point: local branch `feature/nac-os-4-guest`. NAC OS 4.2 checkpoint `19d2cde8`. NAC OS 4.3 adds service intelligence on the same local event tables. ChatGPT Work artifacts were not in this checkout and were not assumed.
+
+The machine-readable register is `docs/engineering/nac-os-4.3-inventory.json`. It lists local modules, flags, and environment variable names. It does not contain secret values.
 
 ## Streams
 
@@ -24,6 +26,7 @@ Starting point: local branch `feature/nac-os-4-guest`, checkpoint `c9ca63f5`, pl
 | Inventory and recipes | Production inventory and Food Bible migrations | The local cashier does not post stock. |
 | Foodics | Import batches already in production. No live write. | Local catalogue lines keep `foodicsSku` null. |
 | Guest QR | Local demonstration codes only | Public menu QR and employee review QR stay separate. |
+| Service alerts, escalation, and staff timing | Local `restaurant_events`, `restaurant_tasks`, and `restaurant_service_alerts` | Do not score staff, and do not copy these rows into Ask NAC until a reviewed migration exists. |
 
 ## What already overlaps
 

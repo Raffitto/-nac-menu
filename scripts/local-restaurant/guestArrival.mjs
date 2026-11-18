@@ -538,6 +538,12 @@ export async function guestSelf(pathname, body, deps) {
             receipt: "Simulated receipt. This is not a Saudi tax invoice.",
           }));
         const table = snap?.state?.tables?.find((row) => row.id === checkout.table_id);
+        const timeline = checkout.session_id ? (await client.query(
+          `select kind, created_at from restaurant_events
+           where branch_id = $1 and session_id = $2
+           order by created_at`,
+          [checkout.branch_id, checkout.session_id],
+        )).rows.map((row) => ({ kind: row.kind, at: row.created_at })) : [];
         return {
           ...quote,
           sessionId: checkout.session_id,
@@ -546,6 +552,7 @@ export async function guestSelf(pathname, body, deps) {
           items,
           assists,
           receipts,
+          timeline,
           sessionClosed: snap?.state?.sessions?.find((row) => row.id === checkout.session_id)?.status === "closed",
           simulated: true,
         };

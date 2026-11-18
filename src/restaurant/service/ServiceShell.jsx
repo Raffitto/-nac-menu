@@ -94,6 +94,11 @@ export default function ServiceShell({
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
 
   useEffect(() => {
+    const pending = window.sessionStorage.getItem("nac-unconfirmed-draft");
+    if (pending) setBanner("A draft was not confirmed by the server. It was not sent as an order or a payment.");
+  }, []);
+
+  useEffect(() => {
     if (now != null) {
       setCurrentTime(now);
       return undefined;
@@ -140,7 +145,19 @@ export default function ServiceShell({
           setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
           setRevision(revisionRef.current);
         }
-        setBanner(result?.ok ? (success || "Saved in the local development database.") : reasonText(result?.reason));
+        if (result?.ok && (action === "saveDraft" || action === "holdDrafts")) {
+          window.sessionStorage.removeItem("nac-unconfirmed-draft");
+        }
+        if (result?.ok === false && (action === "saveDraft" || action === "holdDrafts")) {
+          window.sessionStorage.setItem("nac-unconfirmed-draft", JSON.stringify({ action, at: new Date().toISOString() }));
+        }
+        const financial = action === "recordSimulatedPayment" || action === "pay" || action === "recordRefund";
+        const confirmed = result?.ok === true;
+        setBanner(confirmed
+          ? (success || "Saved in the local development database.")
+          : (financial
+            ? `Not confirmed. ${reasonText(result?.reason)} No payment was recorded.`
+            : reasonText(result?.reason)));
         return result;
       });
     }

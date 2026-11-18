@@ -34,6 +34,16 @@ import {
   signal,
 } from "./connectedStore.mjs";
 import { guestSelf, qrAdmin } from "./guestArrival.mjs";
+import {
+  evaluateService,
+  reassignAlert,
+  recordItemTransitions,
+  savePolicy,
+  serviceHealth,
+  servicePerformance,
+  sessionTimeline,
+} from "./serviceIntelligence.mjs";
+import { paymentRejectionAudited } from "../../src/restaurant/connected/serviceMetrics.js";
 
 const require = createRequire(import.meta.url);
 const { RECONSTRUCTED_LIMIT, buildPriceSnapshot, decimalToMinor, sumStoredMinor } = require("../../src/restaurant/priceSnapshot.js");
@@ -1142,6 +1152,7 @@ async function act(client, email, action, payload) {
     } else {
       await client.query("select restaurant_set_order_status($1, $2)", [id, status]);
     }
+    await recordItemTransitions(client, id, station && station !== "pass" ? station : null, email);
     return { ok: true };
   }
   if (action === "setItemStatus") {
@@ -1149,6 +1160,8 @@ async function act(client, email, action, payload) {
     if (!kitchen) throw new Error("role_forbidden");
     const [itemId, status] = payload;
     await client.query("select restaurant_set_item_status($1, $2)", [itemId, status]);
+    const order = (await client.query("select order_id from restaurant_order_items where id = $1", [itemId])).rows[0];
+    if (order?.order_id) await recordItemTransitions(client, order.order_id, null, email, itemId);
     return { ok: true };
   }
   if (action === "markLeft") {
@@ -1863,6 +1876,7 @@ export async function handleNodeRequest(req, res) {
     send(res, body.__tooLarge ? 413 : 400, { ok: false, reason: body.__tooLarge ? "payload_too_large" : "invalid_json" });
     return;
   }
+  let staffSession = null;
   try {
     const requestId = req.headers["x-request-id"] || randomBytes(8).toString("hex");
     res.setHeader("x-request-id", requestId);
@@ -2024,6 +2038,7 @@ export async function handleNodeRequest(req, res) {
     }
     const token = String(req.headers.authorization || "").replace(/^Bearer /, "");
     const session = await loadSession(token, req.headers);
+    staffSession = session;
     if (session?.error) {
       send(res, session.error === "rate_limited" ? 429 : 403, { ok: false, reason: session.error, paymentCaptured: false });
       return;
@@ -2138,6 +2153,15 @@ export async function handleNodeRequest(req, res) {
         if (url.pathname === "/connected/sections") return saveSection(client, session, body);
         if (url.pathname === "/connected/signal") return signal(client, session, body);
         if (url.pathname === "/connected/qr") return qrAdmin(client, session, body, body.pageOrigin);
+        if (url.pathname === "/connected/intelligence") {
+          if (body.action === "evaluate") return evaluateService(client, session);
+          if (body.action === "savePolicy") return savePolicy(client, session, body);
+          if (body.action === "reassign") return reassignAlert(client, session, body);
+          if (body.action === "timeline") return sessionTimeline(client, session, body.sessionId);
+          if (body.action === "performance") return servicePerformance(client, session);
+          if (body.action === "health") return serviceHealth(client, session);
+          return { ok: false, reason: "not_found" };
+        }
         return { ok: false, reason: "not_found" };
       });
       send(res, result?.ok === false ? 403 : 200, result);
@@ -2159,7 +2183,33 @@ export async function handleNodeRequest(req, res) {
     }
     send(res, 404, { ok: false, reason: "not_found" });
   } catch (error) {
-    send(res, 400, { ok: false, reason: reasonFrom(error) });
+    const reason = reasonFrom(error);
+    const financial = body?.action === "recordSimulatedPayment" || body?.action === "recordRefund" || body?.action === "recordDrawer";
+    if (financial && staffSession && paymentRejectionAudited(reason)) {
+      const payload = body.payload || {};
+      const amount = payload.amount == null ? "" : ` Amount ${payload.amount} SAR.`;
+      const entityId = String(payload.billId || payload.sessionId || "unknown").slice(0, 120);
+      const auditReason = `Rejected simulated ${body.action}.${amount} Reason ${reason}.`.slice(0, 400);
+      try {
+        await withStaff(staffSession.email, staffSession.branchId, async (client) => {
+          const recent = (await client.query(
+            `select 1 from restaurant_incidents
+             where branch_id = $1 and kind = 'payment_rejected' and entity_id = $2 and reason = $3
+               and created_at > now() - interval '2 minutes'`,
+            [staffSession.branchId, entityId, auditReason],
+          )).rows[0];
+          if (recent) return { ok: true, duplicate: true };
+          await client.query(
+            "select restaurant_record_incident($1, 'payment_rejected', 'bill', $2, $3, $4)",
+            [staffSession.branchId, entityId, auditReason, "The financial transaction was rolled back. No card or account number was stored."],
+          );
+          return { ok: true };
+        }, { notify: false });
+      } catch {
+        // The rejected operation stays rejected even if the audit row cannot be written.
+      }
+    }
+    send(res, 400, { ok: false, reason });
   }
 }
 

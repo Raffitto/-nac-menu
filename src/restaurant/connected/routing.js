@@ -58,6 +58,7 @@ export const EVENT_KINDS = Object.freeze([
   "new_staff_task",
   "guest_order_placed",
   "guest_assistance",
+  "service_escalation",
 ]);
 
 const EVENT_DUTIES = Object.freeze({
@@ -76,6 +77,7 @@ const EVENT_DUTIES = Object.freeze({
   new_staff_task: [],
   guest_order_placed: ["chef", "barista", "waiter"],
   guest_assistance: ["waiter", "manager"],
+  service_escalation: ["manager", "supervisor"],
 });
 
 const TASK_DUTY = Object.freeze({

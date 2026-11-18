@@ -4,6 +4,7 @@ import { LOCAL_DEMO_STAFF } from "../localDemoAccess";
 import { DUTY_LABELS, canChangeTask } from "./routing";
 import { WEB_PUSH_STATUS } from "./webPush";
 import LiveCommand from "./LiveCommand";
+import ServiceIntelligence from "./ServiceIntelligence";
 import "./staff.css";
 
 const TOKEN_KEY = "nac-staff-session";
@@ -85,7 +86,9 @@ export default function StaffApp() {
         if (done) break;
         load();
       }
-    }).catch(() => {});
+    }).catch(() => {
+      if (!stop) setOffline(true);
+    });
     return () => {
       stop = true;
       clearInterval(timer);
@@ -140,8 +143,9 @@ export default function StaffApp() {
         <h1>NAC Staff</h1>
         <p>{actor.duties?.map((duty) => DUTY_LABELS[duty] || duty).join(" · ") || session.role} · {session.branchId}</p>
         <p>{session.email}</p>
+        <p role="status">{offline ? "Restaurant API unavailable. Orders and payments are not confirmed." : "Restaurant API connected."}</p>
       </header>
-      {offline ? <p role="status">Reconnecting to the restaurant.</p> : null}
+      {offline ? <p role="status">Reconnecting to the restaurant. Confirmed records are unchanged.</p> : null}
       {note ? <p role="status">{note}</p> : null}
       {tab === "home" && (
         <section>
@@ -166,6 +170,7 @@ export default function StaffApp() {
               {actor.duties.includes("chef") && <button type="button" onClick={() => run("/connected/tasks", { kind: "equipment", location: "Kitchen", priority: "high" })}>Report equipment</button>}
             </article>
           )}
+          {manages && <ServiceIntelligence token={session.token} />}
           {manages && <LiveCommand token={session.token} inbox={box} />}
           {manages && (
             <article className="staff-card">
