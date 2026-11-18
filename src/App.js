@@ -5,6 +5,7 @@ import "./styles.css";
 import AdminDashboard from "./dashboard/AdminDashboard";
 import ContextualMenuView from "./components/ContextualMenuView";
 import { GuestOrderTray, GuestTableOrder } from "./components/GuestTableOrder";
+import GuestCheckout from "./components/GuestCheckout";
 import CategoryCard from "./components/CategoryCard";
 import { getContextualFlow, getContextualGreeting } from "./lib/contextualMenu";
 import { activeEggPreparation, eggHeroImage, openEggPreparation, resetEggPreparation, selectEggPreparation, withEggPreparations } from "./lib/eggPreparation";
@@ -1337,6 +1338,7 @@ if (adminMode) {
       </AnimatePresence>
 
       <GuestOrderTray isArabic={isArabic} />
+      <GuestCheckout isArabic={isArabic} />
       <AnimatePresence mode="wait">
         {activeItem && (
           <motion.div className="lux-overlay" onClick={() => closeActiveItem("overlay")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>

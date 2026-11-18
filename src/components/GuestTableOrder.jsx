@@ -55,6 +55,48 @@ export function GuestTableOrder({ item, isArabic = false }) {
     }).catch(() => {});
     return () => { stop = true; };
   }, [token, item]);
+  const checkoutToken = typeof window !== "undefined" ? window.sessionStorage.getItem("nac-guest-token") : "";
+  if (checkoutToken && item && !token) {
+    const extras = item.recommended || [];
+    return (
+      <div className="guest-order" style={{ marginTop: 12 }}>
+        {extras.length > 0 && extras.map((extra) => (
+          <button
+            key={extra.en}
+            type="button"
+            aria-pressed={modifierIds.includes(extra.en)}
+            onClick={() => setModifierIds((current) => current.includes(extra.en) ? current.filter((name) => name !== extra.en) : [...current, extra.en])}
+          >
+            {isArabic ? extra.ar : extra.en} · {extra.price}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={async () => {
+            setStatus(isArabic ? "جارٍ الإضافة…" : "Adding…");
+            try {
+              const saved = await guestCall("/guest/self/line", {
+                token: checkoutToken,
+                name: item.en,
+                itemId: item.id,
+                quantity,
+                modifierNames: modifierIds,
+                note,
+                clientKey: `${item.en}:${modifierIds.join(",")}:${Date.now()}`,
+              });
+              setStatus(saved?.ok ? (isArabic ? "أضيف إلى السلة." : "Added to your basket.") : (saved?.reason || (isArabic ? "تعذر إضافة الصنف." : "The item was not added.")));
+              if (saved?.ok) window.dispatchEvent(new Event("nac-guest-basket"));
+            } catch {
+              setStatus(isArabic ? "الطلب غير متاح. يمكنكم متابعة التصفح." : "Ordering is unavailable. You can keep browsing.");
+            }
+          }}
+        >
+          {isArabic ? "أضف إلى السلة" : "Add to basket"}
+        </button>
+        {status ? <p role="status">{status}</p> : null}
+      </div>
+    );
+  }
   if (!token || !item || !orderingEnabled) return null;
 
   async function add() {

@@ -33,6 +33,7 @@ import {
   saveSection,
   signal,
 } from "./connectedStore.mjs";
+import { guestSelf, qrAdmin } from "./guestArrival.mjs";
 
 const require = createRequire(import.meta.url);
 const { RECONSTRUCTED_LIMIT, buildPriceSnapshot, decimalToMinor, sumStoredMinor } = require("../../src/restaurant/priceSnapshot.js");
@@ -298,7 +299,26 @@ async function ownerSwitches(branchId) {
   }
 }
 
-async function handleGuest(res, pathname, body) {
+async function handleGuest(res, pathname, body, req) {
+  if (pathname.startsWith("/guest/self/")) {
+    if (!localDemoBypass()) {
+      send(res, 403, { ok: false, reason: "guest_ordering_disabled", paymentCaptured: false, guestPayments: false });
+      return true;
+    }
+    const result = await guestSelf(pathname, body || {}, {
+      pool: appPool,
+      withStaff,
+      act,
+      snapshot,
+      menu,
+      addonById,
+      addonIdsByItem,
+      lineMinor,
+      remoteAddress: req.socket?.remoteAddress || "",
+    });
+    send(res, result?.ok === false ? 400 : 200, result);
+    return true;
+  }
   if (pathname === "/guest/ordering-status") {
     let ordering = false;
     let payments = false;
@@ -1935,7 +1955,7 @@ export async function handleNodeRequest(req, res) {
       return;
     }
     if (url.pathname.startsWith("/guest/") && req.method === "POST") {
-      if (await handleGuest(res, url.pathname, body)) return;
+      if (await handleGuest(res, url.pathname, body, req)) return;
     }
     const token = String(req.headers.authorization || "").replace(/^Bearer /, "");
     const session = await loadSession(token, req.headers);
@@ -2052,6 +2072,7 @@ export async function handleNodeRequest(req, res) {
         if (url.pathname === "/connected/tasks/transition") return changeTask(client, session, body);
         if (url.pathname === "/connected/sections") return saveSection(client, session, body);
         if (url.pathname === "/connected/signal") return signal(client, session, body);
+        if (url.pathname === "/connected/qr") return qrAdmin(client, session, body);
         return { ok: false, reason: "not_found" };
       });
       send(res, result?.ok === false ? 403 : 200, result);

@@ -40,6 +40,7 @@ export default function StaffApp() {
   const [pickedTables, setPickedTables] = useState([]);
   const [assignee, setAssignee] = useState("");
   const [offline, setOffline] = useState(false);
+  const [qr, setQr] = useState(null);
 
   useEffect(() => {
     const link = document.querySelector("link[rel='manifest']");
@@ -188,6 +189,16 @@ export default function StaffApp() {
               </label>
               <button type="button" className="staff-primary" onClick={() => run("/connected/sections", { name: sectionName, tableIds: pickedTables, assignments: assignee ? [{ email: assignee, kind: "primary" }] : [] })}>Save section</button>
               <button type="button" onClick={() => run("/connected/tasks", { kind: "clean_washroom", location: "Washroom", priority: "normal" })}>Request washroom cleaning</button>
+              <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: "list" }, session.token))}>Table QR codes</button>
+              {qr?.ok && (
+                <div>
+                  <p>{qr.suspended ? "Guest ordering is suspended." : "Guest ordering is available on this local demo."} {qr.codes?.length || 0} codes</p>
+                  <button type="button" onClick={async () => setQr(await post("/connected/qr", { action: qr.suspended ? "resume" : "suspend" }, session.token))}>{qr.suspended ? "Resume guest ordering" : "Suspend guest ordering"}</button>
+                  {(qr.codes || []).slice(0, 8).map((row) => (
+                    <p key={row.tableId}>{row.label} · {row.status}{row.url ? ` · ${row.url}` : ""}</p>
+                  ))}
+                </div>
+              )}
             </article>
           )}
           <p>{WEB_PUSH_STATUS.reason}</p>
