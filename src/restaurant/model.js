@@ -8,6 +8,7 @@ import { layoutForBranch } from "./layouts/branchLayouts";
 import { canTransitionReservation, isSimulatedTender, orderLine, reservationSlot } from "./platformContract";
 import { canBookParty } from "./service/bookingInventory";
 import { departureDecision } from "./service/departure";
+import { channelForNewWaiterLine } from "./pro/phase5";
 
 export const SIMULATED_MENU = Object.freeze([
   { id: "olives", name: "Olives", price: 16, modifiers: [] },
@@ -228,6 +229,7 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
         price: unit * quantity,
         station: "pass",
         status: "ordered",
+        channelName: channelForNewWaiterLine(null).channelName,
         pricedAt: new Date().toISOString(),
       };
       order.items.push(item);

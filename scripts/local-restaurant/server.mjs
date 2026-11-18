@@ -674,7 +674,7 @@ function sessionMinor(sessionId) {
     return Math.max(0, base - discounted - itemDiscounts - paid) / 100;
   }
   const drafts = (await client.query(
-    `select id, session_id, client_key, item_id, item_name, quantity, modifier_ids, instructions, course, held, unit_minor
+    `select id, session_id, client_key, item_id, item_name, quantity, modifier_ids, instructions, course, held, unit_minor, seat_number
      from restaurant_waiter_drafts where branch_id = $1`,
     [branchId],
   )).rows;
@@ -832,6 +832,7 @@ function sessionMinor(sessionId) {
       instructions: row.instructions || "",
       course: row.course || "Mains",
       held: row.held === true,
+      seat: Number.isInteger(row.seat_number) ? row.seat_number : null,
       unitPrice: Number.isInteger(row.unit_minor) ? row.unit_minor / 100 : null,
       linePrice: Number.isInteger(row.unit_minor) ? (row.unit_minor * row.quantity) / 100 : null,
       status: "draft",
@@ -1173,11 +1174,12 @@ async function act(client, email, action, payload, branchId, role) {
     const unitMinor = Number.isFinite(Number(body.unitPrice)) ? Math.round(Number(body.unitPrice) * 100) : null;
     await client.query(
       `insert into restaurant_waiter_drafts
-        (id, branch_id, session_id, client_key, item_id, item_name, quantity, modifier_ids, instructions, course, held, unit_minor)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        (id, branch_id, session_id, client_key, item_id, item_name, quantity, modifier_ids, instructions, course, held, unit_minor, seat_number)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        on conflict (session_id, client_key) do update set
          quantity = excluded.quantity, instructions = excluded.instructions, course = excluded.course,
-         held = excluded.held, unit_minor = excluded.unit_minor, item_name = excluded.item_name`,
+         held = excluded.held, unit_minor = excluded.unit_minor, item_name = excluded.item_name,
+         seat_number = excluded.seat_number`,
       [
         body.id || `draft-${body.clientKey}`,
         grant.branch_id,
@@ -1191,6 +1193,7 @@ async function act(client, email, action, payload, branchId, role) {
         body.course || "Mains",
         body.held === true,
         unitMinor,
+        Number.isInteger(body.seat) ? body.seat : null,
       ],
     );
     return { ok: true };

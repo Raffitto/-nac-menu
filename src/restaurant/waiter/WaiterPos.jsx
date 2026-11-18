@@ -54,8 +54,7 @@ import {
 } from "./posActions";
 import { dedupeOrderableLines } from "../service/posCatalogue";
 import { partitionHeld, rankProducts, seatTarget } from "../pro/posSpeed";
-import { repeatDecision } from "../pro/phase3";
-import { repeatChoice } from "../pro/phase4";
+import { stageOpenCheck, stagePreviousVisit } from "../pro/phase5";
 import "./waiterPos.css";
 
 function resolveStorage(override, kind) {
@@ -136,7 +135,7 @@ function Backdrop({ label, children, onClose }) {
   );
 }
 
-export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false }) {
+export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null }) {
   const catalogueLines = useMemo(() => lines || khobarCatalogueLines(), [lines]);
   const draftSeq = useRef(1);
   const sending = useRef(false);
@@ -172,8 +171,9 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [categoryId, setCategoryId] = useState(null);
   const [sectionId, setSectionId] = useState(null);
   const [query, setQuery] = useState("");
-  const [favorites, setFavorites] = useState([]);
+  const [favorites, setFavorites] = useState(() => (Array.isArray(favoriteIds) ? favoriteIds : []));
   const [priceDecision, setPriceDecision] = useState(null);
+  const [priceQueue, setPriceQueue] = useState([]);
   const [pairings, setPairings] = useState([]);
   const [composer, setComposer] = useState(null);
   const [sheet, setSheet] = useState(null);
@@ -727,51 +727,167 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     setNotice(result.ok ? "Marked served." : noticeFor(result.reason));
   }
 
-  function repeatSent(item) {
+  function phaseProduct(line) {
+    return {
+      itemId: line.itemId,
+      name: line.name,
+      unitMinor: Number.isFinite(line.price) ? Math.round(line.price * 100) : null,
+      available: line.unavailable !== true && line.available !== false,
+      allergens: line.allergens || [],
+      modifiers: (line.modifiers || []).map((modifier) => ({
+        id: modifier.id,
+        name: modifier.name,
+        unitMinor: modifier.priceStatus === "unverified" || modifier.priceKind === "unverified" || !Number.isFinite(Number(modifier.price))
+          ? null
+          : Math.round(Number(modifier.price) * 100),
+      })),
+    };
+  }
+
+  function phaseLine(item, orderId = order?.id || null) {
+    const summary = orderLineSummary(item);
     const source = orderableLines.find((line) => line.itemId === item.itemId) || orderableLines.find((line) => line.name === item.name);
-    const previous = orderLineSummary(item).unit;
-    const decision = repeatDecision({
-      previousUnit: previous,
-      currentUnit: Number.isFinite(source?.price) ? source.price : null,
-      available: Boolean(source) && source.unavailable !== true && source.available !== false,
-      allergenConflict: Boolean(item.allergyAlert && source?.allergens?.some((tag) => String(item.allergyAlert).toLowerCase().includes(String(tag).toLowerCase()))),
-    });
-    const choice = repeatChoice({ ...decision, previousUnit: previous, currentUnit: source?.price });
-    if (choice.needsDecision) {
-      setPriceDecision({ source, quantity: item.quantity || 1, course: item.course || activeCourse });
-      setNotice(`The current price is ${source.price}. The earlier line was ${previous}. Choose the current price to add it. It is not sent until you send it.`);
-      return;
-    }
-    if (!decision.ok) {
-      const reason = {
-        unavailable: "That product cannot be repeated. It is not available.",
-        allergen_conflict: "That product was not repeated because it conflicts with the recorded allergy.",
-        current_price_not_recorded: "That product cannot be repeated. The current price is not recorded.",
-      }[decision.reason] || "That product cannot be repeated.";
-      setNotice(reason);
-      return;
-    }
-    const priced = stagedPrice(source, [], item.quantity || 1);
-    if (!priced) {
+    const alert = String(item.allergyAlert || "").trim();
+    const note = String(item.instructions || "").trim();
+    return {
+      itemId: item.itemId,
+      name: item.name,
+      quantity: item.quantity || 1,
+      unitMinor: Number.isFinite(summary.unit) ? Math.round(summary.unit * 100) : null,
+      status: item.status,
+      held: item.held === true,
+      modifiers: item.modifiers || [],
+      course: item.course || courseMap[item.id] || null,
+      seat: Number.isInteger(item.seat) ? item.seat : null,
+      instructions: alert && !note.toLowerCase().startsWith("allergy:")
+        ? `Allergy: ${alert}${note ? `. ${note}` : ""}`.slice(0, 140)
+        : note.slice(0, 140),
+      orderId: item.orderId || orderId,
+      allergenConflict: Boolean(alert && source?.allergens?.some((tag) => alert.toLowerCase().includes(String(tag).toLowerCase()))),
+    };
+  }
+
+  function dropText(modifiers) {
+    if (!modifiers?.length) return "";
+    return ` Not copied: ${modifiers.map((modifier) => `${modifier.name} (${modifier.reason === "no_price" ? "no price" : "no longer on the product"})`).join(", ")}.`;
+  }
+
+  function stageRepeatLine(row) {
+    const source = orderableLines.find((line) => line.itemId === row.itemId) || orderableLines.find((line) => line.name === row.name);
+    const ids = (row.modifiers || []).map((modifier) => modifier.id);
+    const priced = source ? stagedPrice(source, ids, row.quantity) : null;
+    if (!priced || !Number.isInteger(row.unitMinor)) {
       setNotice("That product cannot be repeated.");
-      return;
+      return false;
+    }
+    if (Math.round(priced.price * 100) !== row.unitMinor * row.quantity) {
+      setNotice("That product cannot be repeated at the earlier price.");
+      return false;
     }
     addStaged({
-      localId: `draft-${draftSeq.current++}`,
+      localId: row.clientKey || `draft-${draftSeq.current++}`,
       itemId: source.itemId,
       name: source.name,
       quantity: priced.quantity,
       modifiers: priced.modifiers,
-      instructions: "",
-      course: item.course || activeCourse,
+      instructions: row.instructions || "",
+      course: row.course || activeCourse,
       held: false,
-      seat: null,
+      seat: Number.isInteger(row.seat) ? row.seat : null,
       price: priced.price,
       unitPrice: priced.price / priced.quantity,
       categorySlug: source.categorySlug || null,
       station: resolveStation(source).station,
+      droppedModifiers: row.droppedModifiers || [],
     });
-    setNotice("Repeated onto the check. It is not sent until you send it.");
+    return true;
+  }
+
+  function showConfirmations(confirmations) {
+    if (!confirmations?.length) {
+      setPriceQueue([]);
+      setPriceDecision(null);
+      return;
+    }
+    const [first, ...rest] = confirmations;
+    const source = orderableLines.find((line) => line.itemId === first.itemId) || orderableLines.find((line) => line.name === first.name);
+    setPriceQueue(rest);
+    setPriceDecision({
+      source,
+      quantity: first.quantity,
+      course: first.course || activeCourse,
+      seat: first.seat,
+      modifierIds: (first.modifiers || []).map((modifier) => modifier.id),
+      droppedModifiers: first.droppedModifiers || [],
+      instructions: first.instructions || "",
+      previousUnit: Number.isInteger(first.previousUnitMinor) ? first.previousUnitMinor / 100 : null,
+      currentUnit: Number.isInteger(first.currentUnitMinor) ? first.currentUnitMinor / 100 : source?.price,
+    });
+  }
+
+  function applyRepeatPlan(plan, lead) {
+    (plan.staged || []).forEach((row) => stageRepeatLine(row));
+    showConfirmations(plan.confirmations);
+    const dropped = dropText(plan.droppedModifiers);
+    if (plan.confirmations?.length) {
+      const first = plan.confirmations[0];
+      const current = Number.isInteger(first.currentUnitMinor) ? first.currentUnitMinor / 100 : null;
+      const previous = Number.isInteger(first.previousUnitMinor) ? first.previousUnitMinor / 100 : null;
+      const stagedNote = plan.staged?.length ? " The unchanged lines are staged." : "";
+      setNotice(`The current price of ${first.name} is ${current}. The earlier line was ${previous}. Choose the current price to add it. It is not sent until you send it.${stagedNote}${dropped}`);
+      return;
+    }
+    if (!plan.staged?.length) {
+      const reason = plan.skipped?.[0]?.reason;
+      const text = {
+        unavailable: "That product cannot be repeated. It is not available.",
+        allergen_conflict: "That product was not repeated because it conflicts with the recorded allergy.",
+        current_price_not_recorded: "That product cannot be repeated. The current price is not recorded.",
+        held: "Held items stay on the check until you remove the hold.",
+        not_eligible: "That product cannot be repeated.",
+      }[reason] || plan.message || "That product cannot be repeated.";
+      setNotice(`${text}${dropped}`);
+      return;
+    }
+    setNotice(`${lead}${dropped}`);
+  }
+
+  function repeatSent(item) {
+    const source = orderableLines.find((line) => line.itemId === item.itemId) || orderableLines.find((line) => line.name === item.name);
+    const plan = stageOpenCheck({
+      lines: [phaseLine(item)],
+      products: source ? [phaseProduct(source)] : [],
+    });
+    applyRepeatPlan(plan, "Repeated onto the check. It is not sent until you send it.");
+  }
+
+  function repeatWholeCheck() {
+    const plan = stageOpenCheck({
+      lines: (order?.items || []).map((item) => phaseLine(item)),
+      products: orderableLines.map(phaseProduct),
+    });
+    applyRepeatPlan(plan, "Repeated onto the check. It is not sent until you send it.");
+  }
+
+  function repeatEarlierVisit() {
+    const guestId = session?.guestId || null;
+    const priorOrders = (state.orders || []).filter((row) => {
+      const other = state.sessions.find((item) => item.id === row.sessionId);
+      return other && guestId && other.guestId === guestId && other.id !== session?.id;
+    });
+    const plan = stagePreviousVisit({
+      guestId,
+      priorOrderIds: priorOrders.map((row) => row.id),
+      lines: priorOrders.flatMap((row) => (row.items || []).map((item) => phaseLine(item, row.id))),
+      products: orderableLines.map(phaseProduct),
+    });
+    if (!plan.ok) {
+      setPriceDecision(null);
+      setPriceQueue([]);
+      setNotice(plan.message || "No prior order is recorded for this guest.");
+      return;
+    }
+    applyRepeatPlan(plan, "Repeated from the prior order. It is not sent until you send it.");
   }
 
   function openProduct(line) {
@@ -909,8 +1025,9 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       {notice ? <p className="pos-notice" role="status">{notice}</p> : null}
       {priceDecision ? (
         <button type="button" onClick={() => {
-          const priced = stagedPrice(priceDecision.source, [], priceDecision.quantity);
-          if (!priced) {
+          const priced = stagedPrice(priceDecision.source, priceDecision.modifierIds || [], priceDecision.quantity);
+          const currentMinor = Number.isFinite(priceDecision.currentUnit) ? Math.round(priceDecision.currentUnit * 100) : null;
+          if (!priced || !Number.isInteger(currentMinor) || Math.round(priced.price * 100) !== currentMinor * priced.quantity) {
             setNotice("That product cannot be added at the current price.");
             return;
           }
@@ -920,16 +1037,30 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
             name: priceDecision.source.name,
             quantity: priced.quantity,
             modifiers: priced.modifiers,
-            instructions: "",
+            instructions: priceDecision.instructions || "",
             course: priceDecision.course,
             held: false,
-            seat: null,
+            seat: Number.isInteger(priceDecision.seat) ? priceDecision.seat : null,
             price: priced.price,
             unitPrice: priced.price / priced.quantity,
             categorySlug: priceDecision.source.categorySlug || null,
             station: resolveStation(priceDecision.source).station,
+            droppedModifiers: priceDecision.droppedModifiers || [],
           });
-          setPriceDecision(null);
+          const [next, ...rest] = priceQueue;
+          setPriceQueue(rest);
+          setPriceDecision(next ? {
+            ...priceDecision,
+            source: orderableLines.find((line) => line.itemId === next.itemId) || orderableLines.find((line) => line.name === next.name),
+            quantity: next.quantity,
+            course: next.course,
+            seat: next.seat,
+            modifierIds: (next.modifiers || []).map((modifier) => modifier.id),
+            droppedModifiers: next.droppedModifiers || [],
+            instructions: next.instructions || "",
+            previousUnit: Number.isInteger(next.previousUnitMinor) ? next.previousUnitMinor / 100 : null,
+            currentUnit: Number.isInteger(next.currentUnitMinor) ? next.currentUnitMinor / 100 : null,
+          } : null);
           setNotice("Added at the current price. It is not sent until you send it.");
         }}>Add at the current price</button>
       ) : null}
@@ -1102,6 +1233,9 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                               <b>{line.quantity} × {line.name}</b>
                               <small>{posMoney(unitPriceOf(line))} each</small>
                               {line.modifiers.map((modifier) => <small key={modifier.id}>+ {modifier.name}</small>)}
+                              {(line.droppedModifiers || []).map((modifier) => (
+                                <small key={`dropped-${modifier.id}`}>Not copied: {modifier.name}. {modifier.reason === "no_price" ? "It has no price." : "It is no longer on the product."}</small>
+                              ))}
                               {line.instructions ? <small>{line.instructions}</small> : null}
                               <span className="pos-course-pill">{line.course}{line.held ? " · Held" : ""}{line.seat ? ` · Seat ${line.seat}` : ""}</span>
                               <span className="pos-unsent">{stationLabel(line.station)} · Not sent</span>
@@ -1154,6 +1288,8 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                       )}
                     </ul>
                     <div className="pos-course-row">
+                      <button type="button" onClick={repeatWholeCheck}>Repeat check</button>
+                      <button type="button" onClick={repeatEarlierVisit}>Previous visit</button>
                       <button type="button" onClick={() => setShowCourses((value) => !value)}>Add course</button>
                       {showCourses && COURSES.map((course) => (
                         <button
@@ -1201,7 +1337,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                       ))}
                     </div>
                     {favorites.length > 0 && (
-                      <div className="pos-cats" aria-label="Favorite products">
+                      <div className="pos-cats" role="group" aria-label="Favorite products">
                         {orderableLines.filter((line) => favorites.includes(line.itemId)).map((line) => (
                           <button key={line.itemId} type="button" disabled={line.unavailable === true} onClick={() => openProduct(line)}>{line.name}</button>
                         ))}

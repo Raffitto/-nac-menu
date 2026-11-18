@@ -86,8 +86,16 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
   const [stationCode, setStationCode] = useState(views.keys().next().value || "kitchen");
   const [pendingTicket, setPendingTicket] = useState("");
   const [remakeMessage, setRemakeMessage] = useState("");
-  const selected = stationCode === "unassigned" || views.has(stationCode) ? stationCode : "kitchen";
+  const selected = stationCode === "unassigned" || stationCode === "expediter" || views.has(stationCode) ? stationCode : "kitchen";
   const visibleTickets = tickets.filter((ticket) => viewCode(ticket.station) === selected);
+  async function expedite(item, step, success, failure) {
+    const primary = await devIntelligence({ action: "expediteItem", step, itemId: item.id });
+    let result = primary;
+    if ((!primary || primary.reason === "not_found") && ["collect", "deliver", "recall"].includes(step)) {
+      result = await devIntelligence({ action: "advanceService", step, itemId: item.id });
+    }
+    setRemakeMessage(result?.ok ? success : failure);
+  }
 
   return (
     <div className="svc-kitchen">
@@ -112,7 +120,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
         {selected === "expediter" && (
           <section aria-label="Expediter">
             <h3>Expediter</h3>
-            <p>Coordinates the recorded Kitchen, Bar, and Dessert tickets. A recall or collection note does not change the item status or the bill.</p>
+            <p>Accept, prepare, and ready follow the recorded item status. Collect, deliver, recall, and remake do not add a charge.</p>
             {stationWorkload((state.orders || []).flatMap((order) => order.items || [])).map((row) => (
               <p key={row.station}>{row.station}: {row.items} open items</p>
             ))}
@@ -131,19 +139,20 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                     <p key={item.id}>
                       {item.quantity} × {item.name}
                       {item.allergyAlert ? ` · Allergy: ${item.allergyAlert}` : ""}
-                      {item.course ? ` · ${item.course}` : ""}
-                      <button type="button" onClick={async () => {
-                        const result = await devIntelligence({ action: "advanceService", step: "recall", itemId: item.id });
-                        setRemakeMessage(result?.ok ? "Recalled to the queue. The price was not changed." : "Recall was not applied.");
-                      }}>Recall</button>
-                      <button type="button" onClick={async () => {
-                        const result = await devIntelligence({ action: "advanceService", step: "collect", itemId: item.id });
-                        setRemakeMessage(result?.ok ? "Collected. The bill was not changed." : "Collection was not applied. The item must be ready and not already collected.");
-                      }}>Collected</button>
-                      <button type="button" onClick={async () => {
-                        const result = await devIntelligence({ action: "advanceService", step: "deliver", itemId: item.id });
-                        setRemakeMessage(result?.ok ? "Delivered and marked served. No new charge was added." : "Delivery was not applied. Collect the item first.");
-                      }}>Delivered</button>
+                      {item.courseSource === "recorded" && item.course ? ` · ${item.course}` : ""}
+                      <button type="button" aria-label={`Accept ${item.name}`} onClick={() => expedite(item, "accept", "Accepted. The price was not changed.", "Accept was not applied.")}>Accept</button>
+                      <button type="button" aria-label={`Prepare ${item.name}`} onClick={() => expedite(item, "prepare", "Preparing. The price was not changed.", "Prepare was not applied.")}>Prepare</button>
+                      <button type="button" aria-label={`Ready ${item.name}`} onClick={() => expedite(item, "ready", "Ready. The price was not changed.", "Ready was not applied.")}>Ready</button>
+                      <button type="button" aria-label={`Collect ${item.name}`} onClick={() => expedite(item, "collect", "Collected. The bill was not changed.", "Collection was not applied. The item must be ready and not already collected.")}>Collected</button>
+                      <button type="button" aria-label={`Deliver ${item.name}`} onClick={() => expedite(item, "deliver", "Delivered and marked served. No new charge was added.", "Delivery was not applied. Collect the item first.")}>Delivered</button>
+                      <button type="button" aria-label={`Recall ${item.name}`} onClick={() => expedite(item, "recall", "Recalled to the queue. The price was not changed.", "Recall was not applied.")}>Recall</button>
+                      <button type="button" aria-label={`Remake ${item.name}`} onClick={async () => {
+                        const reason = window.prompt("Why is this item being remade?");
+                        if (!reason) return;
+                        const result = await devIntelligence({ action: "expediteItem", step: "remake", itemId: item.id, reason });
+                        const saved = result?.ok ? result : await devIntelligence({ action: "requestRemake", itemId: item.id, reason });
+                        setRemakeMessage(saved?.ok ? "Remake recorded. No charge was added." : "Remake was not recorded.");
+                      }}>Remake</button>
                     </p>
                   ))}
                 </article>

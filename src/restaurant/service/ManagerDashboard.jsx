@@ -353,12 +353,14 @@ function StationAssignments({ restaurant, orderMenu, dispatch }) {
           </select>
         </label>
         <label>Station
-          <select value={stationId} onChange={(event) => setStationId(event.target.value)}>
+          <select aria-label="Recorded stations" value={stationId} onChange={(event) => setStationId(event.target.value)}>
             <option value="">Select a station</option>
-            {stations.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}
+            {stations.filter((station) => station.active !== false).map((station) => (
+              <option key={station.id} value={station.id}>{station.name}</option>
+            ))}
           </select>
         </label>
-        <button type="submit">Assign product</button>
+        <button type="submit">Save route</button>
       </form>
       {assignments.length > 0 && (
         <ul className="svc-list">

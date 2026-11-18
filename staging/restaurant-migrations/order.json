@@ -17,6 +17,7 @@
     { "order": 12, "source": "scripts/local-restaurant/phase3.sql", "note": "Service periods, inactive automations, kitchen events, and settings table. No Khobar rows are inserted." },
     { "order": 13, "source": "scripts/local-restaurant/phase4.sql", "note": "Verified seats, durations, service steps, and guest retirement. No capacities or merges are inserted." },
     { "order": 14, "source": "scripts/local-restaurant/phase5-config.sql", "note": "Sandbox tasks and future tax proposals. No Khobar settings are inserted." },
-    { "order": 15, "source": "scripts/local-restaurant/phase5-reservations.sql", "note": "Nullable waitlist priority. No Khobar priorities or service periods are inserted." }
+    { "order": 15, "source": "scripts/local-restaurant/phase5-reservations.sql", "note": "Nullable waitlist priority. No Khobar priorities or service periods are inserted." },
+    { "order": 16, "source": "scripts/local-restaurant/phase5-service.sql", "note": "Optional seat on waiter drafts. No stations are inserted." }
   ]
 }

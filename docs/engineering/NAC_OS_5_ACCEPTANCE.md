@@ -6,7 +6,7 @@ Phase 5 workstreams are in isolated worktrees and are not accepted yet. A passin
 | --- | --- | --- |
 | Security and toolchain | In progress | Before-and-after audit, kept or reverted Vite migration, login limit, session revoke |
 | Reservations and guest CRM | Implemented, automated tests passed, not independently accepted | Worktree `fe42f9b6`. Drag, conflict, duration, source, VIP, and a rolled-back synthetic merge are tested. The live board was not clicked. |
-| POS, kitchen, expediter | In progress | Whole-check repeat, price choice, collect, deliver, recall, remake without a new charge |
+| POS, kitchen, expediter | Implemented, automated tests passed, not independently accepted | Worktree `a67868c5`. Repeats stage at the current price. Remake, transfer, collect, and deliver do not add a charge. The service journey was not clicked in the browser. |
 | Commercial intelligence | Implemented, automated tests passed, not independently accepted | Worktree `98391a5e`. Synthetic collections are 270.00 SAR and are not recognized revenue. Live covers, turns, and outstanding stay blank. |
 | Configuration and sandbox | Implemented, automated tests passed, not independently accepted | Worktree `1666d3ea`, integrated on `feature/nac-os-5-phase5`. Tax and currency stay locked. Sandbox tasks are not live tasks. |
 | Independent acceptance | Not started | Browser, mobile, money, concurrency, branch isolation, public menu |
