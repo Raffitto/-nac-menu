@@ -29,6 +29,7 @@ const state = await call("/state", null, host, "GET");
 const open = (state.state?.tables || []).filter((table) => table.status === "open" && table.active !== false);
 if (open.length < 1) fail("open table", String(open.length));
 const codes = await call("/connected/qr", { action: "list" }, manager);
+const stamp = Date.now();
 const table = open[0];
 const code = codes.codes.find((row) => row.tableId === table.id)?.url?.split("nac-table=")[1];
 if (!code) fail("code", table.label);
@@ -38,11 +39,11 @@ const [left, right] = await Promise.all([
   call("/guest/self/welcome", { code, name: "Right", partySize: 2 }),
 ]);
 if (!left.token || !right.token) fail("simultaneous welcome", `${left.reason || "ok"} ${right.reason || "ok"}`);
-await call("/guest/self/line", { token: left.token, itemId: "cd773179-5772-4539-97bd-c4790a0f5908", name: "Olives", quantity: 1, clientKey: "edge-left" });
-await call("/guest/self/line", { token: right.token, itemId: "cd773179-5772-4539-97bd-c4790a0f5908", name: "Olives", quantity: 1, clientKey: "edge-right" });
+await call("/guest/self/line", { token: left.token, itemId: "cd773179-5772-4539-97bd-c4790a0f5908", name: "Olives", quantity: 1, clientKey: `edge-left-${stamp}` });
+await call("/guest/self/line", { token: right.token, itemId: "cd773179-5772-4539-97bd-c4790a0f5908", name: "Olives", quantity: 1, clientKey: `edge-right-${stamp}` });
 const raced = await Promise.all([
-  call("/guest/self/confirm", { token: left.token, idempotencyKey: "edge-left-pay" }),
-  call("/guest/self/confirm", { token: right.token, idempotencyKey: "edge-right-pay" }),
+  call("/guest/self/confirm", { token: left.token, idempotencyKey: `edge-left-pay-${stamp}` }),
+  call("/guest/self/confirm", { token: right.token, idempotencyKey: `edge-right-pay-${stamp}` }),
 ]);
 const seated = raced.filter((row) => row.sessionId);
 const refused = raced.filter((row) => row.ok === false);
@@ -51,7 +52,7 @@ if (seated.length !== 1 || new Set(seated.map((row) => row.sessionId)).size !== 
 }
 if (!refused.length) fail("loser refused", "both confirmed");
 
-const repeat = await call("/guest/self/confirm", { token: seated[0] === raced[0] ? left.token : right.token, idempotencyKey: "edge-repeat" });
+const repeat = await call("/guest/self/confirm", { token: seated[0] === raced[0] ? left.token : right.token, idempotencyKey: `edge-repeat-${stamp}` });
 if (repeat.sessionId !== seated[0].sessionId || repeat.idempotent !== true) fail("repeated callback", repeat.reason || repeat.sessionId);
 
 const after = await call("/state", null, cashier, "GET");
@@ -59,7 +60,7 @@ const payments = (after.state.payments || []).filter((row) => row.billId === `bi
 if (payments.length !== 1) fail("one payment", String(payments.length));
 const tooMuch = await call("/act", {
   action: "recordSimulatedPayment",
-  payload: { billId: `bill:${seated[0].sessionId}`, sessionId: seated[0].sessionId, tender: "card", amount: "500.00", idempotencyKey: "edge-too-much" },
+  payload: { billId: `bill:${seated[0].sessionId}`, sessionId: seated[0].sessionId, tender: "card", amount: "500.00", idempotencyKey: `edge-too-much-${stamp}` },
 }, cashier);
 if (tooMuch.ok !== false && tooMuch.status < 400) fail("overpayment accepted", JSON.stringify(tooMuch));
 const still = await call("/state", null, cashier, "GET");

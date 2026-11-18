@@ -556,8 +556,18 @@ async function snapshot(client, branchId) {
     [branchId],
   )).rows;
   const shifts = (await client.query(
-    `select id, status, opening_float_minor, expected_cash_minor, counted_cash_minor, variance_minor, detail
+    `select id, status, opening_float_minor, expected_cash_minor, counted_cash_minor, variance_minor, detail, opened_by, closed_at
      from restaurant_shifts where branch_id = $1 order by opened_at desc limit 5`,
+    [branchId],
+  )).rows;
+  const drawer = (await client.query(
+    `select id, kind, tender, amount_minor, reason, actor_email, payment_id, session_id, created_at
+     from restaurant_drawer_entries where branch_id = $1 order by created_at desc limit 40`,
+    [branchId],
+  )).rows;
+  const incidents = (await client.query(
+    `select id, kind, actor_email, entity_type, entity_id, reason, resolution, created_at, resolved_at
+     from restaurant_incidents where branch_id = $1 order by created_at desc limit 40`,
     [branchId],
   )).rows;
   const taxSetting = (await client.query(
@@ -800,6 +810,8 @@ function sessionMinor(sessionId) {
       actorEmail: row.actor_email,
     })),
     shifts,
+    drawer,
+    incidents,
     taxSetting,
     visits: sessions.filter((row) => row.status === "closed" && row.guest_id).map((row) => ({
       id: `visit:${row.id}`,
@@ -1304,10 +1316,10 @@ async function act(client, email, action, payload) {
     await client.query("select restaurant_publish_layout($1, $2)", [saved.id, saved.revision]);
     return { ok: true };
   }
-  if (action === "openBill") {
-    const sessionId = Array.isArray(payload) ? payload[0] : payload;
-    await client.query("select restaurant_open_bill($1, $2)", [`bill:${sessionId}`, sessionId]);
-    return { ok: true };
+  if (action === "openBill" || action === "openRound") {
+    const sessionId = Array.isArray(payload) ? payload[0] : payload?.sessionId || payload;
+    const opened = (await client.query("select id from restaurant_open_billing_round($1)", [sessionId])).rows[0];
+    return { ok: true, billId: opened?.id || null };
   }
   if (action === "pay") {
     return { ok: false, reason: "payment_not_authorized", paymentCaptured: false };
@@ -1319,7 +1331,10 @@ async function act(client, email, action, payload) {
     const amountMinor = decimalToMinor(body.amount);
     if (amountMinor == null || amountMinor <= 0) throw new Error("amount_invalid");
     const bill = (await client.query(
-      "select id from restaurant_bills where id = $1 or session_id = $1 order by created_at limit 1",
+      `select id from restaurant_bills
+       where id = $1 or (session_id = $1 and status = 'open' and finalized_at is null)
+       order by case when id = $1 then 0 else 1 end, created_at desc
+       limit 1`,
       [body.billId || body.sessionId],
     )).rows[0];
     if (!bill) throw new Error("bill_not_found");
@@ -1328,6 +1343,52 @@ async function act(client, email, action, payload) {
       [bill.id, method, amountMinor, body.idempotencyKey || null],
     )).rows[0];
     return { ok: true, paymentCaptured: false, testMode: true, payment: row };
+  }
+  if (action === "recordRefund" || action === "recordDrawer") {
+    const body = payload || {};
+    const tender = body.tender === "card" ? "card" : body.tender === "guest_digital" || body.tender === "transfer" || body.tender === "other" ? "guest_digital" : body.tender === "cash" ? "cash" : null;
+    if (!tender) throw new Error("tender_not_configured");
+    const kind = action === "recordRefund" ? "refund" : body.kind;
+    const row = (await client.query(
+      "select id, kind, amount_minor from restaurant_record_drawer_entry($1, $2, $3, $4, $5, $6, $7)",
+      [kind, tender, decimalToMinor(body.amount), body.reason, body.paymentId || null, body.sessionId || null, body.billId || null],
+    )).rows[0];
+    return { ok: true, paymentCaptured: false, testMode: true, entry: row };
+  }
+  if (action === "complimentaryItem") {
+    const body = payload || {};
+    const line = (await client.query("select line_minor from restaurant_order_items where id = $1", [body.itemId])).rows[0];
+    if (!Number.isInteger(line?.line_minor)) throw new Error("price_snapshot_required");
+    await client.query(
+      "select restaurant_record_adjustment($1, 'complimentary', $2, 'item', $3, null, $4, $5, null)",
+      [body.billId, body.itemId, line.line_minor, body.reason, body.idempotencyKey || null],
+    );
+    return { ok: true, paymentCaptured: false, testMode: true };
+  }
+  if (action === "transferItem") {
+    const body = payload || {};
+    await client.query("select restaurant_transfer_item($1, $2, $3)", [body.itemId, body.targetBillId, body.reason]);
+    return { ok: true, paymentCaptured: false, testMode: true };
+  }
+  if (action === "cancelOrder") {
+    const body = payload || {};
+    const reason = String(body.reason || "").trim();
+    if (!reason) throw new Error("reason_required");
+    const lines = (await client.query(
+      `select i.id from restaurant_order_items i
+       join restaurant_orders o on o.id = i.order_id
+       join restaurant_bills b on b.session_id = o.session_id
+       where b.id = $1 and b.finalized_at is null and i.status <> 'cancelled'
+         and (i.bill_id is null or i.bill_id = b.id)`,
+      [body.billId],
+    )).rows;
+    for (const line of lines) {
+      await client.query(
+        "select restaurant_record_adjustment($1, 'void', $2, 'item', null, null, $3, $4, null)",
+        [body.billId, line.id, reason, `cancel:${line.id}`],
+      );
+    }
+    return { ok: true, paymentCaptured: false, testMode: true, voided: lines.length };
   }
   if (action === "finalizeBill") {
     const billId = payload?.billId || payload;
@@ -1518,16 +1579,19 @@ async function act(client, email, action, payload) {
   if (action === "closeTable") {
     const sessionId = Array.isArray(payload) ? payload[0] : payload;
     const settled = (await client.query(
-      `select b.finalized_at
-       from restaurant_bills b
-       where b.session_id = $1 and b.status = 'open' and b.finalized_at is not null
-         and b.gross_minor is not null
-         and b.gross_minor <= (
-           select coalesce(sum(p.amount_minor), 0) from restaurant_payments p where p.bill_id = b.id
-         )`,
+      `select
+         exists (
+           select 1 from restaurant_bills
+           where session_id = $1 and finalized_at is not null
+         ) as has_final,
+         exists (
+           select 1 from restaurant_bills
+           where session_id = $1 and status = 'open' and finalized_at is null
+         ) as has_open`,
       [sessionId],
     )).rows[0];
-    await client.query(settled ? "select restaurant_close_paid($1)" : "select restaurant_close_unpaid($1)", [sessionId]);
+    if (settled?.has_open) throw new Error("bill_not_finalized");
+    await client.query(settled?.has_final ? "select restaurant_close_paid($1)" : "select restaurant_close_unpaid($1)", [sessionId]);
     return { ok: true };
   }
   if (action === "resetDemo") {

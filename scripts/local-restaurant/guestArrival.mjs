@@ -158,25 +158,17 @@ async function quoteFor(client, checkout, partySize) {
 
 async function paySessionBill(deps, cashier, branchId, sessionId, amountMinor, idempotencyKey) {
   return deps.withStaff(cashier, branchId, async (client) => {
-    const billId = `bill:${sessionId}`;
-    const existing = (await client.query(
-      "select id, status, finalized_at from restaurant_bills where id = $1",
-      [billId],
-    )).rows[0];
-    if (existing?.finalized_at || (existing && existing.status !== "open")) return refused("bill_not_open");
-    if (!existing) {
-      const opened = await deps.act(client, cashier, "openBill", [sessionId]);
-      if (opened?.ok === false) return refused(opened.reason || "bill_not_opened");
-    }
+    const round = (await client.query("select id from restaurant_open_billing_round($1)", [sessionId])).rows[0];
+    if (!round?.id) return refused("bill_not_opened");
     const recorded = await deps.act(client, cashier, "recordSimulatedPayment", [{}, {
-      billId,
+      billId: round.id,
       sessionId,
       tender: "card",
       amount: (amountMinor / 100).toFixed(2),
       idempotencyKey,
     }]);
     if (recorded?.ok === false) return refused(recorded.reason || "payment_failed");
-    return { ok: true, billId, paymentCaptured: false, guestPayments: false, simulated: true };
+    return { ok: true, billId: round.id, paymentCaptured: false, guestPayments: false, simulated: true };
   });
 }
 

@@ -3,6 +3,7 @@ import { restaurantApiBase } from "../devApi/endpoint";
 import { LOCAL_DEMO_STAFF } from "../localDemoAccess";
 import { DUTY_LABELS, canChangeTask } from "./routing";
 import { WEB_PUSH_STATUS } from "./webPush";
+import LiveCommand from "./LiveCommand";
 import "./staff.css";
 
 const TOKEN_KEY = "nac-staff-session";
@@ -165,6 +166,7 @@ export default function StaffApp() {
               {actor.duties.includes("chef") && <button type="button" onClick={() => run("/connected/tasks", { kind: "equipment", location: "Kitchen", priority: "high" })}>Report equipment</button>}
             </article>
           )}
+          {manages && <LiveCommand token={session.token} inbox={box} />}
           {manages && (
             <article className="staff-card">
               <h2>Section</h2>

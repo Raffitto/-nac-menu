@@ -21,6 +21,7 @@ Public guest ordering stays disabled. The new routes answer only while `LOCAL_RE
 | OWASP Juice Shop | MIT | Not reused. It is an intentionally vulnerable application. |
 | QRMeal, MenuScanOrder, Digital Menu Ordering System, Big Boy, QRMENU_SITE | MIT, small or single-maintainer projects on Firebase, PHP, Laravel, or Next.js | Patterns only: opaque table code, server-priced lines, idempotency key, short-lived token. No source was copied. |
 | `qrcode` 1.5.4, https://github.com/soldair/node-qrcode | MIT. Runtime helpers `pngjs` and `dijkstrajs` are also MIT. | Used only to draw table QR SVG and PNG. NAC still owns the table code, branch, and session. The printed mark says it is a local demonstration code. |
+| Odoo, Apache Fineract, ERPNext POS, and other full ledgers | LGPL, Apache-2.0, or GPL | Not imported for NAC OS 4.2. A second ledger would compete with the NAC bill. The local functions keep integer halalas, inclusive VAT, and immutable finalized snapshots. |
 
 No third-party ordering source was copied. The QR package is attributed here. Its command-line dependency tree includes an old `tar` package that this server does not execute.
 
@@ -39,9 +40,13 @@ No third-party ordering source was copied. The QR package is attributed here. It
 
 ## Payment decision
 
-`restaurant_bill_gross` is the whole dining session. `restaurant_finalize_simulated_bill` accepts a bill only when the payments on that bill equal that gross. A second bill for a later round therefore cannot be finalized for the later round alone.
+NAC OS 4.0 kept one open bill for the session. A finalized bill then returned `bill_not_open`, so a later round could not be paid.
 
-Each dining session keeps one open bill, `bill:{session}`. Every guest round and the cashier's remaining collection are payments on that bill. The bill is finalized only when the paid amount equals the session gross. Finalizing does not close the session or release the table. A payment against an already finalized bill returns `bill_not_open`. The financial functions are unchanged.
+NAC OS 4.2 keeps every finalized bill immutable and opens the next round only when no collector is open. `restaurant_open_billing_round` returns that open bill, or inserts `bill:{session}` and then `bill:{session}:round:{n}`. Items stay unassigned until the round is finalized. Finalizing stamps those items onto that bill and stores the VAT snapshot. A later order does not reopen the snapshot.
+
+A payment that exactly covers a non-split bill finalizes that round. A partial payment leaves the round open. Guest payment and guest departure are separate. The session closes only when every round is finalized.
+
+Inclusive VAT stays half-up on each snapshot: `((due * 15) + 57) / 115`. The session formula on the sum of gross can differ by one halala from the sum of snapshots. That difference is a `rounding` adjustment. The snapshots are not rewritten. For 350 + 120 + 65 + 80 the snapshots sum to 80.21 SAR and the session formula is 80.22 SAR. The recorded difference is +1 halala.
 
 A round's payment key is a hash of its unsettled line ids. Repeating that round returns the existing payment. A new round has new line ids and a new payment. Two confirms for one empty table still produce one session.
 
@@ -51,8 +56,9 @@ The API listens on `127.0.0.1` unless `LOCAL_RESTAURANT_LAN=1`. That flag allows
 
 ## Not done
 
-- Apple Pay, mada, Visa, and Mastercard gateways.
+- Apple Pay, mada, Visa, and Mastercard gateways. Refunds, drawer movements, and shift counts are simulated.
 - SMS OTP.
 - Background Web Push on a physical iPhone or Android device.
 - Production QR ordering. It remains off.
-- Another guest payment after the session bill has been finalized. The session can stay open, and the waiter can still add items, but the finalized bill cannot take another payment.
+- Payment-failure incidents are not written from an aborted database transaction. PostgreSQL rolls the incident back with the failed payment. A committed failure record would need a separate path, which was not added.
+- ChatGPT Work artifacts are not in this checkout. See `NAC_GRAND_UNIFICATION_PLAN.md`.

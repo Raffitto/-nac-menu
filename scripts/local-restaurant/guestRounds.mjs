@@ -87,7 +87,7 @@ if (third.sessionId !== first.sessionId || third.additional !== true) fail("thir
 const before = await call("/state", null, cashier, "GET");
 const session = (before.state.sessions || []).find((row) => row.id === first.sessionId);
 if (!session || session.status !== "open") fail("session still open", session?.status || "missing");
-const due = (before.state.bills || []).find((row) => row.id === `bill:${first.sessionId}`);
+const due = (before.state.bills || []).find((row) => row.sessionId === first.sessionId && !row.finalizedAt);
 if (Number(due?.outstanding) !== 40) fail("outstanding 40", String(due?.outstanding));
 const collected = await call("/act", {
   action: "recordSimulatedPayment",
@@ -97,8 +97,14 @@ if (collected.ok === false) fail("cashier payment", collected.reason);
 const finalized = await call("/act", { action: "finalizeBill", payload: { billId: due.id } }, cashier);
 if (finalized.ok === false) fail("finalize", finalized.reason);
 const after = await call("/state", null, cashier, "GET");
-const bill = (after.state.bills || []).find((row) => row.id === due.id);
-const payments = (after.state.payments || []).filter((row) => row.billId === due.id);
+const rounds = (after.state.bills || []).filter((row) => row.sessionId === first.sessionId && row.grossMinor != null);
+const bill = {
+  grossMinor: rounds.reduce((sum, row) => sum + row.grossMinor, 0),
+  vatMinor: rounds.reduce((sum, row) => sum + (row.vatMinor || 0), 0),
+  taxableMinor: rounds.reduce((sum, row) => sum + (row.taxableMinor || 0), 0),
+  outstanding: rounds.reduce((sum, row) => sum + Number(row.outstanding || 0), 0),
+};
+const payments = (after.state.payments || []).filter((row) => rounds.some((round) => round.id === row.billId));
 const paid = payments.reduce((sum, row) => sum + row.amountMinor, 0);
 const still = (after.state.sessions || []).find((row) => row.id === first.sessionId);
 const table = (after.state.tables || []).find((row) => row.id === open.id);

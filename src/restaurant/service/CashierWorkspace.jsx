@@ -19,8 +19,9 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const selected = openSessions.find((row) => row.id === selectedId) || openSessions[0] || null;
   const order = selected ? state.orders.find((row) => row.sessionId === selected.id) : null;
   const sessionBills = selected ? state.bills.filter((row) => row.sessionId === selected.id) : [];
-  const bill = sessionBills.find((row) => !row.partId) || null;
-  const checks = sessionBills.filter((row) => row.partId);
+  const rounds = sessionBills.filter((row) => !row.partId || String(row.partId).startsWith("round:"));
+  const bill = rounds.find((row) => !row.finalizedAt) || rounds[rounds.length - 1] || null;
+  const checks = sessionBills.filter((row) => row.partId && !String(row.partId).startsWith("round:"));
   const history = selected ? (state.adjustments || []).filter((row) => row.sessionId === selected.id) : [];
   const paid = bill ? paidToward(state.payments, bill.id) : 0;
   const totalKnown = Number.isFinite(bill?.total);
@@ -107,6 +108,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               </ul>
             ) : (
               <p>Nothing to bill yet.</p>
+            )}
+            {rounds.length > 1 && (
+              <ul className="svc-lines">
+                {rounds.map((round, index) => (
+                  <li key={round.id}>
+                    <span>Billing round {index + 1}</span>
+                    <span>{round.finalizedAt ? "Finalized" : "Open"}</span>
+                    <span>{Number.isInteger(round.grossMinor) ? money(round.grossMinor / 100) : "Gross is recorded when this round is settled"}</span>
+                  </li>
+                ))}
+              </ul>
             )}
             {bill ? <p>Bill total {money(bill.total)} · {statusLabel(bill.status)}</p> : <p>No bill open.</p>}
             {bill?.amountProvenance === "reconstructed" && <p>{bill.amountLimitation}</p>}
@@ -249,6 +261,36 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 <button type="button" onClick={() => dispatch("splitBill", { billId: bill.id, parts: 2, reason: "Split equally for preparation" }, "Split prepared. Nothing was collected.")}>
                   Prepare equal split
                 </button>
+                <button type="button" onClick={() => {
+                  if (!Number.isFinite(due) || due <= 0) return;
+                  dispatch("splitBill", { billId: bill.id, amounts: [Math.round((due / 2) * 100) / 100, due - Math.round((due / 2) * 100) / 100], reason: "Custom amount split", idempotencyKey: `custom:${bill.id}` }, "Custom amounts prepared. Nothing was collected.");
+                }}>
+                  Split by custom amounts
+                </button>
+                {role === "manager" && (
+                  <button type="button" onClick={() => {
+                    const line = order?.items?.find((item) => item.status !== "cancelled");
+                    if (!line) return;
+                    dispatch("complimentaryItem", { billId: bill.id, itemId: line.id, reason: "Manager complimentary", idempotencyKey: `comp:${line.id}` }, "Complimentary recorded. The original line stays in history.");
+                  }}>
+                    Mark one item complimentary
+                  </button>
+                )}
+                {role === "manager" && rounds.length > 1 && (
+                  <button type="button" onClick={() => {
+                    const line = order?.items?.find((item) => item.status !== "cancelled");
+                    const target = rounds.find((round) => round.id !== bill.id && !round.finalizedAt);
+                    if (!line || !target) return;
+                    dispatch("transferItem", { itemId: line.id, targetBillId: target.id, reason: "Move to the other open round" }, "Item moved between open rounds.");
+                  }}>
+                    Transfer one item to another open round
+                  </button>
+                )}
+                {role === "manager" && (
+                  <button type="button" onClick={() => dispatch("cancelOrder", { billId: bill.id, reason: "Manager cancelled the unpaid order" }, "Unpaid items voided. Payments were not deleted.")}>
+                    Cancel unpaid order
+                  </button>
+                )}
                 <p className="svc-gap">DEMO / TEST MODE. A missing price snapshot blocks these adjustments. VAT is taken from the inclusive price when the bill is settled. The bill is not marked paid until simulated payments cover the balance.</p>
                 <button type="button" disabled={!bill || bill.finalizedAt || bill.taxTreatment === "unknown"} onClick={() => dispatch("finalizeBill", { billId: bill.id }, "Simulated balance settled. TEST MODE. No payment was captured.")}>Settle simulated balance</button>
                 {role === "manager" && (
@@ -269,6 +311,22 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 )}
               </>
             )}
+            {state.developmentDatabase && bill && (
+              <div className="svc-actions">
+                <button type="button" onClick={() => dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId: state.payments.find((row) => row.billId === bill.id)?.id || null, sessionId: selected.id, billId: bill.id }, "Refund recorded. The original payment remains.")}>
+                  Simulated partial refund
+                </button>
+                <button type="button" onClick={() => dispatch("recordDrawer", { kind: "cash_out", tender: "cash", amount: "1.00", reason: "Authorized cash removal", sessionId: selected.id }, "Cash removal recorded. Revenue was not changed.")}>
+                  Remove cash
+                </button>
+                <button type="button" onClick={() => dispatch("recordDrawer", { kind: "correction_in", tender: "cash", amount: "1.00", reason: "Payment correction", sessionId: selected.id, billId: bill.id }, "Correction recorded. The original payment remains.")}>
+                  Correct cash in
+                </button>
+              </div>
+            )}
+            {(state.shifts || []).filter((row) => row.status === "closed").slice(0, 3).map((shift) => (
+              <p key={shift.id}>Closed shift expected {money((shift.expected_cash_minor || 0) / 100)} · counted {money((shift.counted_cash_minor || 0) / 100)} · variance {money((shift.variance_minor || 0) / 100)}</p>
+            ))}
             <button type="button" disabled aria-describedby="split-gap">Split into separate bills</button>
             <p id="split-gap" className="svc-gap">{state.developmentDatabase
               ? "Separate checks stay unpaid until simulated payments are recorded. No payment gateway is used."
