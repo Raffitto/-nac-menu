@@ -8,8 +8,17 @@ import { DEFAULT_SHIFTS, activeLayout } from "./layoutDocument";
 import { hostTables } from "./floorLayout";
 import { floorPhase, recommendTables, recommendTableCombos } from "./seatingAdvice";
 import { waitRange } from "../pro/operations";
+import { planDurationEdit, planTimeDrop, servicePeriodDraft } from "../pro/phase5Reservations";
+import { devIntelligence } from "../devApi/client";
 import { canBookParty, combinedSeatsFit, slotInventory } from "./bookingInventory";
 import { KHOBAR_TABLES } from "../layouts/khobarFloor";
+import {
+  DurationEditor,
+  GuestProfileEditor,
+  MergeGuestsForm,
+  SourceEditor,
+  WaitlistPriorityControl,
+} from "./ReservationDesk";
 import {
   formatServiceTime,
   guestName,
@@ -56,7 +65,19 @@ function coversOf(rows) {
   return rows.reduce((sum, row) => sum + row.partySize, 0);
 }
 
-export default function HostWorkspace({ restaurant, dispatch, report, screen, setScreen, currentTime, onRole, layoutDoc, onEditFloor }) {
+export default function HostWorkspace({
+  restaurant,
+  dispatch,
+  report,
+  screen,
+  setScreen,
+  currentTime,
+  onRole,
+  layoutDoc,
+  onEditFloor,
+  role = "host",
+  intelligence = devIntelligence,
+}) {
   const state = restaurant.state;
   const khobar = state.branchId === "khobar";
   const today = dateValue(new Date(currentTime));
@@ -103,6 +124,20 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
   const [listWidth, setListWidth] = useState(30);
   const [wide, setWide] = useState(true);
   const [floorView, setFloorView] = useState("floor");
+  const [board, setBoard] = useState(null);
+  const [adjustments, setAdjustments] = useState({});
+  const [priorityOverrides, setPriorityOverrides] = useState({});
+  const [createdPeriods, setCreatedPeriods] = useState([]);
+  const [deskNotice, setDeskNotice] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    intelligence({ action: "reservationBoard" }).then((result) => {
+      if (!cancelled && result?.ok) setBoard(result);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [intelligence, state.branchId]);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return undefined;
     const query = window.matchMedia("(min-width: 801px)");
@@ -121,9 +156,25 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
 
   const shift = shifts.find((row) => row.id === shiftId) || shifts[shifts.length - 1];
   const query = guestQuery.trim().toLowerCase();
-  const dayReservations = state.reservations.filter((row) => onServiceDate(row, serviceDate, today));
+  function withBoard(reservation) {
+    if (!reservation) return reservation;
+    const extra = board?.reservations?.find((row) => row.id === reservation.id);
+    const local = adjustments[reservation.id];
+    const durationCandidate = local && Object.prototype.hasOwnProperty.call(local, "durationMinutes")
+      ? local.durationMinutes
+      : (extra && Object.prototype.hasOwnProperty.call(extra, "durationMinutes") ? extra.durationMinutes : reservation.durationMinutes);
+    return {
+      ...reservation,
+      time: local?.time || extra?.time || reservation.time,
+      durationMinutes: Number.isInteger(durationCandidate) ? durationCandidate : null,
+      source: local?.source ?? reservation.source ?? extra?.source ?? null,
+    };
+  }
+  const dayReservations = state.reservations.filter((row) => onServiceDate(row, serviceDate, today)).map(withBoard);
+  const namedPeriods = [...(board?.periods || []), ...createdPeriods];
   const visibleReservations = dayReservations.filter((row) => matchesShift(row, shift) && matchesQuery(state, row, query));
   const selectedReservation = state.reservations.find((row) => row.id === selectedReservationId) || null;
+  const selectedView = selectedReservation ? withBoard(selectedReservation) : null;
   const selectedTable = state.tables.find((row) => row.id === selectedTableId)
     || state.tables.find((row) => row.label === selectedLabel)
     || null;
@@ -698,6 +749,128 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
     return openGroups[id] !== false;
   }
 
+  function say(text) {
+    setDeskNotice(text);
+    report(text);
+  }
+
+  function othersFor(reservation) {
+    return dayReservations.filter((row) => row.id !== reservation.id && row.tableId === reservation.tableId);
+  }
+
+  async function moveReservationTime(reservation, nextTime) {
+    const current = withBoard(reservation);
+    if (nextTime === current.time) return;
+    const decision = planTimeDrop({ reservation: current, nextTime, others: othersFor(current) });
+    if (!decision.ok) {
+      say(decision.reason);
+      return;
+    }
+    const result = await intelligence({
+      action: "changeReservation",
+      reservationId: current.id,
+      time: nextTime,
+      durationMinutes: decision.durationMinutes,
+    });
+    if (!result?.ok) {
+      say(result?.reason || "reservation_not_recorded");
+      return;
+    }
+    setAdjustments((prev) => ({
+      ...prev,
+      [current.id]: { ...(prev[current.id] || {}), time: result.time, durationMinutes: result.durationMinutes },
+    }));
+    say(`Reservation time saved at ${result.time}.`);
+  }
+
+  async function saveDuration(reservation, minutesText) {
+    const current = withBoard(reservation);
+    const durationMinutes = /^-?\d+$/.test(String(minutesText).trim()) ? Number(String(minutesText).trim()) : undefined;
+    const decision = planDurationEdit({ reservation: current, durationMinutes, others: othersFor(current) });
+    if (!decision.ok) {
+      say(decision.reason);
+      return;
+    }
+    const result = await intelligence({
+      action: "saveReservationDuration",
+      reservationId: current.id,
+      time: current.time,
+      durationMinutes: decision.durationMinutes,
+    });
+    if (!result?.ok) {
+      say(result?.reason || "duration_required");
+      return;
+    }
+    setAdjustments((prev) => ({
+      ...prev,
+      [current.id]: { ...(prev[current.id] || {}), time: result.time || current.time, durationMinutes: result.durationMinutes },
+    }));
+    say("Duration saved.");
+  }
+
+  async function saveSource(reservation, source) {
+    const result = await intelligence({ action: "setReservationSource", reservationId: reservation.id, source });
+    if (!result?.ok) {
+      say(result?.reason || "source_required");
+      return;
+    }
+    setAdjustments((prev) => ({
+      ...prev,
+      [reservation.id]: { ...(prev[reservation.id] || {}), source: result.source },
+    }));
+    say("Reservation source saved.");
+  }
+
+  async function createPeriod(decision) {
+    const checked = decision?.ok ? servicePeriodDraft(decision) : decision;
+    if (!checked?.ok) {
+      say(checked?.reason || "period_name_required");
+      return;
+    }
+    const result = await intelligence({
+      action: "createServicePeriod",
+      name: checked.name,
+      startsAt: checked.startsAt,
+      endsAt: checked.endsAt,
+      active: checked.active,
+    });
+    if (!result?.ok) {
+      say(result?.reason || "period_name_required");
+      return;
+    }
+    setCreatedPeriods((prev) => [...prev, {
+      id: result.id,
+      name: result.name,
+      startsAt: result.startsAt,
+      endsAt: result.endsAt,
+      active: result.active === true,
+    }]);
+    say(`Service period ${result.name} saved.`);
+  }
+
+  function priorityFor(entry) {
+    if (Object.prototype.hasOwnProperty.call(priorityOverrides, entry.id)) return priorityOverrides[entry.id];
+    const fromBoard = board?.waitlist?.find((row) => row.id === entry.id);
+    if (fromBoard && Object.prototype.hasOwnProperty.call(fromBoard, "priority")) {
+      return Number.isInteger(fromBoard.priority) ? fromBoard.priority : null;
+    }
+    return Number.isInteger(entry.priority) ? entry.priority : null;
+  }
+
+  async function savePriority(entry, decision) {
+    if (!decision?.ok) {
+      say(decision?.reason || "priority_not_recorded");
+      return;
+    }
+    const result = await intelligence({ action: "setWaitlistPriority", id: entry.id, priority: decision.priority });
+    if (!result?.ok) {
+      say(result?.reason || "waitlist_not_recorded");
+      return;
+    }
+    setPriorityOverrides((prev) => ({ ...prev, [entry.id]: result.priority }));
+    say(result.priority == null ? "Priority cleared." : `Priority ${result.priority} saved.`);
+  }
+
   const walkCard = selectedReservation ? (screen.walkCards || {})[selectedReservation.id] || null : null;
   const areaName = AREAS.find((row) => row[0] === walkCard?.area)?.[1] || null;
   const seating = selectedReservation && ["booked", "arrived"].includes(selectedReservation.status)
@@ -798,6 +971,9 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                             <span className="desk-party">{reservation.partySize}</span>
                             <span className="desk-table">{table ? table.label : "—"}</span>
                             <span className={`desk-pill desk-pill-${reservation.status}`}>{visitLabel}</span>
+                            {reservation.status === "arrived" && guestRecord(state, reservation.guestId)?.vip === true && (
+                              <span className="desk-pill" data-testid="vip-arrival">VIP arrival</span>
+                            )}
                           </button>
                         </li>
                       );
@@ -834,6 +1010,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                       <span>{entry.name} · party of {entry.partySize}</span>
                       {state.developmentDatabase ? (
                         <>
+                          <WaitlistPriorityControl entry={entry} priority={priorityFor(entry)} onSave={(decision) => savePriority(entry, decision)} />
                           <button type="button" disabled={entry.status !== "waiting"} onClick={() => dispatch("bookWaitlist", { id: entry.id, date: serviceDate, time: "19:30" }, `${entry.name} is booked from the waitlist. The table is not guaranteed until seated.`)}>Book from waiting list</button>
                           <button type="button" disabled={entry.status !== "waiting" || mapService?.status !== "open"} onClick={() => dispatch("seatWaitlist", { id: entry.id, tableId: mapService.id }, `${entry.name} is seated from the waitlist.`)}>Seat on selected table</button>
                           <button type="button" disabled={entry.status !== "waiting"} onClick={() => dispatch("cancelWaitlist", { id: entry.id }, `${entry.name} was removed from the waitlist.`)}>Cancel wait</button>
@@ -954,10 +1131,11 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                 <button type="button" aria-pressed={floorView === "timeline"} onClick={() => setFloorView("timeline")}>Timeline</button>
                 <button type="button" aria-pressed={floorView === "pacing"} onClick={() => setFloorView("pacing")}>Pacing</button>
               </div>
+              {deskNotice && <p role="status">{deskNotice}</p>}
               {floorView === "timeline" ? (
-                <ReceptionTimeline state={state} reservations={visibleReservations} shift={shift} />
+                <ReceptionTimeline state={state} reservations={visibleReservations} shift={shift} onMoveTime={moveReservationTime} />
               ) : floorView === "pacing" ? (
-                <ReceptionPace state={state} reservations={visibleReservations} />
+                <ReceptionPace state={state} reservations={visibleReservations} periods={namedPeriods} onCreatePeriod={createPeriod} />
               ) : (
               <>
               <div className="desk-floors" role="group" aria-label="Floors">
@@ -1222,14 +1400,16 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
           {selectedReservation && (
             <>
               <dl className="desk-facts">
-                <div><dt>Time</dt><dd>{selectedReservation.time}</dd></div>
+                <div><dt>Time</dt><dd>{selectedView?.time || "Time not recorded"}</dd></div>
+                <div><dt>Duration</dt><dd>{Number.isInteger(selectedView?.durationMinutes) ? `${selectedView.durationMinutes} min` : "Not recorded"}</dd></div>
+                <div><dt>Source</dt><dd>{selectedView?.source || "Not recorded"}</dd></div>
                 <div><dt>Date</dt><dd>{selectedReservation.date || serviceDate}</dd></div>
                 <div><dt>Covers</dt><dd>{selectedReservation.partySize}</dd></div>
                 <div><dt>Table</dt><dd>{assignedTable(state, selectedReservation) ? assignedTable(state, selectedReservation).label : "No table"}</dd></div>
                 <div><dt>Area</dt><dd>{assignedTable(state, selectedReservation)?.floorId || areaName || "Area follows the table"}</dd></div>
                 <div><dt>Status</dt><dd>{statusLabel(selectedReservation.status)}</dd></div>
                 {guestRecord(state, selectedReservation.guestId)?.phone ? <div><dt>Phone</dt><dd>{guestRecord(state, selectedReservation.guestId).phone}</dd></div> : null}
-                {guestRecord(state, selectedReservation.guestId)?.vip ? <div><dt>VIP</dt><dd>Recorded</dd></div> : null}
+                {selectedReservation.status === "arrived" && guestRecord(state, selectedReservation.guestId)?.vip === true ? <div><dt>VIP arrival</dt><dd>Arrived</dd></div> : null}
                 {guestRecord(state, selectedReservation.guestId)?.allergies ? <div><dt>Allergies</dt><dd>{guestRecord(state, selectedReservation.guestId).allergies}</dd></div> : null}
                 {guestRecord(state, selectedReservation.guestId)?.notes ? <div><dt>Notes</dt><dd>{guestRecord(state, selectedReservation.guestId).notes}</dd></div> : null}
                 {seatedSession?.seatedAt ? <div><dt>Seated</dt><dd>{new Date(seatedSession.seatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</dd></div> : null}
@@ -1259,6 +1439,8 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                   {seatFit.fits ? " · fits this party" : " · still short of this party"}
                 </p>
               )}
+              <DurationEditor reservation={selectedView} onSave={(minutes) => saveDuration(selectedReservation, minutes)} />
+              <SourceEditor reservation={selectedView} onSave={(source) => saveSource(selectedReservation, source)} />
               {["booked", "arrived"].includes(selectedReservation.status) && (
                 <form className="desk-drawer-actions" onSubmit={(event) => {
                   event.preventDefault();
@@ -1352,6 +1534,17 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
               {profileGuest?.phone ? <p>Phone {profileGuest.phone}</p> : null}
               <p>{history.profile.visits ? `${history.profile.visits} closed visits on this branch` : "No closed visits on this branch."}</p>
             </section>
+          )}
+          {(profileGuest || selectedReservation) && (
+            <>
+              <GuestProfileEditor
+                guest={profileGuest || guestRecord(state, selectedReservation.guestId)}
+                role={role}
+                intelligence={intelligence}
+                onNotice={say}
+              />
+              <MergeGuestsForm guests={state.guests} role={role} intelligence={intelligence} onNotice={say} />
+            </>
           )}
         </aside>
       )}

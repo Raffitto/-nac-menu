@@ -1,8 +1,19 @@
-import React from "react";
+import React, { useRef } from "react";
 import { guestName } from "./serviceShared";
-import { reservationWindow, windowsOverlap } from "./seatingAdvice";
+import { strictWindow } from "../pro/phase4";
+import { isVipArrival, timelineSlots } from "../pro/phase5Reservations";
 
-export default function ReceptionTimeline({ state, reservations, shift }) {
+function windowsOverlap(left, right) {
+  if (!left || !right) return false;
+  return left.start < right.end && right.start < left.end;
+}
+
+function canDrag(row) {
+  return ["booked", "arrived"].includes(row?.status) && Number.isInteger(row.durationMinutes);
+}
+
+export default function ReceptionTimeline({ state, reservations, shift, onMoveTime }) {
+  const dragging = useRef(null);
   const rows = reservations.filter((row) => ["booked", "arrived", "seated"].includes(row.status));
   const byTable = new Map();
   rows.forEach((row) => {
@@ -13,12 +24,40 @@ export default function ReceptionTimeline({ state, reservations, shift }) {
     byTable.set(key, list);
   });
   const tables = [...byTable.keys()].sort((left, right) => Number(left) - Number(right) || left.localeCompare(right));
+  const slots = onMoveTime ? timelineSlots(shift) : [];
+  function guestFor(row) {
+    return state.guests?.find((guest) => guest.id === row.guestId) || null;
+  }
+  function dropOn(slot, event) {
+    event.preventDefault();
+    const id = event.dataTransfer?.getData("application/x-nac-reservation") || dragging.current;
+    dragging.current = null;
+    const reservation = reservations.find((row) => row.id === id);
+    if (!reservation || !onMoveTime || !canDrag(reservation)) return;
+    onMoveTime(reservation, slot);
+  }
   return (
     <div className="desk-timeline" aria-label="Reservation timeline">
       <p>
         {shift ? `${shift.label} ${shift.start}–${shift.end}` : "Service"}
         . Duration uses the recorded reservation. A missing time is not a turnover estimate.
       </p>
+      {slots.length > 0 && (
+        <div role="list" aria-label="Timeline time slots">
+          {slots.map((slot) => (
+            <button
+              key={slot}
+              type="button"
+              data-time={slot}
+              aria-label={`Drop reservation at ${slot}`}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => dropOn(slot, event)}
+            >
+              {slot}
+            </button>
+          ))}
+        </div>
+      )}
       {tables.length === 0 && <p>No reservations in this shift.</p>}
       {tables.length > 0 && (
         <table>
@@ -31,19 +70,37 @@ export default function ReceptionTimeline({ state, reservations, shift }) {
           <tbody>
             {tables.map((label) => {
               const list = byTable.get(label);
-              const overlap = list.some((row, index) => list.slice(index + 1).some((other) => windowsOverlap(reservationWindow(row), reservationWindow(other))));
+              const overlap = list.some((row, index) => list.slice(index + 1).some((other) => windowsOverlap(strictWindow(row), strictWindow(other))));
               return (
                 <tr key={label}>
                   <td>{label}</td>
                   <td className={overlap ? "is-overlap" : undefined}>
                     {list.map((row) => {
-                      const window = reservationWindow(row);
-                      const minutes = window ? Math.round((window.end - window.start) / 60000) : null;
+                      const guest = guestFor(row);
+                      const savedMinutes = Number.isInteger(row.durationMinutes) ? row.durationMinutes : null;
+                      const drag = canDrag(row);
                       return (
                         <div key={row.id}>
-                          {row.time || "Time not recorded"} · {guestName(state, row.guestId)} · {row.partySize}
-                          {minutes ? ` · ${minutes} min` : ""}
-                          {overlap ? " · overlaps" : ""}
+                          <button
+                            type="button"
+                            draggable={drag}
+                            aria-label={`Move ${guestName(state, row.guestId)} from ${row.time || "unrecorded time"}`}
+                            onDragStart={(event) => {
+                              if (!drag) {
+                                event.preventDefault();
+                                return;
+                              }
+                              dragging.current = row.id;
+                              event.dataTransfer.effectAllowed = "move";
+                              event.dataTransfer.setData("application/x-nac-reservation", row.id);
+                            }}
+                          >
+                            {row.time || "Time not recorded"} · {guestName(state, row.guestId)} · {row.partySize}
+                            {savedMinutes == null ? " · Duration not recorded" : ` · ${savedMinutes} min`}
+                            {row.status === "seated" ? " · seated" : ""}
+                            {isVipArrival(row, guest) ? " · VIP arrival" : ""}
+                            {overlap ? " · overlaps" : ""}
+                          </button>
                         </div>
                       );
                     })}

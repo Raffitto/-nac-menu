@@ -560,7 +560,7 @@ async function snapshot(client, branchId) {
     [branchId],
   )).rows;
   const reservations = (await client.query(
-    `select id, branch_id, guest_id, party_size, to_char(service_date, 'YYYY-MM-DD') as service_date, service_time, status, table_id, revision, source
+    `select id, branch_id, guest_id, party_size, to_char(service_date, 'YYYY-MM-DD') as service_date, service_time, status, table_id, revision, source, duration_minutes
      from restaurant_reservations where branch_id = $1 order by service_time nulls last, created_at`,
     [branchId],
   )).rows;
@@ -624,7 +624,7 @@ async function snapshot(client, branchId) {
     [branchId],
   )).rows[0] || null;
   const waitlist = (await client.query(
-    `select id, name, party_size, status, estimate_note from restaurant_waitlist
+    `select id, name, party_size, status, estimate_note, priority from restaurant_waitlist
      where branch_id = $1 and status = 'waiting' order by created_at`,
     [branchId],
   )).rows;
@@ -754,6 +754,7 @@ function sessionMinor(sessionId) {
       status: row.status === "completed" ? "completed" : row.status,
       tableId: row.table_id,
       source: row.source || null,
+      durationMinutes: Number.isInteger(row.duration_minutes) ? row.duration_minutes : null,
       revision: row.revision,
     })),
     sessions: sessions.map((row) => ({
@@ -880,6 +881,7 @@ function sessionMinor(sessionId) {
       partySize: row.party_size,
       status: row.status,
       estimateNote: row.estimate_note,
+      priority: Number.isInteger(row.priority) ? row.priority : null,
     })),
     layouts,
     stations: stations.map((row) => ({ id: row.id, code: row.code, name: row.name, active: row.active === true })),

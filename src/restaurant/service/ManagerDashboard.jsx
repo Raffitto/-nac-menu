@@ -1,5 +1,7 @@
 import React, { useState } from "react";
+import { devIntelligence } from "../devApi/client";
 import { guestName, statusLabel, tableStatusLabel } from "./serviceShared";
+import { GuestProfileEditor, MergeGuestsForm, VerifiedSeatsForm } from "./ReservationDesk";
 
 function metric(label, value) {
   return { label, value: Number.isFinite(value) ? value : 0 };
@@ -12,8 +14,12 @@ export default function ManagerDashboard({
   onEditFloor = null,
   canEditFloor = false,
   onRole = null,
+  intelligence = devIntelligence,
 }) {
   const state = restaurant.state;
+  const [capacityNotice, setCapacityNotice] = useState("");
+  const [guestNotice, setGuestNotice] = useState("");
+  const [profileGuestId, setProfileGuestId] = useState("");
   const tables = (state.tables || []).filter((table) => !table.removed);
   const occupied = tables.filter((table) => table.status === "occupied");
   const available = tables.filter((table) => table.status === "open" && table.active !== false);
@@ -190,6 +196,40 @@ export default function ManagerDashboard({
         </section>
       </div>
 
+      <section className="svc-card" aria-label="Verified capacity">
+        <h2>Verified capacity</h2>
+        <VerifiedSeatsForm
+          tables={tables}
+          role="manager"
+          onSubmit={async (decision) => {
+            if (!decision?.body) {
+              setCapacityNotice(decision?.reason || "verified_seats_required");
+              return;
+            }
+            const result = await intelligence(decision.body);
+            setCapacityNotice(result?.ok ? `Verified seats saved as ${result.seats}.` : (result?.reason || "verified_seats_required"));
+          }}
+        />
+        {capacityNotice && <p role="status">{capacityNotice}</p>}
+      </section>
+      <section className="svc-card" aria-label="Guest profiles">
+        <h2>Guest profiles</h2>
+        <label>
+          Guest
+          <select aria-label="Guest to edit" value={profileGuestId} onChange={(event) => setProfileGuestId(event.target.value)}>
+            <option value="">Select a guest</option>
+            {(state.guests || []).map((guest) => <option key={guest.id} value={guest.id}>{guest.name}</option>)}
+          </select>
+        </label>
+        <GuestProfileEditor
+          guest={(state.guests || []).find((guest) => guest.id === profileGuestId) || null}
+          role="manager"
+          intelligence={intelligence}
+          onNotice={setGuestNotice}
+        />
+        <MergeGuestsForm guests={state.guests || []} role="manager" intelligence={intelligence} onNotice={setGuestNotice} />
+        {guestNotice && <p role="status">{guestNotice}</p>}
+      </section>
       <StationAssignments restaurant={restaurant} orderMenu={orderMenu} dispatch={dispatch} />
     </div>
   );
