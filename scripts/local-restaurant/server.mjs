@@ -47,6 +47,7 @@ import { paymentRejectionAudited, recordedCourse } from "../../src/restaurant/co
 import { FEATURE_FLAGS, flagEnabled } from "../../src/restaurant/platform/featureFlags.js";
 import { handlePhase2 } from "./phase2.mjs";
 import { handlePhase3 } from "./phase3.mjs";
+import { handlePhase4 } from "./phase4.mjs";
 import {
   acknowledgeHandover,
   completeChecklistItem,
@@ -536,7 +537,7 @@ function reasonFrom(error) {
 
 async function snapshot(client, branchId) {
   const tables = (await client.query(
-    `select t.id, t.branch_id, t.label, t.active, t.removed_at, t.hold,
+    `select t.id, t.branch_id, t.label, t.active, t.removed_at, t.hold, t.verified_seats,
             s.id as session_id, s.status as session_status,
             r.id as reservation_id, r.status as reservation_status
      from restaurant_tables t
@@ -554,7 +555,7 @@ async function snapshot(client, branchId) {
   )).rows;
   const guests = (await client.query(
     `select id, branch_id, name, phone, allergies, preferences, notes, vip, dietary, seating_preference
-     from restaurant_guests where branch_id = $1`,
+     from restaurant_guests where branch_id = $1 and retired_at is null`,
     [branchId],
   )).rows;
   const reservations = (await client.query(
@@ -722,10 +723,10 @@ function sessionMinor(sessionId) {
         sessionId: row.session_id || joinedByTable.get(row.id) || null,
         active: row.active !== false && !row.removed_at,
         removed: Boolean(row.removed_at),
-        minSeats: hasOps ? 1 : null,
-        maxSeats: hasOps ? covers : null,
-        seats: hasOps ? covers : null,
-        capacity: hasOps ? "operational" : "unverified",
+        minSeats: Number.isInteger(row.verified_seats) ? 1 : (hasOps ? 1 : null),
+        maxSeats: Number.isInteger(row.verified_seats) ? row.verified_seats : (hasOps ? covers : null),
+        seats: Number.isInteger(row.verified_seats) ? row.verified_seats : (hasOps ? covers : null),
+        capacity: Number.isInteger(row.verified_seats) ? "verified" : (hasOps ? "operational" : "unverified"),
         combinedWith: joinedByTable.has(row.id) ? primaryBySession.get(joinedByTable.get(row.id)) || null : null,
         hold: row.hold,
       };
@@ -947,14 +948,18 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
     ],
   )).rows[0];
   const storedCourse = recordedCourse(course);
-  if (storedCourse) {
-    await client.query(
-      `update restaurant_order_items
-       set course = $3, course_source = 'recorded'
-       where order_id = $1 and client_key = $2 and course_source is null`,
-      [orderId, clientKey, storedCourse],
-    );
-  }
+  const categoryName = typeof known.category_name === "string" && known.category_name.trim()
+    ? known.category_name.trim().slice(0, 80)
+    : null;
+  await client.query(
+    `update restaurant_order_items
+     set channel_name = coalesce(channel_name, 'waiter_pos'),
+         category_name = coalesce(category_name, $3),
+         course = case when $4::text is not null and course_source is null then $4 else course end,
+         course_source = case when $4::text is not null and course_source is null then 'recorded' else course_source end
+     where order_id = $1 and client_key = $2`,
+    [orderId, clientKey, categoryName, storedCourse],
+  );
   return {
     ok: true,
     idempotent: false,
@@ -2021,15 +2026,6 @@ export async function handleNodeRequest(req, res) {
         db: "up",
         demo: localDemoBypass(),
         realtime: process.env.RESTAURANT_AUTH_MODE === "supabase" ? "poll" : "events",
-        usage: {
-          since: usage.since,
-          requests: usage.requests,
-          unchanged: usage.unchanged,
-          snapshots: usage.snapshots,
-          errors: usage.errors,
-          authFailures: usage.authFailures,
-          durationMs: usage.durationMs,
-        },
       });
       return;
     }
@@ -2277,6 +2273,8 @@ export async function handleNodeRequest(req, res) {
           if (phase2) return phase2;
           const phase3 = await handlePhase3(client, session, body);
           if (phase3) return phase3;
+          const phase4 = await handlePhase4(client, session, body);
+          if (phase4) return phase4;
           if (body.action === "flags") {
             let overrides = {};
             try {

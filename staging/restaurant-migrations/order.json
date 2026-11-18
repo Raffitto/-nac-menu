@@ -14,6 +14,7 @@
     { "order": 9, "source": "scripts/local-restaurant/serviceAutomation.sql" },
     { "order": 10, "source": "scripts/local-restaurant/platformFlags.sql", "note": "Omit the Khobar demo inserts in production. No row means off." },
     { "order": 11, "source": "scripts/local-restaurant/phase2.sql", "note": "Guest facts, favorites, pairings, remakes, and merge audit. No guest rows are inserted." },
-    { "order": 12, "source": "scripts/local-restaurant/phase3.sql", "note": "Service periods, inactive automations, kitchen events, and settings table. No Khobar rows are inserted." }
+    { "order": 12, "source": "scripts/local-restaurant/phase3.sql", "note": "Service periods, inactive automations, kitchen events, and settings table. No Khobar rows are inserted." },
+    { "order": 13, "source": "scripts/local-restaurant/phase4.sql", "note": "Verified seats, durations, service steps, and guest retirement. No capacities or merges are inserted." }
   ]
 }

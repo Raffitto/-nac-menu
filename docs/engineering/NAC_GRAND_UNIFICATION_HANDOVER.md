@@ -16,7 +16,8 @@ An engineer can continue from the git checkpoint and the files named here. Chat 
 | Infrastructure readiness | `6ef3faf08f2c36d3e55a95ad21835f0787e0b70a` | `feature/nac-os-4-guest` |
 | Competitive advantage, phase 1 | `0dabf3abf6c17544d807c2f44be5648c8889dea8` | `feature/nac-os-4-guest` |
 | Competitive advantage, phase 2 | `d4be569a2c741d736af74fce63f788e579699bad` | `feature/nac-os-4-guest` |
-| Professional operations, phase 3 | the commit that adds `scripts/local-restaurant/phase3.sql` | `feature/nac-os-4-guest` |
+| Professional operations, phase 3 | `483165737bd1c41270de0fff4960506d87bc658e` | `feature/nac-os-4-guest` |
+| Enterprise quality, phase 4 | the commit that adds `docs/engineering/NAC_OS_5_ACCEPTANCE.md` | `feature/nac-os-4-guest` |
 
 Production `main` was not moved. ChatGPT Work was not present in this checkout. Its repository, branch, and migrations are still missing.
 

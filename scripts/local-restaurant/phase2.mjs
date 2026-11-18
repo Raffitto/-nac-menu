@@ -69,7 +69,7 @@ export async function handlePhase2(client, session, body) {
     const needle = clean(body.query, 40) || "";
     const rows = (await client.query(
       `select id, name, vip from restaurant_guests
-       where branch_id = $1 and ($2 = '' or name ilike '%' || $2 || '%')
+       where branch_id = $1 and retired_at is null and ($2 = '' or name ilike '%' || $2 || '%')
        order by name limit 30`,
       [branchId, needle],
     )).rows;
@@ -113,12 +113,28 @@ export async function handlePhase2(client, session, body) {
     const keeper = clean(body.keeperId, 80);
     const duplicate = clean(body.duplicateId, 80);
     if (!keeper || !duplicate || keeper === duplicate) return { ok: false, reason: "merge_target_required" };
+    const rows = (await client.query(
+      `select id, branch_id, retired_at from restaurant_guests where branch_id = $1 and id = any($2::uuid[])`,
+      [branchId, [keeper, duplicate]],
+    )).rows;
+    const keeperRow = rows.find((row) => row.id === keeper);
+    const duplicateRow = rows.find((row) => row.id === duplicate);
+    if (!keeperRow || !duplicateRow) return { ok: false, reason: "guest_not_recorded", financialWrites: 0 };
+    if (keeperRow.retired_at || duplicateRow.retired_at) return { ok: false, reason: "profile_retired", financialWrites: 0 };
+    const moved = await client.query(
+      `update restaurant_reservations set guest_id = $1 where guest_id = $2 and branch_id = $3`,
+      [keeper, duplicate, branchId],
+    );
+    await client.query(
+      `update restaurant_guests set retired_at = now(), merged_into = $1 where id = $2 and branch_id = $3 and retired_at is null`,
+      [keeper, duplicate, branchId],
+    );
     await client.query(
       `insert into restaurant_guest_merges (id, branch_id, keeper_id, duplicate_id, actor_email)
        values ($1, $2, $3, $4, $5)`,
       [`merge-${randomBytes(8).toString("hex")}`, branchId, keeper, duplicate, session.email],
     );
-    return { ok: true, financialWrites: 0, mergedRows: 0, audit: "recorded" };
+    return { ok: true, financialWrites: 0, reassignedReservations: moved.rowCount, retired: true, audit: "recorded" };
   }
   if (body.action === "favorites") {
     const rows = (await client.query(

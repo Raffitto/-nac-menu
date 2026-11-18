@@ -74,6 +74,12 @@ Costs are public list-price illustrations, not a quote. The owner's current invo
 
 Tenant backup is a database dump plus that tenant's configuration export. Restoring one tenant must not overwrite another tenant. The local backup script restores into a new database name and is the pattern to keep.
 
+## Local measurement
+
+On 18 November 2026, 20 concurrent requests to the local demo `/health` on this Mac finished with a median of 16 ms and a maximum of 30 ms. None failed. That measures an empty health query against Docker on one laptop. It does not measure ordering, a cloud region, or a thousand restaurants.
+
+The entry subscription target of about 200 SAR a month can cover a shared application, a small database allocation, and a share of one worker for a café. It does not cover a dedicated server, a payment acquirer, SMS, or a support person per restaurant. Those stay variable costs. The figures in the scale table remain illustrations, not invoices.
+
 ## NAC-specific assumptions still in the software
 
 The brand name in the interface is NAC. Displayed currency is SAR. Inclusive VAT is 15 percent, rounded half-up in halalas, inside the billing code. Khobar floor geometry and the three recorded stations are restaurant data, not a template applied to a new company. Guest ordering flags for Khobar are explicit local rows. Owner emails are a fixed list. These were not rewritten in phase 3. A future tenant must not inherit them by default.

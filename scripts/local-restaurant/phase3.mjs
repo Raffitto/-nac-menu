@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { previewAutomation } from "../../src/restaurant/pro/commercial.js";
+import { hourlySales } from "../../src/restaurant/pro/operations.js";
 import { attendanceForecast, commercialSplit, draftAutomation } from "../../src/restaurant/pro/phase3.js";
 
 const MANAGER = new Set(["manager", "administrator"]);
@@ -16,27 +17,40 @@ export async function handlePhase3(client, session, body) {
   const branchId = session.branchId;
   if (body.action === "commercial") {
     if (!MANAGER.has(role) && role !== "cashier") return { ok: false, reason: "revenue_restricted" };
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(body.from || "") ? body.from : null;
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(body.to || "") ? body.to : null;
     const payments = (await client.query(
-      `select amount_minor, created_at, test_mode from restaurant_payments where branch_id = $1`,
-      [branchId],
+      `select amount_minor, created_at, test_mode from restaurant_payments
+       where branch_id = $1
+         and ($2::date is null or created_at >= $2::date)
+         and ($3::date is null or created_at < ($3::date + interval '1 day'))`,
+      [branchId, from, to],
     )).rows;
     const items = (await client.query(
-      `select line_minor, status from restaurant_order_items where branch_id = $1`,
-      [branchId],
+      `select line_minor, status, category_name, channel_name from restaurant_order_items
+       where branch_id = $1
+         and ($2::date is null or created_at >= $2::date)
+         and ($3::date is null or created_at < ($3::date + interval '1 day'))`,
+      [branchId, from, to],
     )).rows;
     const adjustments = (await client.query(
-      `select kind, amount_minor from restaurant_adjustments where branch_id = $1`,
-      [branchId],
+      `select kind, amount_minor from restaurant_adjustments
+       where branch_id = $1
+         and ($2::date is null or created_at >= $2::date)
+         and ($3::date is null or created_at < ($3::date + interval '1 day'))`,
+      [branchId, from, to],
     )).rows;
     const products = (await client.query(
       `select item_name, count(*)::int as lines, coalesce(sum(line_minor), 0)::int as amount_minor,
               count(*) filter (where line_minor is null)::int as missing
        from restaurant_order_items
        where branch_id = $1 and status <> 'cancelled'
+         and ($2::date is null or created_at >= $2::date)
+         and ($3::date is null or created_at < ($3::date + interval '1 day'))
        group by item_name
        order by coalesce(sum(line_minor), 0) desc, item_name
        limit 8`,
-      [branchId],
+      [branchId, from, to],
     )).rows;
     const rounds = (await client.query(
       `select count(*) filter (where orders > 1)::int as extra
@@ -69,9 +83,23 @@ export async function handlePhase3(client, session, body) {
       payments: payments.map((row) => ({ amountMinor: Number.isInteger(row.amount_minor) ? row.amount_minor : null, testMode: row.test_mode !== false })),
       adjustments: adjustments.map((row) => ({ kind: row.kind, amountMinor: Number.isInteger(row.amount_minor) ? row.amount_minor : null })),
     });
+    const namedCategories = items.filter((row) => row.category_name && row.status !== "cancelled");
+    const namedChannels = items.filter((row) => row.channel_name && row.status !== "cancelled");
+    const hours = hourlySales(payments.map((row) => ({
+      amountMinor: Number.isInteger(row.amount_minor) ? row.amount_minor : null,
+      createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
+      testMode: row.test_mode !== false,
+    })));
     return {
       ok: true,
+      from,
+      to,
+      periodLabel: from || to ? "filtered_payment_and_item_timestamps" : "all_recorded_rows",
       ...split,
+      categoryStatus: namedCategories.length ? "recorded_on_new_lines" : "category_not_snapshotted_on_existing_lines",
+      channelStatus: namedChannels.length ? "recorded_on_new_lines" : "channel_not_snapshotted_on_existing_lines",
+      hours: hours.hours,
+      hoursDefinition: hours.definition,
       products: products.map((row) => ({
         name: row.item_name,
         lines: row.lines,
@@ -142,6 +170,7 @@ export async function handlePhase3(client, session, body) {
     if (!MANAGER.has(role)) return { ok: false, reason: "automation_restricted" };
     const status = ["inactive", "active", "paused"].includes(body.status) ? body.status : null;
     if (!status) return { ok: false, reason: "automation_status_invalid", financialWrites: 0 };
+    if (status === "active") return { ok: false, reason: "owner_approval_required", financialWrites: 0 };
     const rule = (await client.query(
       `select action_kind from restaurant_automations where id = $1 and branch_id = $2`,
       [body.id, branchId],

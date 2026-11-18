@@ -133,16 +133,16 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                       {item.allergyAlert ? ` · Allergy: ${item.allergyAlert}` : ""}
                       {item.course ? ` · ${item.course}` : ""}
                       <button type="button" onClick={async () => {
-                        const result = await devIntelligence({ action: "kitchenEvent", kind: "recall", itemId: item.id });
-                        setRemakeMessage(result?.ok ? "Recall recorded. The item status and bill were not changed." : "Recall was not recorded.");
+                        const result = await devIntelligence({ action: "advanceService", step: "recall", itemId: item.id });
+                        setRemakeMessage(result?.ok ? "Recalled to the queue. The price was not changed." : "Recall was not applied.");
                       }}>Recall</button>
                       <button type="button" onClick={async () => {
-                        const result = await devIntelligence({ action: "kitchenEvent", kind: "collect", itemId: item.id });
-                        setRemakeMessage(result?.ok ? "Collection recorded. No charge was added." : "Collection was not recorded.");
+                        const result = await devIntelligence({ action: "advanceService", step: "collect", itemId: item.id });
+                        setRemakeMessage(result?.ok ? "Collected. The bill was not changed." : "Collection was not applied. The item must be ready and not already collected.");
                       }}>Collected</button>
                       <button type="button" onClick={async () => {
-                        const result = await devIntelligence({ action: "kitchenEvent", kind: "deliver", itemId: item.id });
-                        setRemakeMessage(result?.ok ? "Delivery recorded. No charge was added." : "Delivery was not recorded.");
+                        const result = await devIntelligence({ action: "advanceService", step: "deliver", itemId: item.id });
+                        setRemakeMessage(result?.ok ? "Delivered and marked served. No new charge was added." : "Delivery was not applied. Collect the item first.");
                       }}>Delivered</button>
                     </p>
                   ))}

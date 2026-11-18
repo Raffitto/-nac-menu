@@ -55,6 +55,7 @@ import {
 import { dedupeOrderableLines } from "../service/posCatalogue";
 import { partitionHeld, rankProducts, seatTarget } from "../pro/posSpeed";
 import { repeatDecision } from "../pro/phase3";
+import { repeatChoice } from "../pro/phase4";
 import "./waiterPos.css";
 
 function resolveStorage(override, kind) {
@@ -172,6 +173,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [sectionId, setSectionId] = useState(null);
   const [query, setQuery] = useState("");
   const [favorites, setFavorites] = useState([]);
+  const [priceDecision, setPriceDecision] = useState(null);
   const [pairings, setPairings] = useState([]);
   const [composer, setComposer] = useState(null);
   const [sheet, setSheet] = useState(null);
@@ -734,12 +736,17 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       available: Boolean(source) && source.unavailable !== true && source.available !== false,
       allergenConflict: Boolean(item.allergyAlert && source?.allergens?.some((tag) => String(item.allergyAlert).toLowerCase().includes(String(tag).toLowerCase()))),
     });
+    const choice = repeatChoice({ ...decision, previousUnit: previous, currentUnit: source?.price });
+    if (choice.needsDecision) {
+      setPriceDecision({ source, quantity: item.quantity || 1, course: item.course || activeCourse });
+      setNotice(`The current price is ${source.price}. The earlier line was ${previous}. Choose the current price to add it. It is not sent until you send it.`);
+      return;
+    }
     if (!decision.ok) {
       const reason = {
         unavailable: "That product cannot be repeated. It is not available.",
         allergen_conflict: "That product was not repeated because it conflicts with the recorded allergy.",
         current_price_not_recorded: "That product cannot be repeated. The current price is not recorded.",
-        price_changed: "The current price differs from the earlier line. It was not added.",
       }[decision.reason] || "That product cannot be repeated.";
       setNotice(reason);
       return;
@@ -900,6 +907,32 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     >
       <p className="pos-notice" role="status">TEST MODE — NOT LIVE RESTAURANT OPERATIONS</p>
       {notice ? <p className="pos-notice" role="status">{notice}</p> : null}
+      {priceDecision ? (
+        <button type="button" onClick={() => {
+          const priced = stagedPrice(priceDecision.source, [], priceDecision.quantity);
+          if (!priced) {
+            setNotice("That product cannot be added at the current price.");
+            return;
+          }
+          addStaged({
+            localId: `draft-${draftSeq.current++}`,
+            itemId: priceDecision.source.itemId,
+            name: priceDecision.source.name,
+            quantity: priced.quantity,
+            modifiers: priced.modifiers,
+            instructions: "",
+            course: priceDecision.course,
+            held: false,
+            seat: null,
+            price: priced.price,
+            unitPrice: priced.price / priced.quantity,
+            categorySlug: priceDecision.source.categorySlug || null,
+            station: resolveStation(priceDecision.source).station,
+          });
+          setPriceDecision(null);
+          setNotice("Added at the current price. It is not sent until you send it.");
+        }}>Add at the current price</button>
+      ) : null}
       <div className="pos-body">
         {view === "home" && (
           <section className="pos-home" aria-label="Home">
