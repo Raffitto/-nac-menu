@@ -10,6 +10,21 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  const text = event.data ? event.data.text() : "NAC Staff";
-  event.waitUntil(self.registration.showNotification("NAC Staff", { body: text }));
+  let payload = { title: "NAC Staff", body: "NAC Staff", url: "/?demo=1&restaurant-db=1&staff=1" };
+  try {
+    payload = { ...payload, ...(event.data ? event.data.json() : {}) };
+  } catch {
+    payload.body = event.data ? event.data.text() : payload.body;
+  }
+  event.waitUntil(self.registration.showNotification(payload.title, { body: payload.body, data: { url: payload.url } }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = event.notification.data?.url || "/?demo=1&restaurant-db=1&staff=1";
+  event.waitUntil(self.clients.matchAll({ type: "window" }).then((windows) => {
+    const open = windows.find((window) => window.url.includes("staff=1"));
+    if (open) return open.focus();
+    return self.clients.openWindow(target);
+  }));
 });

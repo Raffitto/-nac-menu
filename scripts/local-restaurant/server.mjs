@@ -43,7 +43,23 @@ import {
   servicePerformance,
   sessionTimeline,
 } from "./serviceIntelligence.mjs";
-import { paymentRejectionAudited } from "../../src/restaurant/connected/serviceMetrics.js";
+import { paymentRejectionAudited, recordedCourse } from "../../src/restaurant/connected/serviceMetrics.js";
+import {
+  acknowledgeHandover,
+  completeChecklistItem,
+  createHandover,
+  listChecklists,
+  listHandovers,
+  monitorControl,
+  queuePushAttempt,
+  registerPush,
+  revokePush,
+  saveChecklistTemplate,
+  setAutoClean,
+  setChecklistActive,
+  tickMonitors,
+  verifyChecklist,
+} from "./serviceAutomation.mjs";
 
 const require = createRequire(import.meta.url);
 const { RECONSTRUCTED_LIMIT, buildPriceSnapshot, decimalToMinor, sumStoredMinor } = require("../../src/restaurant/priceSnapshot.js");
@@ -190,6 +206,8 @@ function presentItem(item) {
     statusAt: item.status_at ? new Date(item.status_at).toISOString() : null,
     modifiers: presentModifiers(item),
     instructions: item.note,
+    course: item.course_source === "recorded" ? item.course : null,
+    courseSource: item.course_source || null,
     allergyAlert: item.allergy_alert,
     station: item.station_code || null,
     stationName: item.station_name || null,
@@ -540,7 +558,7 @@ async function snapshot(client, branchId) {
   const items = (await client.query(
     `select id, order_id, item_name, quantity, note, allergy_alert, status, status_at, modifier_ids,
             catalogue_item_id, base_unit_minor, modifier_snapshot, unit_minor, line_minor, currency,
-            tax_minor, priced_at, station_id, station_code, station_name
+            tax_minor, priced_at, station_id, station_code, station_name, course, course_source
      from restaurant_order_items where branch_id = $1`,
     [branchId],
   )).rows;
@@ -852,7 +870,7 @@ function sessionMinor(sessionId) {
   return { ok: true, state, revision: version, writes: 0 };
 }
 
-async function submitPricedItem(client, { orderId, known, quantity, checked, note, allergy, clientKey, branchId }) {
+async function submitPricedItem(client, { orderId, known, quantity, checked, note, allergy, clientKey, branchId, course }) {
   if (!clientKey) throw new Error("client_key_required");
   const existing = (await client.query(
     `select station_code, station_name, line_minor from restaurant_order_items where order_id = $1 and client_key = $2`,
@@ -907,6 +925,15 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
       station?.id || null,
     ],
   )).rows[0];
+  const storedCourse = recordedCourse(course);
+  if (storedCourse) {
+    await client.query(
+      `update restaurant_order_items
+       set course = $3, course_source = 'recorded'
+       where order_id = $1 and client_key = $2 and course_source is null`,
+      [orderId, clientKey, storedCourse],
+    );
+  }
   return {
     ok: true,
     idempotent: false,
@@ -1083,6 +1110,7 @@ async function act(client, email, action, payload) {
       allergy,
       clientKey,
       branchId: grant.branch_id,
+      course: item?.course,
     });
     if (saved?.ok && clientKey) {
       await client.query("delete from restaurant_waiter_drafts where session_id = $1 and client_key = $2", [sessionId, clientKey]);
@@ -1164,9 +1192,52 @@ async function act(client, email, action, payload) {
     if (order?.order_id) await recordItemTransitions(client, order.order_id, null, email, itemId);
     return { ok: true };
   }
+  if (action === "changeItemCourse") {
+    const course = recordedCourse(payload?.course);
+    if (!course) throw new Error("course_invalid");
+    const item = (await client.query(
+      `select i.status, b.finalized_at
+       from restaurant_order_items i
+       left join restaurant_bills b on b.id = i.bill_id
+       where i.id = $1 and i.branch_id = $2`,
+      [payload.itemId, grant.branch_id],
+    )).rows[0];
+    if (!item) throw new Error("item_not_found");
+    if (item.status === "served" || item.status === "cancelled" || item.finalized_at) throw new Error("course_locked");
+    const allowed = (await client.query(
+      "select duty from restaurant_staff_duties where lower(email) = lower($1) and branch_id = $2 and duty in ('manager', 'waiter')",
+      [email, grant.branch_id],
+    )).rows[0];
+    if (!allowed) throw new Error("role_forbidden");
+    await client.query(
+      "update restaurant_order_items set course = $2, course_source = 'recorded' where id = $1",
+      [payload.itemId, course],
+    );
+    return { ok: true, course, courseSource: "recorded" };
+  }
   if (action === "markLeft") {
     const reservationId = Array.isArray(payload) ? payload[0] : payload?.reservationId;
-    const turnover = (Array.isArray(payload) ? payload[1] : payload?.turnover) === "cleaning" ? "cleaning" : "immediate";
+    const requested = Array.isArray(payload) ? payload[1] : payload?.turnover;
+    let turnover = requested === "cleaning" ? "cleaning" : requested === "release" ? "release" : "immediate";
+    const auto = (await client.query(
+      "select auto_clean from restaurant_turnover_settings where branch_id = $1",
+      [grant.branch_id],
+    )).rows[0];
+    if (turnover === "release") {
+      const manager = (await client.query(
+        "select 1 from restaurant_staff_duties where lower(email) = lower($1) and branch_id = $2 and duty = 'manager'",
+        [email, grant.branch_id],
+      )).rows[0];
+      if (!manager) throw new Error("role_forbidden");
+      if (auto?.auto_clean) {
+        await client.query(
+          "select restaurant_record_incident($1, 'turnover_override', 'reservation', $2, $3, $4)",
+          [grant.branch_id, String(reservationId), "Manager released the table without cleaning.", "The bill was not changed."],
+        );
+      }
+    } else if (auto?.auto_clean) {
+      turnover = "cleaning";
+    }
     if (!reservationId) throw new Error("reservation_required");
     const session = (await client.query(
       "select id from restaurant_sessions where reservation_id = $1 and status = 'open'",
@@ -1202,7 +1273,7 @@ async function act(client, email, action, payload) {
       [session.id],
     )).rows[0].minor;
     const outstandingMinor = Number(priced.missing) > 0 ? null : Math.max(0, Number(priced.minor) - Number(discounts) - Number(paid));
-    const decision = departureDecision({ outstandingMinor, openKitchen: kitchen, turnover });
+    const decision = departureDecision({ outstandingMinor, openKitchen: kitchen, turnover: turnover === "cleaning" ? "cleaning" : "immediate" });
     if (!decision.ok) throw new Error(decision.reason);
     const bill = (await client.query(
       "select id from restaurant_bills where session_id = $1 and status = 'open' limit 1",
@@ -2160,6 +2231,21 @@ export async function handleNodeRequest(req, res) {
           if (body.action === "timeline") return sessionTimeline(client, session, body.sessionId);
           if (body.action === "performance") return servicePerformance(client, session);
           if (body.action === "health") return serviceHealth(client, session);
+          if (body.action === "pauseMonitor" || body.action === "resumeMonitor" || body.action === "setMonitorInterval" || body.action === "monitor") {
+            return monitorControl(client, session, body);
+          }
+          if (body.action === "setAutoClean") return setAutoClean(client, session, body.enabled === true);
+          if (body.action === "saveChecklistTemplate") return saveChecklistTemplate(client, session, body);
+          if (body.action === "setChecklistActive") return setChecklistActive(client, session, body);
+          if (body.action === "listChecklists") return listChecklists(client, session);
+          if (body.action === "completeChecklistItem") return completeChecklistItem(client, session, body);
+          if (body.action === "verifyChecklist") return verifyChecklist(client, session, body);
+          if (body.action === "createHandover") return createHandover(client, session, body);
+          if (body.action === "acknowledgeHandover") return acknowledgeHandover(client, session, body);
+          if (body.action === "listHandovers") return listHandovers(client, session);
+          if (body.action === "registerPush") return registerPush(client, session, body);
+          if (body.action === "revokePush") return revokePush(client, session, body);
+          if (body.action === "queuePush") return queuePushAttempt(client, session, body);
           return { ok: false, reason: "not_found" };
         }
         return { ok: false, reason: "not_found" };
@@ -2343,6 +2429,16 @@ if (direct) {
     const listenHost = process.env.LOCAL_RESTAURANT_LAN === "1" ? "0.0.0.0" : "127.0.0.1";
     server.listen(port, listenHost, () => {
       process.stdout.write(`local restaurant api on ${listenHost}:${port}\n`);
+      const beat = () => {
+        tickMonitors(adminPool, withStaff).then((result) => {
+          const failed = (result.results || []).filter((row) => row.ok === false);
+          if (failed.length) process.stderr.write(`service monitor ${failed.map((row) => row.reason).join(",")}\n`);
+        }).catch((error) => {
+          process.stderr.write(`service monitor ${error.message}\n`);
+        });
+      };
+      beat();
+      setInterval(beat, 15000);
     });
   }).catch((error) => {
     process.stderr.write(`${error.message}\n`);

@@ -74,3 +74,66 @@ export function pairSeconds(start, end) {
   if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null;
   return Math.round((to - from) / 1000);
 }
+
+export function recordedCourse(value) {
+  const text = String(value ?? "").trim();
+  if (!text || text.length > 40) return null;
+  return text;
+}
+
+export function shouldNotifyAfterBaseline(baselineAt, observedAt, notify) {
+  if (notify === false) return false;
+  if (!baselineAt) return true;
+  const observed = observedAt ? new Date(observedAt).getTime() : NaN;
+  const baseline = new Date(baselineAt).getTime();
+  if (!Number.isFinite(observed) || !Number.isFinite(baseline)) return false;
+  return observed >= baseline;
+}
+
+export function courseGaps(items) {
+  const recorded = (items || []).filter((item) => item.courseSource === "recorded" && item.course && item.status !== "cancelled");
+  if (!recorded.length) return { status: "not_recorded", incomplete: [] };
+  const groups = new Map();
+  for (const item of recorded) {
+    const key = `${item.sessionId}:${item.course}`;
+    const group = groups.get(key) || {
+      course: item.course,
+      sessionId: item.sessionId,
+      tableId: item.tableId || null,
+      served: 0,
+      open: 0,
+      oldest: null,
+    };
+    if (item.status === "served") group.served += 1;
+    else {
+      group.open += 1;
+      const at = item.statusAt ? new Date(item.statusAt).getTime() : NaN;
+      if (Number.isFinite(at) && (group.oldest == null || at < group.oldest)) group.oldest = at;
+    }
+    groups.set(key, group);
+  }
+  return {
+    status: "recorded",
+    incomplete: [...groups.values()].filter((group) => group.served > 0 && group.open > 0),
+  };
+}
+
+export function monitorInterval(value) {
+  const seconds = Number(value);
+  if (!Number.isInteger(seconds) || seconds < 15 || seconds > 3600) return null;
+  return seconds;
+}
+
+export function pushEndpointAllowed(endpoint) {
+  return typeof endpoint === "string" && endpoint.startsWith("https://") && endpoint.length <= 500;
+}
+
+export function tableLifecycle({ hold, sessionStatus, itemCount, reservationStatus, turnoverPhase } = {}) {
+  if (hold === "cleaning" || turnoverPhase === "cleaning") return "Cleaning";
+  if (turnoverPhase === "departed") return "Departed";
+  if (turnoverPhase === "ready") return "Ready";
+  if (sessionStatus === "open" && Number(itemCount) > 0) return "Dining";
+  if (sessionStatus === "open") return "Seated";
+  if (reservationStatus === "booked" || reservationStatus === "arrived") return "Reserved";
+  return "Available";
+}

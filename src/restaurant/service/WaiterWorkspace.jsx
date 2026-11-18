@@ -17,9 +17,9 @@ import { presentLines, sectionGroups } from "./posCatalogue";
 
 const COURSE_PRESETS = ["Drinks", "Appetizers", "Mains", "Desserts"];
 
-function courseNameFromNote(note) {
-  const match = String(note || "").match(/Course:\s*([^.]*)/);
-  return match ? match[1].trim() : "Sent";
+function recordedCourseName(item) {
+  if (item?.courseSource === "recorded" && item.course) return item.course;
+  return "Not recorded";
 }
 
 function pricedModifierText(modifiers) {
@@ -34,12 +34,12 @@ function courseGroups(courses, drafts, items) {
   const names = [...courses];
   drafts.forEach((row) => { if (row.course && !names.includes(row.course)) names.push(row.course); });
   items.forEach((item) => {
-    const name = courseNameFromNote(item.instructions);
+    const name = recordedCourseName(item);
     if (!names.includes(name)) names.push(name);
   });
   return names.map((name) => {
     const groupDrafts = drafts.filter((row) => row.course === name);
-    const sent = items.filter((item) => courseNameFromNote(item.instructions) === name);
+    const sent = items.filter((item) => recordedCourseName(item) === name);
     return { name, drafts: groupDrafts, sent, held: groupDrafts.some((row) => row.held) };
   }).filter((group) => group.drafts.length || group.sent.length);
 }
@@ -346,6 +346,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
           modifierIds: row.modifierIds,
           instructions,
           quantity: row.quantity,
+          course: row.course,
           clientKey: row.clientKey,
           preparationId: row.modifierIds.find((id) => ["fried", "scrambled", "poached"].includes(id)) || "",
         }],

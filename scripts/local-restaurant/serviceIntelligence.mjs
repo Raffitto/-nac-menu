@@ -4,7 +4,9 @@ import {
   POLICY_DEFAULTS,
   POLICY_KEYS,
   averageSeconds,
+  courseGaps,
   pairSeconds,
+  shouldNotifyAfterBaseline,
   stationClass,
 } from "../../src/restaurant/connected/serviceMetrics.js";
 
@@ -50,7 +52,7 @@ function ageSeconds(stamp, now) {
   return Math.round((now - from) / 1000);
 }
 
-async function openAlert(client, branchId, alert) {
+async function openAlert(client, branchId, alert, options = {}) {
   const existing = (await client.query(
     `select id from restaurant_service_alerts
      where branch_id = $1 and dedupe_key = $2 and resolved_at is null`,
@@ -64,7 +66,7 @@ async function openAlert(client, branchId, alert) {
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [alertId, branchId, alert.kind, alert.level, alert.entityType, alert.entityId, alert.sessionId || null, alert.tableId || null, alert.dedupe, alert.detail],
   );
-  if (alert.duty) {
+  if (alert.duty && shouldNotifyAfterBaseline(options.baselineAt, alert.observedAt, options.notify !== false)) {
     await publishEvent(client, {
       branchId,
       kind: "service_escalation",
@@ -96,13 +98,14 @@ async function resolveMissing(client, branchId, kind, activeKeys) {
   return resolved;
 }
 
-export async function evaluateService(client, session) {
+export async function evaluateService(client, session, options = {}) {
   const duties = await dutiesOf(client, session.email, session.branchId);
   if (!manages(duties)) return { ok: false, reason: "role_forbidden" };
   const branchId = session.branchId;
   const policy = await policyMap(client, branchId);
   const now = Date.now();
   const counts = { opened: 0, resolved: 0, missingTime: 0, courseDelivery: "not_recorded" };
+  const alertOptions = { notify: options.notify, baselineAt: options.baselineAt };
 
   const sessions = (await client.query(
     `select s.id, s.table_id, s.created_at,
@@ -134,7 +137,7 @@ export async function evaluateService(client, session) {
         tableId: row.table_id,
         dedupe,
         detail: "Guests are seated and no order item is recorded.",
-      });
+      }, alertOptions);
       if (opened.created) counts.opened += 1;
     }
   }
@@ -168,7 +171,7 @@ export async function evaluateService(client, session) {
       const opened = await openAlert(client, branchId, {
         kind: "kitchen_accept", level: "watch", duty: null, entityType: "item", entityId: item.id,
         sessionId: item.session_id, tableId: item.table_id, dedupe, detail: "The item is still queued.",
-      });
+      }, alertOptions);
       if (opened.created) counts.opened += 1;
     }
     if ((item.status === "preparing" || item.status === "confirmed") && station === "food" && age >= policy.food_prep) {
@@ -177,7 +180,7 @@ export async function evaluateService(client, session) {
       const opened = await openAlert(client, branchId, {
         kind: "food_prep", level: "watch", duty: null, entityType: "item", entityId: item.id,
         sessionId: item.session_id, tableId: item.table_id, dedupe, detail: "Food preparation is past the configured threshold.",
-      });
+      }, alertOptions);
       if (opened.created) counts.opened += 1;
     }
     if ((item.status === "preparing" || item.status === "confirmed") && station === "drink" && age >= policy.drink_prep) {
@@ -186,7 +189,7 @@ export async function evaluateService(client, session) {
       const opened = await openAlert(client, branchId, {
         kind: "drink_prep", level: "watch", duty: null, entityType: "item", entityId: item.id,
         sessionId: item.session_id, tableId: item.table_id, dedupe, detail: "Drink preparation is past the configured threshold.",
-      });
+      }, alertOptions);
       if (opened.created) counts.opened += 1;
     }
     if (item.status === "ready") {
@@ -208,8 +211,9 @@ export async function evaluateService(client, session) {
           sessionId: item.session_id,
           tableId: item.table_id,
           dedupe,
+          observedAt: item.status_at,
           detail: level === "watch" ? "A ready dish has not been collected." : `Ready dish escalated to the ${level}.`,
-        });
+        }, alertOptions);
         if (opened.created) counts.opened += 1;
       }
     }
@@ -242,7 +246,7 @@ export async function evaluateService(client, session) {
       kind, level: "watch", duty: null, entityType: "event", entityId: row.id,
       sessionId: row.session_id, tableId: row.table_id, dedupe,
       detail: kind === "assist_ack" ? "Guest assistance has no acknowledgement." : "The bill request has no acknowledgement.",
-    });
+    }, alertOptions);
     if (opened.created) counts.opened += 1;
   }
   counts.resolved += await resolveMissing(client, branchId, "assist_ack", assist);
@@ -269,7 +273,7 @@ export async function evaluateService(client, session) {
       kind, level: "watch", duty: null, entityType: "task", entityId: task.id,
       tableId: task.table_id, dedupe,
       detail: cleaningTask ? "Cleaning is still open." : "An employee task is still open.",
-    });
+    }, alertOptions);
     if (opened.created) counts.opened += 1;
   }
   counts.resolved += await resolveMissing(client, branchId, "cleaning", cleaning);
@@ -299,10 +303,81 @@ export async function evaluateService(client, session) {
     const opened = await openAlert(client, branchId, {
       kind: "reservation_approach", level: "watch", duty: null, entityType: "reservation", entityId: row.id,
       tableId: row.table_id, dedupe, detail: "A booked reservation is inside the arrival window.",
-    });
+    }, alertOptions);
     if (opened.created) counts.opened += 1;
   }
   counts.resolved += await resolveMissing(client, branchId, "reservation_approach", due);
+
+  const courseRows = (await client.query(
+    `select i.course, i.course_source, i.status, i.status_at, o.session_id, s.table_id
+     from restaurant_order_items i
+     join restaurant_orders o on o.id = i.order_id
+     join restaurant_sessions s on s.id = o.session_id and s.status = 'open'
+     where i.branch_id = $1 and i.status <> 'cancelled'`,
+    [branchId],
+  )).rows;
+  const gaps = courseGaps(courseRows.map((row) => ({
+    course: row.course,
+    courseSource: row.course_source,
+    status: row.status,
+    statusAt: row.status_at,
+    sessionId: row.session_id,
+    tableId: row.table_id,
+  })));
+  counts.courseDelivery = gaps.status;
+  const incompleteCourses = new Set();
+  for (const group of gaps.incomplete) {
+    const dedupe = `course_incomplete:${group.sessionId}:${group.course}`;
+    incompleteCourses.add(dedupe);
+    const opened = await openAlert(client, branchId, {
+      kind: "course_incomplete",
+      level: "watch",
+      duty: null,
+      entityType: "session",
+      entityId: group.sessionId,
+      sessionId: group.sessionId,
+      tableId: group.tableId,
+      dedupe,
+      observedAt: group.oldest ? new Date(group.oldest).toISOString() : null,
+      detail: `${group.course} has served items and items that are not served. The course was recorded on the order.`,
+    }, alertOptions);
+    if (opened.created) counts.opened += 1;
+  }
+  counts.resolved += await resolveMissing(client, branchId, "course_incomplete", incompleteCourses);
+
+  await client.query(
+    `update restaurant_checklist_runs
+     set status = 'missed'
+     where branch_id = $1 and status = 'open'
+       and due_at < (date_trunc('day', now() at time zone 'Asia/Riyadh') at time zone 'Asia/Riyadh')`,
+    [branchId],
+  );
+  const checklistRuns = (await client.query(
+    `select r.id, r.due_at, t.name, t.escalate_seconds
+     from restaurant_checklist_runs r
+     join restaurant_checklist_templates t on t.id = r.template_id
+     where r.branch_id = $1 and r.status = 'open' and r.due_at < now()`,
+    [branchId],
+  )).rows;
+  const overdueLists = new Set();
+  for (const run of checklistRuns) {
+    const age = ageSeconds(run.due_at, now);
+    if (age == null || age < Number(run.escalate_seconds)) continue;
+    const dedupe = `checklist_overdue:${run.id}`;
+    overdueLists.add(dedupe);
+    const opened = await openAlert(client, branchId, {
+      kind: "checklist_overdue",
+      level: "supervisor",
+      duty: "supervisor",
+      entityType: "checklist",
+      entityId: run.id,
+      dedupe,
+      observedAt: run.due_at,
+      detail: `${run.name} is still open after its escalation time.`,
+    }, alertOptions);
+    if (opened.created) counts.opened += 1;
+  }
+  counts.resolved += await resolveMissing(client, branchId, "checklist_overdue", overdueLists);
 
   const alerts = (await client.query(
     `select id, kind, level, entity_type, entity_id, session_id, table_id, opened_at, resolved_at, assignee_email, detail
@@ -310,7 +385,7 @@ export async function evaluateService(client, session) {
      order by resolved_at nulls first, opened_at desc limit 80`,
     [branchId],
   )).rows;
-  return { ok: true, policy, counts, alerts, courseDelivery: "not_recorded" };
+  return { ok: true, policy, counts, alerts, courseDelivery: counts.courseDelivery };
 }
 
 export async function savePolicy(client, session, body) {
@@ -545,6 +620,10 @@ export async function serviceHealth(client, session) {
     foodics: "not_live",
     pendingAlerts: pending,
     rejectedPayments: failed,
+    monitor: (await client.query(
+      "select enabled, interval_seconds, baseline_at, last_run_at, last_error, paused_at from restaurant_service_monitor where branch_id = $1",
+      [session.branchId],
+    )).rows[0] || null,
   };
 }
 

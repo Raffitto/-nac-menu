@@ -149,35 +149,65 @@ export async function publishFromAction(client, session, action, payload, acted)
   }
   if (action === "markLeft") {
     const reservationId = Array.isArray(payload) ? payload[0] : payload?.reservationId;
-    const turnover = (Array.isArray(payload) ? payload[1] : payload?.turnover) === "cleaning" ? "cleaning" : "immediate";
     const sessionRow = (await client.query(
       "select id, table_id from restaurant_sessions where reservation_id = $1 order by revision desc limit 1",
       [reservationId],
     )).rows[0];
+    const clean = acted?.turnover === "cleaning";
     await publishEvent(client, {
       branchId,
       kind: "table_vacated",
       tableId: sessionRow?.table_id || null,
       sessionId: sessionRow?.id || null,
       dedupeKey: `table_vacated:${sessionRow?.id || reservationId}`,
-      payload: { turnover },
+      payload: { turnover: clean ? "cleaning" : "immediate" },
     });
-    if (turnover === "cleaning" && sessionRow?.table_id) {
-      await publishEvent(client, {
-        branchId,
-        kind: "table_cleaning_requested",
-        tableId: sessionRow.table_id,
-        sessionId: sessionRow.id,
-        dedupeKey: `table_cleaning_requested:${sessionRow.id}`,
-        payload: { tableId: sessionRow.table_id },
-      });
-      await createTask(client, session, {
-        kind: "clean_table",
-        tableId: sessionRow.table_id,
-        location: `Table ${sessionRow.table_id}`,
-        priority: "high",
-        notes: "Guest left. Clean the table.",
-      });
+    if (sessionRow?.id) {
+      const joined = (await client.query(
+        "select table_id from restaurant_session_tables where session_id = $1",
+        [sessionRow.id],
+      )).rows.map((row) => row.table_id);
+      const tableIds = [...new Set(joined.length ? joined : [sessionRow.table_id].filter(Boolean))];
+      for (const tableId of tableIds) {
+        let taskId = null;
+        if (clean) {
+          const existing = (await client.query(
+            `select id from restaurant_tasks
+             where branch_id = $1 and kind = 'clean_table' and table_id = $2
+               and status not in ('completed', 'cancelled')
+             limit 1`,
+            [branchId, tableId],
+          )).rows[0];
+          if (existing) {
+            taskId = existing.id;
+          } else {
+            const created = await createTask(client, session, {
+              kind: "clean_table",
+              tableId,
+              location: `Table ${tableId}`,
+              priority: "high",
+              notes: "Guest left. Clean the table.",
+            });
+            taskId = created.taskId || null;
+            await publishEvent(client, {
+              branchId,
+              kind: "table_cleaning_requested",
+              tableId,
+              sessionId: sessionRow.id,
+              dedupeKey: `table_cleaning_requested:${sessionRow.id}:${tableId}`,
+              payload: { tableId },
+            });
+          }
+          await client.query("select restaurant_set_table_hold($1, $2)", [tableId, "cleaning"]);
+        }
+        await client.query(
+          `insert into restaurant_turnover
+            (id, branch_id, session_id, table_id, phase, departed_at, cleaning_requested_at, ready_at, task_id)
+           values ($1, $2, $3, $4, $5, now(), case when $6 then now() else null end, case when $6 then null else now() end, $7)
+           on conflict (branch_id, session_id, table_id) do nothing`,
+          [`turn-${sessionRow.id}-${tableId}`, branchId, sessionRow.id, tableId, clean ? "cleaning" : "ready", clean, taskId],
+        );
+      }
     }
     return { ok: true };
   }
@@ -338,6 +368,12 @@ export async function changeTask(client, session, body) {
   );
   if (body.to === "completed" && task.kind === "clean_table" && task.table_id) {
     await client.query("select restaurant_mark_table_ready($1)", [task.table_id]);
+    await client.query(
+      `update restaurant_turnover
+       set phase = 'ready', ready_at = coalesce(ready_at, now())
+       where branch_id = $1 and table_id = $2 and ready_at is null`,
+      [session.branchId, task.table_id],
+    );
     await publishEvent(client, {
       branchId: session.branchId,
       kind: "table_ready",

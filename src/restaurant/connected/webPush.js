@@ -16,7 +16,10 @@
  */
 export const WEB_PUSH_STATUS = Object.freeze({
   enabled: false,
+  infrastructure: "employee subscription registry",
   standard: "Push API + VAPID",
+  delivery: "not_sent_without_vapid",
+  physicalDeviceVerified: false,
   foreground: "authenticated /events stream and inbox replay",
-  reason: "Background Web Push needs an installed PWA on Apple devices and a push server this local demo does not run.",
+  reason: "A signed-in employee can store a push subscription. This local process does not send it to a browser push service, and no physical device was verified.",
 });

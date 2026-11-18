@@ -2,9 +2,9 @@
 
 Read-only assessment on 18 November 2026. No merge, production deploy, production database change, or cross-project integration was performed.
 
-Starting point: local branch `feature/nac-os-4-guest`. NAC OS 4.2 checkpoint `19d2cde8`. NAC OS 4.3 adds service intelligence on the same local event tables. ChatGPT Work artifacts were not in this checkout and were not assumed.
+Starting point: local branch `feature/nac-os-4-guest`. NAC OS 4.3 checkpoint `63c2dbcf`. NAC OS 4.4 adds server-side monitoring, recorded courses, turnover, checklists, and handover on the same local tables. ChatGPT Work artifacts were not in this checkout and were not assumed.
 
-The machine-readable register is `docs/engineering/nac-os-4.3-inventory.json`. It lists local modules, flags, and environment variable names. It does not contain secret values.
+The machine-readable register is `docs/engineering/nac-os-4.4-inventory.json`. It lists local modules, flags, and environment variable names. It does not contain secret values. Production HACCP, checklist, inventory, staff, and Ask NAC modules stay authoritative. The local checklist engine does not replace them.
 
 ## Streams
 
@@ -27,6 +27,7 @@ The machine-readable register is `docs/engineering/nac-os-4.3-inventory.json`. I
 | Foodics | Import batches already in production. No live write. | Local catalogue lines keep `foodicsSku` null. |
 | Guest QR | Local demonstration codes only | Public menu QR and employee review QR stay separate. |
 | Service alerts, escalation, and staff timing | Local `restaurant_events`, `restaurant_tasks`, and `restaurant_service_alerts` | Do not score staff, and do not copy these rows into Ask NAC until a reviewed migration exists. |
+| HACCP, production checklists, and staff tasks | Production modules already in this repository | The local checklist and handover tables are a restaurant-demo engine. Do not replace production HACCP or staff tasks during unification. |
 
 ## What already overlaps
 

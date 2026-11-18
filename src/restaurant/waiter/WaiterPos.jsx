@@ -527,6 +527,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
           quantity: line.quantity,
           modifierIds: (line.modifiers || []).map((modifier) => modifier.id),
           instructions: line.instructions || "",
+          course: line.course,
           clientKey: line.localId,
         }], revisionRef.current);
         if (!latest?.ok) break;

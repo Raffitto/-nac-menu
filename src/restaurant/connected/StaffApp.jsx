@@ -149,9 +149,15 @@ export default function StaffApp() {
       {note ? <p role="status">{note}</p> : null}
       {tab === "home" && (
         <section>
-          <article className="staff-card">
-            <h2>Today</h2>
-            <p>{box?.unread || 0} unread · {(box?.tasks || []).filter((task) => task.status !== "completed" && task.status !== "cancelled").length} open tasks</p>
+          <article className="staff-card" aria-label="Needs attention">
+            <h2>Needs you</h2>
+            <p>{mine.filter((row) => !row.acked_at).length} to acknowledge · {(box?.tasks || []).filter((task) => task.status !== "completed" && task.status !== "cancelled" && (!task.assignee_email || task.assignee_email.toLowerCase() === session.email.toLowerCase())).length} of your open tasks</p>
+            {mine.filter((row) => !row.acked_at).slice(0, 3).map((row) => (
+              <p key={row.id}>{row.kind}{row.table_id ? ` · table ${row.table_id}` : ""}</p>
+            ))}
+            {(box?.tasks || []).filter((task) => task.status !== "completed" && task.status !== "cancelled").slice(0, 3).map((task) => (
+              <p key={task.id}>{task.kind} · {task.status}{task.table_id ? ` · table ${task.table_id}` : ""}</p>
+            ))}
           </article>
           {actor.duties?.includes("waiter") && (
             <article className="staff-card">
