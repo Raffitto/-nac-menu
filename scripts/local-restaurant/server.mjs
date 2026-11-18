@@ -45,6 +45,7 @@ import {
 } from "./serviceIntelligence.mjs";
 import { paymentRejectionAudited, recordedCourse } from "../../src/restaurant/connected/serviceMetrics.js";
 import { FEATURE_FLAGS, flagEnabled } from "../../src/restaurant/platform/featureFlags.js";
+import { handlePhase2 } from "./phase2.mjs";
 import {
   acknowledgeHandover,
   completeChecklistItem,
@@ -210,6 +211,7 @@ function presentItem(item) {
     course: item.course_source === "recorded" ? item.course : null,
     courseSource: item.course_source || null,
     allergyAlert: item.allergy_alert,
+    billId: item.bill_id || null,
     station: item.station_code || null,
     stationName: item.station_name || null,
     routing: snapshotted ? (item.station_code ? "routed" : "unassigned") : "not_recorded",
@@ -2267,6 +2269,8 @@ export async function handleNodeRequest(req, res) {
           if (body.action === "registerPush") return registerPush(client, session, body);
           if (body.action === "revokePush") return revokePush(client, session, body);
           if (body.action === "queuePush") return queuePushAttempt(client, session, body);
+          const phase2 = await handlePhase2(client, session, body);
+          if (phase2) return phase2;
           if (body.action === "flags") {
             let overrides = {};
             try {

@@ -30,7 +30,7 @@ function hash(value) {
 }
 
 function newCode() {
-  return randomBytes(9).toString("base64url");
+  return randomBytes(18).toString("base64url");
 }
 
 function privateLanHost(value) {
@@ -303,7 +303,7 @@ async function seatCheckout(deps, checkout, key) {
     return deps.act(client, host, "seatParty", [reservation.id, checkout.table_id, []]);
   });
   if (seatedParty?.ok === false || !seatedParty?.sessionId) return refused(seatedParty?.reason || "seat_failed");
-  const joinCode = newCode().slice(0, 8);
+  const joinCode = newCode();
   await deps.withStaff(host, checkout.branch_id, (client) => client.query(
     `update restaurant_guest_checkouts
      set session_id = $2, status = 'seated', join_code_hash = $3, hold_until = null

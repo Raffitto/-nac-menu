@@ -12,6 +12,7 @@
     { "order": 7, "source": "scripts/local-restaurant/billingRounds.sql" },
     { "order": 8, "source": "scripts/local-restaurant/serviceIntelligence.sql" },
     { "order": 9, "source": "scripts/local-restaurant/serviceAutomation.sql" },
-    { "order": 10, "source": "scripts/local-restaurant/platformFlags.sql", "note": "Omit the Khobar demo inserts in production. No row means off." }
+    { "order": 10, "source": "scripts/local-restaurant/platformFlags.sql", "note": "Omit the Khobar demo inserts in production. No row means off." },
+    { "order": 11, "source": "scripts/local-restaurant/phase2.sql", "note": "Guest facts, favorites, pairings, remakes, and merge audit. No guest rows are inserted." }
   ]
 }

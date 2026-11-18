@@ -6,6 +6,7 @@ import { serviceDateValue as dateValue, shiftServiceDate } from "./floorLayout";
 import { DEFAULT_SHIFTS, activeLayout } from "./layoutDocument";
 import { hostTables } from "./floorLayout";
 import { floorPhase, recommendTables, recommendTableCombos } from "./seatingAdvice";
+import { waitRange } from "../pro/operations";
 import { canBookParty, combinedSeatsFit, slotInventory } from "./bookingInventory";
 import { KHOBAR_TABLES } from "../layouts/khobarFloor";
 import {
@@ -1302,6 +1303,7 @@ export default function HostWorkspace({ restaurant, dispatch, report, screen, se
                     </button>
                   ))}
                   {seating.skippedUnverified > 0 && <p>{seating.skippedUnverified} open tables have unverified capacity and are not recommended.</p>}
+                  <p>Estimated wait is not calculated. Turnover samples recorded: {waitRange([]).samples}. Five completed turns are required.</p>
                 </section>
               )}
               {walkCard && (

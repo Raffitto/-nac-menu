@@ -89,6 +89,10 @@ export function devAct(action, payload, expectedRevision) {
   return request("/act", { action, payload, expectedRevision });
 }
 
+export function devIntelligence(body) {
+  return request("/connected/intelligence", body);
+}
+
 export async function devManagerAct(action, payload) {
   const base = restaurantApiBase();
   if (!base) return { ok: false, reason: "service_unavailable" };

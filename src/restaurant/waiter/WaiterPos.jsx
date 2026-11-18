@@ -13,6 +13,7 @@ import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { khobarCatalogueLines, menuFromLines } from "./catalogueView";
 import {
   devAct,
+  devIntelligence,
   devDemoLogin,
   devListen,
   devLogin,
@@ -169,6 +170,8 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [categoryId, setCategoryId] = useState(null);
   const [sectionId, setSectionId] = useState(null);
   const [query, setQuery] = useState("");
+  const [favorites, setFavorites] = useState([]);
+  const [pairings, setPairings] = useState([]);
   const [composer, setComposer] = useState(null);
   const [sheet, setSheet] = useState(null);
   const [ticketOpen, setTicketOpen] = useState(false);
@@ -179,6 +182,17 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
 
   const localStore = resolveStorage(storage, "local");
   const clocks = resolveStorage(clockStorage, "session");
+
+  useEffect(() => {
+    if (!databaseMode) return undefined;
+    devIntelligence({ action: "favorites" }).then((result) => {
+      if (result?.ok) setFavorites(result.itemIds || []);
+    });
+    devIntelligence({ action: "pairings" }).then((result) => {
+      if (result?.ok) setPairings(result.pairings || []);
+    });
+    return undefined;
+  }, [databaseMode]);
 
   useEffect(() => {
     if (now != null) {
@@ -351,8 +365,8 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const recentNames = new Set((order?.items || []).map((item) => String(item.name || "").trim().toLowerCase()));
   const orderableLines = dedupeOrderableLines(catalogueLines);
   const results = needle
-    ? rankProducts(orderableLines, { query: needle, recentIds })
-    : rankProducts(orderableLines, { query: "", recentIds, limit: 12 }).filter((line) => line.recent && recentNames.has(String(line.name || "").trim().toLowerCase()));
+    ? rankProducts(orderableLines, { query: needle, recentIds, favorites })
+    : rankProducts(orderableLines, { query: "", recentIds, favorites, limit: 12 }).filter((line) => (line.recent && recentNames.has(String(line.name || "").trim().toLowerCase())) || line.favorite);
 
   function openOrder(tableId) {
     setActiveTableId(tableId);
@@ -473,7 +487,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       name: composer.line.name,
       quantity: priced.quantity,
       modifiers: priced.modifiers,
-      instructions: composer.instructions.trim().slice(0, 140),
+      instructions: [composer.allergy ? `Allergy: ${composer.allergy.trim()}` : "", composer.instructions.trim()].filter(Boolean).join(". ").slice(0, 140),
       course: composer.course || activeCourse,
       held: composer.held === true,
       seat: seated.seat,
@@ -708,6 +722,35 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     bump();
     setSheet(null);
     setNotice(result.ok ? "Marked served." : noticeFor(result.reason));
+  }
+
+  function repeatSent(item) {
+    const source = orderableLines.find((line) => line.itemId === item.itemId) || orderableLines.find((line) => line.name === item.name);
+    if (!source || source.unavailable || source.available === false) {
+      setNotice("That product cannot be repeated.");
+      return;
+    }
+    const priced = stagedPrice(source, [], item.quantity || 1);
+    if (!priced) {
+      setNotice("That product cannot be repeated.");
+      return;
+    }
+    addStaged({
+      localId: `draft-${draftSeq.current++}`,
+      itemId: source.itemId,
+      name: source.name,
+      quantity: priced.quantity,
+      modifiers: priced.modifiers,
+      instructions: "",
+      course: item.course || activeCourse,
+      held: false,
+      seat: null,
+      price: priced.price,
+      unitPrice: priced.price / priced.quantity,
+      categorySlug: source.categorySlug || null,
+      station: resolveStation(source).station,
+    });
+    setNotice("Repeated onto the check. It is not sent until you send it.");
   }
 
   function openProduct(line) {
@@ -1040,12 +1083,15 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                                 );
                               })()}
                               {courseMap[item.id] ? <span className="pos-course-pill">{courseMap[item.id]}</span> : null}
-                              <span className="pos-sent">{item.routing === "unassigned"
+                              <span className="pos-sent">{item.billId && state.bills?.some((bill) => bill.id === item.billId && bill.finalizedAt) ? "Paid" : "Outstanding"} · {item.routing === "unassigned"
                                 ? "Pending Routing"
                                 : `${item.stationName || stationLabel(item.station)} · ${kitchenLabel(ticket, item.status)}`}</span>
                             </span>
                             <span className="pos-price">{posMoney(orderLineSummary(item).total)}</span>
                           </button>
+                          <span className="pos-line-edit">
+                            <button type="button" onClick={() => repeatSent(item)}>Repeat</button>
+                          </span>
                         </li>
                       ))}
                       {staged.length === 0 && (order?.items.length || 0) === 0 && (
@@ -1305,6 +1351,10 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
               <button type="button" aria-label="Increase quantity" onClick={() => setComposer((current) => ({ ...current, quantity: Math.min(99, current.quantity + 1) }))}>+</button>
             </div>
             <label className="pos-name">
+              Allergy for this item
+              <input value={composer.allergy || ""} onChange={(event) => setComposer((current) => ({ ...current, allergy: event.target.value.slice(0, 40) }))} />
+            </label>
+            <label className="pos-name">
               Item note
               <textarea
                 rows={2}
@@ -1331,6 +1381,15 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                 </button>
               ))}
             </div>
+            {databaseMode && (
+              <button type="button" onClick={async () => {
+                const result = await devIntelligence({ action: "toggleFavorite", itemId: composer.line.itemId });
+                if (result?.ok) setFavorites(result.itemIds || []);
+              }}>{favorites.includes(composer.line.itemId) ? "Remove favorite" : "Save favorite"}</button>
+            )}
+            {pairings.filter((row) => row.from_name === composer.line.name).map((row) => (
+              <p key={`${row.to_name}-${row.evidence}`}>Suggestion: {row.to_name}. {row.evidence === "manager_configured" ? "Configured by a manager." : `Recorded ${row.support_count} times.`} Not added.</p>
+            ))}
             <div className="pos-composer-actions">
               <button type="button" className="pos-cancel" onClick={() => setComposer(null)}>Cancel</button>
               <button type="button" onClick={commitComposer}>{composer.localId ? "Update item" : "Add to order"}</button>

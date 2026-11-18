@@ -1,11 +1,11 @@
 {
   "generation": "5.0",
-  "phase": 1,
+  "phase": 2,
   "checkpointParent": "6ef3faf08f2c36d3e55a95ad21835f0787e0b70a",
   "grandUnification": false,
   "modules": [
-    { "id": "pos-speed", "status": "partial", "files": ["src/restaurant/pro/posSpeed.js", "src/restaurant/waiter/WaiterPos.jsx"] },
-    { "id": "guest-intelligence", "status": "logic-only", "files": ["src/restaurant/pro/guestProfile.js"] },
+    { "id": "pos-speed", "status": "partial", "files": ["src/restaurant/pro/posSpeed.js", "src/restaurant/waiter/WaiterPos.jsx", "scripts/local-restaurant/phase2.mjs"] },
+    { "id": "guest-intelligence", "status": "partial", "files": ["src/restaurant/pro/operations.js", "src/restaurant/connected/StaffApp.jsx"] },
     { "id": "reservations", "status": "existing", "files": ["src/restaurant/service/seatingAdvice.js"] },
     { "id": "kitchen-priority", "status": "logic-only", "files": ["src/restaurant/pro/commercial.js"] },
     { "id": "upsell", "status": "logic-only", "files": ["src/restaurant/pro/commercial.js"] },

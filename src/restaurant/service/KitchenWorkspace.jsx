@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { orderLineSummary, stationLabel } from "../waiter/posActions";
+import { devIntelligence } from "../devApi/client";
 import {
   dedupeTickets,
   formatElapsed,
@@ -82,6 +83,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
   });
   const [stationCode, setStationCode] = useState(views.keys().next().value || "kitchen");
   const [pendingTicket, setPendingTicket] = useState("");
+  const [remakeMessage, setRemakeMessage] = useState("");
   const selected = stationCode === "unassigned" || views.has(stationCode) ? stationCode : "kitchen";
   const visibleTickets = tickets.filter((ticket) => viewCode(ticket.station) === selected);
 
@@ -101,6 +103,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
           <p role="alert">{duplicates} duplicate ticket ids were hidden. The service keeps one ticket per order.</p>
         )}
         {ready && <button type="button" onClick={() => onRole("waiter")}>Continue to waiter</button>}
+        {remakeMessage && <p role="status">{remakeMessage}</p>}
       </header>
       <div className="svc-kds" data-testid="kitchen-board">
         {selected === "unassigned" && (
@@ -121,6 +124,12 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                   {summary.addons.map((modifier) => <p key={modifier.id}>Add-on: {modifier.name}</p>)}
                   {summary.instructions ? <p>Special instructions: {summary.instructions}</p> : null}
                   {item.allergyAlert ? <p>Allergy: {item.allergyAlert}</p> : null}
+                  <button type="button" onClick={async () => {
+                    const reason = window.prompt("Why is this item being remade?");
+                    if (!reason) return;
+                    const result = await devIntelligence({ action: "requestRemake", itemId: item.id, reason });
+                    setRemakeMessage(result?.ok ? "Remake recorded. No charge was added." : "Remake was not recorded.");
+                  }}>Request remake</button>
                   {canRoute && <RouteControl item={item} stations={state.stations || []} dispatch={dispatch} />}
                 </article>
               );

@@ -46,6 +46,10 @@ export default function StaffApp() {
   const [query, setQuery] = useState("");
   const [appearance, setAppearance] = useState(() => window.localStorage.getItem("nac-staff-appearance") || "dark");
   const [flags, setFlags] = useState(null);
+  const [guestQuery, setGuestQuery] = useState("");
+  const [guests, setGuests] = useState(null);
+  const [guestDetail, setGuestDetail] = useState(null);
+  const [revenue, setRevenue] = useState(null);
 
   useEffect(() => {
     const link = document.querySelector("link[rel='manifest']");
@@ -138,6 +142,7 @@ export default function StaffApp() {
 
   const actor = box?.actor || { duties: [], email: session.email, branchId: session.branchId };
   const manages = actor.duties?.includes("manager") || actor.duties?.includes("supervisor");
+  const guestDesk = manages || session.role === "host" || actor.duties?.includes("receptionist");
   const needle = query.trim().toLowerCase();
   const mine = (box?.notifications || []).filter((row) => String(row.email).toLowerCase() === session.email.toLowerCase() && (!needle || `${row.kind} ${row.table_id || ""}`.toLowerCase().includes(needle)));
 
@@ -158,7 +163,43 @@ export default function StaffApp() {
           setAppearance(next);
         }}>{appearance === "dark" ? "Light appearance" : "Dark appearance"}</button>
         {manages && <button type="button" onClick={async () => setFlags(await post("/connected/intelligence", { action: "flags" }, session.token))}>Feature flags</button>}
+        {guestDesk && <button type="button" onClick={async () => setGuests(await post("/connected/intelligence", { action: "searchGuests", query: guestQuery }, session.token))}>Guests</button>}
+        {manages && <button type="button" onClick={async () => setRevenue(await post("/connected/intelligence", { action: "revenue" }, session.token))}>Revenue</button>}
       </header>
+      {guests?.ok && (
+        <article className="staff-card" aria-label="Guest directory">
+          <h2>Guests</h2>
+          <p>Synthetic local profiles. Spend stays hidden unless you are a manager.</p>
+          <label>Find a guest
+            <input aria-label="Find a guest" value={guestQuery} onChange={(event) => setGuestQuery(event.target.value)} />
+          </label>
+          <button type="button" onClick={async () => setGuests(await post("/connected/intelligence", { action: "searchGuests", query: guestQuery }, session.token))}>Search guests</button>
+          {guests.guests.slice(0, 12).map((guest) => (
+            <button key={guest.id} type="button" onClick={async () => setGuestDetail(await post("/connected/intelligence", { action: "guestProfile", guestId: guest.id }, session.token))}>{guest.name}{guest.vip ? ` · ${guest.vip}` : ""}</button>
+          ))}
+          {guestDetail?.ok && (
+            <div>
+              <h3>{guestDetail.profile.name}</h3>
+              <p>Visits {guestDetail.profile.visits ?? "not shown"} · No-shows {guestDetail.profile.noShows ?? "not shown"}</p>
+              <p>Spend {guestDetail.profile.spendStatus === "hidden" ? "hidden" : guestDetail.profile.spendStatus === "simulated_payments" ? `${(guestDetail.profile.spendMinor / 100).toFixed(2)} SAR simulated` : "not recorded"}</p>
+              {Object.entries(guestDetail.profile.recorded).map(([key, value]) => <p key={key}>{key}: {value}</p>)}
+              <p>Frequent dishes are {guestDetail.profile.inferredLabel}. {guestDetail.profile.inferredDishes.map((dish) => `${dish.name} ${dish.times}`).join(", ") || "None recorded."}</p>
+            </div>
+          )}
+        </article>
+      )}
+      {revenue?.ok && (
+        <article className="staff-card" aria-label="Revenue">
+          <h2>Revenue</h2>
+          <p>{revenue.definition}</p>
+          <p>Source {revenue.provenance}. {revenue.simulated ? "These payments are simulated." : "A non-simulated payment is included."}</p>
+          <p>Food cost {revenue.foodCostStatus}.</p>
+          {revenue.hours.length === 0 && <p>No payment hours are recorded.</p>}
+          <p>Latest recorded hours. Earlier hours are not listed on this card.</p>
+          {revenue.hours.slice(-6).map((hour) => <p key={hour.hour}>{hour.hour}: {(hour.amountMinor / 100).toFixed(2)} SAR · {hour.count} payments</p>)}
+          {revenue.adjustmentCounts.map((row) => <p key={row.kind}>{row.kind}: {row.count}</p>)}
+        </article>
+      )}
       {flags?.ok && (
         <article className="staff-card" aria-label="Feature flags">
           <h2>Feature flags</h2>

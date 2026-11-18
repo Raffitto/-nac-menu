@@ -12,7 +12,13 @@ Phase 1 of local development. This is not a claim that NAC matches any commercia
 | Square | Toast comparison page only | Course management is described as a higher Square plan. Not confirmed on a Square page in this pass. |
 | Oracle Simphony | [POS page](https://www.oracle.com/food-beverage/restaurant-pos-systems/simphony-pos/) | Central menu, channel availability, KDS across order channels. |
 | Lightspeed | [O-Series courses](https://o-series-support.lightspeedhq.com/hc/en-us/articles/31329455138203-Setting-up-courses) | Automatic or manual courses and a call-away action. |
-| OpenTable, Resy, Tock, Odoo, MarketMan, Restaurant365, Crunchtime | Not opened in this pass | Capabilities are not marked verified. |
+| OpenTable | [CRM](https://www.opentable.com/restaurant-solutions/products/relationship-management/), [platform](https://www.opentable.com/restaurant-solutions/our-solutions/) | Reservations, waitlist, guest profiles, automated tags, email. Network-wide guest data is their claim. |
+| Resy | [Reservations](https://resy.com/join/reservations/), [guest data](https://resy.com/join/guest-data/) | Profiles, spend, tags, waitlist, Notify for cancellations. |
+| Tock | Not opened as a primary page in this pass | Not marked verified. |
+| Odoo POS Restaurant | [Feature list](https://www.odoo.com/app/point-of-sale-restaurant-features) | Search, courses, floor plans, preparation display, product snooze. LGPL product. Not imported. |
+| MarketMan | [Platform](https://www.marketman.com/platform) | Inventory, recipes, purchasing, invoice capture. |
+| Restaurant365 | [Documentation home](https://docs.restaurant365.com/) | Accounting, inventory, forecasting, labor, POS sales import. |
+| Crunchtime | [Inventory](https://www.crunchtime.com/inventory-management), [forecasting](https://www.crunchtime.com/restaurant-forecasting) | Recipes, counts, prep suggestions, AI forecast claims. |
 
 Open-source acceleration was not adopted. Earlier research already rejected importing Medusa, Saleor, ERPNext, Odoo, and Fineract. No new repository was cloned.
 
