@@ -25,30 +25,25 @@
     "qrcode": "^1.5.4",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
-    "react-scripts": "5.0.1",
     "recharts": "^3.8.1",
     "web-vitals": "^2.1.4",
     "xlsx": "^0.18.5"
   },
   "scripts": {
-    "start": "react-scripts start",
+    "start": "vite --port 4196",
     "prebuild": "node scripts/generate-build-id.js",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
+    "build": "vite build",
+    "test": "jest",
     "verify:focused": "node scripts/verify-focused.mjs",
     "verify:nac": "node scripts/verify-focused.mjs",
     "verify:release": "node scripts/verify-focused.mjs && CI=true npm run build",
-    "eject": "react-scripts eject",
     "supabase:link": "supabase link",
     "supabase:push": "supabase db push",
     "supabase:migration:new": "supabase migration new",
     "test:edge": "deno test --no-check --deny-net --allow-env --allow-read --import-map=tests/edge-functions/import_map.json tests/edge-functions/"
   },
   "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
+    "extends": []
   },
   "browserslist": {
     "production": [
@@ -63,6 +58,14 @@
     ]
   },
   "devDependencies": {
-    "playwright": "^1.56.1"
+    "@vitejs/plugin-react": "^4.7.0",
+    "babel-jest": "27.5.1",
+    "babel-preset-react-app": "10.1.0",
+    "identity-obj-proxy": "3.0.0",
+    "jest": "27.5.1",
+    "jest-environment-jsdom": "27.5.1",
+    "playwright": "^1.56.1",
+    "react-app-polyfill": "3.0.0",
+    "vite": "^6.4.6"
   }
 }

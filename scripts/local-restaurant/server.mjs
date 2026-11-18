@@ -49,6 +49,13 @@ import { handlePhase2 } from "./phase2.mjs";
 import { handlePhase3 } from "./phase3.mjs";
 import { handlePhase4 } from "./phase4.mjs";
 import { handlePhase5 } from "./phase5.mjs";
+import { handleSecurityAction, revokeCurrentDevSession } from "./securityActions.mjs";
+import {
+  DEV_SESSION_LOOKUP_SQL,
+  ownerAuthorized,
+  passwordLoginLimited,
+  publicHealthBody,
+} from "../../src/restaurant/security/accessControls.js";
 import {
   acknowledgeHandover,
   completeChecklistItem,
@@ -474,15 +481,6 @@ async function handleGuest(res, pathname, body, req) {
     return true;
   }
   return false;
-}
-
-function limitedLogin(email) {
-  const key = String(email || "").toLowerCase();
-  const now = Date.now();
-  const recent = (loginAttempts.get(key) || []).filter((at) => now - at < 60000);
-  recent.push(now);
-  loginAttempts.set(key, recent);
-  return recent.length > 30;
 }
 
 function send(res, status, body) {
@@ -1845,7 +1843,7 @@ async function act(client, email, action, payload, branchId, role) {
     return { ok: true, demoReset: true, paymentCaptured: false, production: false };
   }
   if (action === "setRestaurantPilot") {
-    if (!OWNER_EMAILS.has(String(email || "").toLowerCase())) throw new Error("owner_required");
+    if (!ownerAuthorized(email, OWNER_EMAILS)) throw new Error("owner_required");
     const saved = (await client.query(
       "select restaurant_pilot_enabled, guest_ordering_enabled, guest_payments_enabled from restaurant_set_pilot_mode($1, $2)",
       [payload?.branchId, payload?.enabled === true],
@@ -1853,7 +1851,7 @@ async function act(client, email, action, payload, branchId, role) {
     return { ok: true, ...saved, paymentCaptured: false };
   }
   if (action === "setOwnerControls") {
-    if (!OWNER_EMAILS.has(String(email || "").toLowerCase())) throw new Error("owner_required");
+    if (!ownerAuthorized(email, OWNER_EMAILS)) throw new Error("owner_required");
     const saved = (await client.query(
       "select guest_ordering_enabled, guest_payments_enabled from restaurant_set_owner_controls($1, $2, $3)",
       [payload?.branchId, payload?.guestOrdering === true, payload?.guestPayments === true],
@@ -1945,16 +1943,6 @@ async function act(client, email, action, payload, branchId, role) {
   throw new Error("action_not_in_development_api");
 }
 
-const authFailures = new Map();
-
-function limitedAuth(key) {
-  const now = Date.now();
-  const recent = (authFailures.get(key) || []).filter((stamp) => now - stamp < 60000);
-  recent.push(now);
-  authFailures.set(key, recent);
-  return recent.length > 60;
-}
-
 export async function handleNodeRequest(req, res) {
   res.reqOrigin = browserOrigin(req.headers.origin);
   if (req.method === "OPTIONS") {
@@ -2025,14 +2013,11 @@ export async function handleNodeRequest(req, res) {
     }
     if (url.pathname === "/health") {
       const ping = await appPool.query("select 1 as ok");
-      send(res, 200, {
-        ok: ping.rows[0].ok === 1,
-        database: process.env.RESTAURANT_AUTH_MODE === "supabase" ? "supabase" : "local",
-        production: false,
-        db: "up",
+      send(res, 200, publicHealthBody({
+        databaseUp: ping.rows[0].ok === 1,
+        authMode: process.env.RESTAURANT_AUTH_MODE,
         demo: localDemoBypass(),
-        realtime: process.env.RESTAURANT_AUTH_MODE === "supabase" ? "poll" : "events",
-      });
+      }));
       return;
     }
     if (process.env.RESTAURANT_AUTH_MODE === "supabase" && (url.pathname === "/login" || url.pathname.startsWith("/passkey/"))) {
@@ -2058,7 +2043,7 @@ export async function handleNodeRequest(req, res) {
       return;
     }
     if (url.pathname === "/login" && req.method === "POST") {
-      if (limitedLogin(body.email)) {
+      if (passwordLoginLimited(loginAttempts, body.email)) {
         send(res, 429, { ok: false, reason: "rate_limited" });
         return;
       }
@@ -2148,7 +2133,8 @@ export async function handleNodeRequest(req, res) {
       return;
     }
     const ownerControl = url.pathname === "/act" && (body.action === "setRestaurantPilot" || body.action === "setOwnerControls");
-    if (url.pathname !== "/logout" && !ownerControl && !(await branchPilotEnabled(session.branchId))) {
+    const sessionRevoke = url.pathname === "/act" && body.action === "revokeSession";
+    if (url.pathname !== "/logout" && !sessionRevoke && !ownerControl && !(await branchPilotEnabled(session.branchId))) {
       send(res, 403, { ok: false, reason: "pilot_disabled", paymentCaptured: false });
       return;
     }
@@ -2217,11 +2203,13 @@ export async function handleNodeRequest(req, res) {
       return;
     }
     if (url.pathname === "/logout" && req.method === "POST") {
-      await appPool.query(
-        "update restaurant_dev_sessions set revoked_at = now() where token_hash = $1 and revoked_at is null",
-        [hashToken(token)],
-      );
+      await revokeCurrentDevSession(appPool, hashToken(token));
       send(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === "/act" && body.action === "revokeSession" && req.method === "POST") {
+      const revoked = await revokeCurrentDevSession(appPool, hashToken(token));
+      send(res, revoked.ok ? 200 : 403, revoked);
       return;
     }
     if (url.pathname === "/state") {
@@ -2275,6 +2263,8 @@ export async function handleNodeRequest(req, res) {
           if (body.action === "registerPush") return registerPush(client, session, body);
           if (body.action === "revokePush") return revokePush(client, session, body);
           if (body.action === "queuePush") return queuePushAttempt(client, session, body);
+          const secured = await handleSecurityAction(client, session, body);
+          if (secured) return secured;
           const phase2 = await handlePhase2(client, session, body);
           if (phase2) return phase2;
           const phase3 = await handlePhase3(client, session, body);
@@ -2360,8 +2350,6 @@ export async function handleNodeRequest(req, res) {
 }
 
 async function loadSupabaseSession(token, headers) {
-  const ip = String(headers["x-nf-client-connection-ip"] || headers["x-forwarded-for"] || "local").split(",")[0].trim();
-  if (limitedAuth(ip)) return { error: "rate_limited" };
   const user = await verifySupabaseAccessToken(token);
   if (!user?.email) return null;
   const grants = (await appPool.query(
@@ -2377,16 +2365,9 @@ async function loadSupabaseSession(token, headers) {
 async function loadSession(token, headers = {}) {
   if (process.env.RESTAURANT_AUTH_MODE === "supabase") return loadSupabaseSession(token, headers);
   if (!token) return null;
-  const row = (await appPool.query(
-    `select s.email, s.role, s.branch_id
-     from restaurant_dev_sessions s
-     join restaurant_staff_grants g
-       on lower(g.email) = lower(s.email) and g.role = s.role and g.branch_id = s.branch_id and g.revoked_at is null
-     where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now()`,
-    [hashToken(token)],
-  )).rows[0];
+  const row = (await appPool.query(DEV_SESSION_LOOKUP_SQL, [hashToken(token)])).rows[0];
   if (!row) return null;
-  return { email: row.email, role: row.role, branchId: row.branch_id };
+  return { email: row.email, role: row.role, branchId: row.branch_id, tokenHash: row.token_hash };
 }
 
 export async function ensureRestaurantPool() {

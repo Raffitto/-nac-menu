@@ -127,7 +127,10 @@ language sql
 security definer
 set search_path = public
 as $$
-  select * from public.restaurant_guest_checkouts where join_code_hash = p_hash and session_id is not null
+  select * from public.restaurant_guest_checkouts
+  where join_code_hash = p_hash
+    and session_id is not null
+    and (join_code_expires_at is null or join_code_expires_at > now())
 $$;
 
 grant execute on function public.restaurant_lookup_table_code(text) to nac_restaurant_api;

@@ -35,8 +35,8 @@ const defaults = [
 ];
 const files = extra.length ? extra : defaults;
 const result = spawnSync(
-  "npx",
-  ["react-scripts", "test", "--watchAll=false", ...files],
-  { stdio: "inherit", env: process.env },
+  "npm",
+  ["test", "--", "--watchAll=false", "--forceExit", ...files],
+  { stdio: "inherit", env: { ...process.env, CI: "true" } },
 );
 process.exit(result.status ?? 1);

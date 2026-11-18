@@ -41,7 +41,7 @@
     Cache-Control = "no-cache, no-store, must-revalidate"
     Pragma = "no-cache"
 
-# Hashed CRA assets are immutable
+# Hashed build assets are immutable
 [[headers]]
   for = "/static/*"
   [headers.values]

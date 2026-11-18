@@ -4,7 +4,7 @@ Phase 5 workstreams are in isolated worktrees and are not accepted yet. A passin
 
 | Workstream | Status | Evidence expected |
 | --- | --- | --- |
-| Security and toolchain | In progress | Before-and-after audit, kept or reverted Vite migration, login limit, session revoke |
+| Security and toolchain | Implemented, automated tests passed, not independently accepted | Worktree `ee58940b`. Vite replaces Create React App. Production audit fell from 4 critical and 35 high to 1 critical and 7 high. `pdfjs-dist` 3.11.174 and `xlsx` 0.18.5 remain high. |
 | Reservations and guest CRM | Implemented, automated tests passed, not independently accepted | Worktree `fe42f9b6`. Drag, conflict, duration, source, VIP, and a rolled-back synthetic merge are tested. The live board was not clicked. |
 | POS, kitchen, expediter | Implemented, automated tests passed, not independently accepted | Worktree `a67868c5`. Repeats stage at the current price. Remake, transfer, collect, and deliver do not add a charge. The service journey was not clicked in the browser. |
 | Commercial intelligence | Implemented, automated tests passed, not independently accepted | Worktree `98391a5e`. Synthetic collections are 270.00 SAR and are not recognized revenue. Live covers, turns, and outstanding stay blank. |
