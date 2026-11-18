@@ -5,6 +5,7 @@ import { DUTY_LABELS, canChangeTask } from "./routing";
 import { WEB_PUSH_STATUS } from "./webPush";
 import LiveCommand from "./LiveCommand";
 import RestaurantSettings from "./RestaurantSettings";
+import CommercialWorkspace from "./CommercialWorkspace";
 import ServiceIntelligence from "./ServiceIntelligence";
 import "./staff.css";
 
@@ -50,9 +51,6 @@ export default function StaffApp() {
   const [guestQuery, setGuestQuery] = useState("");
   const [guests, setGuests] = useState(null);
   const [guestDetail, setGuestDetail] = useState(null);
-  const [revenue, setRevenue] = useState(null);
-  const [revenueFrom, setRevenueFrom] = useState("");
-  const [revenueTo, setRevenueTo] = useState("");
   const [forecast, setForecast] = useState(null);
   const [automation, setAutomation] = useState(null);
   const [assumptions, setAssumptions] = useState(null);
@@ -170,7 +168,6 @@ export default function StaffApp() {
         }}>{appearance === "dark" ? "Light appearance" : "Dark appearance"}</button>
         {manages && <button type="button" onClick={async () => setFlags(await post("/connected/intelligence", { action: "flags" }, session.token))}>Feature flags</button>}
         {guestDesk && <button type="button" onClick={async () => setGuests(await post("/connected/intelligence", { action: "searchGuests", query: guestQuery }, session.token))}>Guests</button>}
-        {manages && <button type="button" onClick={async () => setRevenue(await post("/connected/intelligence", { action: "commercial", from: revenueFrom, to: revenueTo }, session.token))}>Revenue</button>}
         {manages && <button type="button" onClick={async () => setForecast(await post("/connected/intelligence", { action: "forecast" }, session.token))}>Forecast</button>}
         {manages && <button type="button" onClick={async () => setAutomation(await post("/connected/intelligence", { action: "listAutomations" }, session.token))}>Autopilot</button>}
         {manages && <button type="button" onClick={async () => setAssumptions(await post("/connected/intelligence", { action: "branchAssumptions" }, session.token))}>Restaurant settings</button>}
@@ -201,30 +198,7 @@ export default function StaffApp() {
           )}
         </article>
       )}
-      {revenue?.ok && (
-        <article className="staff-card" aria-label="Revenue">
-          <h2>Revenue</h2>
-          <label>From <input aria-label="Revenue from" type="date" value={revenueFrom} onChange={(event) => setRevenueFrom(event.target.value)} /></label>
-          <label>To <input aria-label="Revenue to" type="date" value={revenueTo} onChange={(event) => setRevenueTo(event.target.value)} /></label>
-          <p>Period {revenue.periodLabel}. Item sales are not recognized revenue. {revenue.itemSalesStatus}. {revenue.itemSalesMinor == null ? "A line amount is missing, so the total is not shown." : `${(revenue.itemSalesMinor / 100).toFixed(2)} SAR on recorded lines.`}</p>
-          <p>{revenue.hoursDefinition} Latest recorded hours are listed. Earlier hours stay in the collected total.</p>
-          {(revenue.hours || []).slice(-8).map((hour) => (
-            <p key={hour.hour}>{hour.hour}: {(hour.amountMinor / 100).toFixed(2)} SAR · {hour.count} payments</p>
-          ))}
-          <p>Collected payments {revenue.collectedMinor == null ? "are missing an amount." : `${(revenue.collectedMinor / 100).toFixed(2)} SAR.`} {revenue.collectedLabel}. {revenue.simulated === true ? "These payments are simulated." : revenue.simulated === false ? "A non-simulated payment is included." : "No payments are recorded."}</p>
-          <p>Discounts {(revenue.discountMinor / 100).toFixed(2)} SAR · Refunds {(revenue.refundMinor / 100).toFixed(2)} SAR · Complimentary {(revenue.complimentaryMinor / 100).toFixed(2)} SAR · Voids {revenue.voidCount}.</p>
-          <p>Category {revenue.categoryStatus}. Channel {revenue.channelStatus}. Profitability {revenue.profitability}.</p>
-          <p>{revenue.extraOrderDefinition} {revenue.extraOrderSessions}.</p>
-          <p>Turnover {revenue.turnoverStatus}. Spend per guest {revenue.spendPerGuestStatus}.</p>
-          {revenue.reservationStatusRatio ? (
-            <p>Reservation status ratio {revenue.reservationStatusRatio.seatedOrCompleted} of {revenue.reservationStatusRatio.reservations}. {revenue.reservationStatusRatio.label}.</p>
-          ) : <p>No reservations are recorded for a conversion ratio.</p>}
-          <p>Guests with a reservation {revenue.guestReturn.guestsWithReservation}. More than one reservation {revenue.guestReturn.guestsWithMoreThanOneReservation}. Source {revenue.guestReturn.source}.</p>
-          {revenue.products.map((product) => (
-            <p key={product.name}>{product.name}: {product.amountStatus === "recorded_item_lines" ? `${(product.amountMinor / 100).toFixed(2)} SAR` : "amount missing"} · {product.lines} lines</p>
-          ))}
-        </article>
-      )}
+      {(session.role === "manager" || session.role === "cashier") && <CommercialWorkspace token={session.token} />}
       {forecast?.ok && (
         <article className="staff-card" aria-label="Forecast">
           <h2>Forecast</h2>
