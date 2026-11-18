@@ -51,10 +51,11 @@ export function localDemoSessionAllowed({
   remoteAddress = "",
   hostHeader = "",
   origin = "",
-  lanEnabled = false,
+  lanEnabled: _lanPasswordless = false,
 } = {}) {
   if (!demoEnabled || hostedPlatform) return false;
-  const allowedHost = lanEnabled ? isPrivateLanHost : isLoopbackHost;
+  // Passwordless sessions stay on loopback. A private-network flag does not issue them.
+  const allowedHost = isLoopbackHost;
   if (!allowedHost(remoteAddress)) return false;
   const host = String(hostHeader || "").split(":")[0];
   if (!allowedHost(host)) return false;

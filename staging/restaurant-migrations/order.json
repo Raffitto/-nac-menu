@@ -1,0 +1,17 @@
+{
+  "package": "nac-restaurant-local",
+  "appliedToProduction": false,
+  "seedIncluded": false,
+  "steps": [
+    { "order": 1, "source": "scripts/local-restaurant/migrate.sh", "kind": "base schema", "note": "Local Docker workflow. Review before any production equivalent." },
+    { "order": 2, "source": "scripts/local-restaurant/seatGuard.sql" },
+    { "order": 3, "source": "scripts/local-restaurant/receptionIntegrity.sql" },
+    { "order": 4, "source": "scripts/local-restaurant/discountRequest.sql" },
+    { "order": 5, "source": "scripts/local-restaurant/connected.sql" },
+    { "order": 6, "source": "scripts/local-restaurant/guestArrival.sql" },
+    { "order": 7, "source": "scripts/local-restaurant/billingRounds.sql" },
+    { "order": 8, "source": "scripts/local-restaurant/serviceIntelligence.sql" },
+    { "order": 9, "source": "scripts/local-restaurant/serviceAutomation.sql" },
+    { "order": 10, "source": "scripts/local-restaurant/platformFlags.sql", "note": "Omit the Khobar demo inserts in production. No row means off." }
+  ]
+}

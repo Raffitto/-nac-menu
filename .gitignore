@@ -8,6 +8,7 @@
 # testing
 /coverage
 /scripts/local-restaurant/journey-output
+/scripts/local-restaurant/.backups
 
 # production
 /build

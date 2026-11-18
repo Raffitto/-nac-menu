@@ -38,6 +38,16 @@
   border-top: 1px solid #2c3944;
 }
 .staff-nav button { width: 100%; margin: 0; }
+.staff-app[data-appearance="light"] { background: #f6f3ec; color: #1c242c; }
+.staff-app[data-appearance="light"] p { color: #24303a; }
+.staff-app[data-appearance="light"] .staff-card { background: #fff; border-color: #d5d0c6; }
+.staff-app[data-appearance="light"] button { background: #fff; color: #1c242c; border-color: #b7b1a4; }
+.staff-app[data-appearance="light"] .staff-nav { background: #fff; }
+.staff-shell input { min-height: 44px; margin-left: 8px; }
+@media (min-width: 900px) {
+  .staff-nav { position: static; margin-top: 12px; }
+  .staff-app { padding-bottom: 24px; }
+}
 .staff-nav button[aria-current="page"] { background: #1e4a38; color: #fff; }
 .staff-accounts { display: grid; gap: 8px; }
 .staff-accounts button { text-align: left; }

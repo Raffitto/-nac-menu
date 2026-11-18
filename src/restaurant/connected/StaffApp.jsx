@@ -43,6 +43,9 @@ export default function StaffApp() {
   const [assignee, setAssignee] = useState("");
   const [offline, setOffline] = useState(false);
   const [qr, setQr] = useState(null);
+  const [query, setQuery] = useState("");
+  const [appearance, setAppearance] = useState(() => window.localStorage.getItem("nac-staff-appearance") || "dark");
+  const [flags, setFlags] = useState(null);
 
   useEffect(() => {
     const link = document.querySelector("link[rel='manifest']");
@@ -135,16 +138,36 @@ export default function StaffApp() {
 
   const actor = box?.actor || { duties: [], email: session.email, branchId: session.branchId };
   const manages = actor.duties?.includes("manager") || actor.duties?.includes("supervisor");
-  const mine = (box?.notifications || []).filter((row) => String(row.email).toLowerCase() === session.email.toLowerCase());
+  const needle = query.trim().toLowerCase();
+  const mine = (box?.notifications || []).filter((row) => String(row.email).toLowerCase() === session.email.toLowerCase() && (!needle || `${row.kind} ${row.table_id || ""}`.toLowerCase().includes(needle)));
 
   return (
-    <main className="staff-app">
-      <header>
+    <main className="staff-app" data-appearance={appearance}>
+      <header className="staff-shell">
         <h1>NAC Staff</h1>
-        <p>{actor.duties?.map((duty) => DUTY_LABELS[duty] || duty).join(" · ") || session.role} · {session.branchId}</p>
+        <p>{actor.duties?.map((duty) => DUTY_LABELS[duty] || duty).join(" · ") || session.role}</p>
         <p>{session.email}</p>
+        <p>Branch {session.branchId}. This demo does not switch branches.</p>
         <p role="status">{offline ? "Restaurant API unavailable. Orders and payments are not confirmed." : "Restaurant API connected."}</p>
+        <label>Search
+          <input aria-label="Search staff work" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        <button type="button" onClick={() => {
+          const next = appearance === "dark" ? "light" : "dark";
+          window.localStorage.setItem("nac-staff-appearance", next);
+          setAppearance(next);
+        }}>{appearance === "dark" ? "Light appearance" : "Dark appearance"}</button>
+        {manages && <button type="button" onClick={async () => setFlags(await post("/connected/intelligence", { action: "flags" }, session.token))}>Feature flags</button>}
       </header>
+      {flags?.ok && (
+        <article className="staff-card" aria-label="Feature flags">
+          <h2>Feature flags</h2>
+          <p>Guest ordering and guest payments stay off. A missing flag uses the production default, which is off.</p>
+          {flags.flags.filter((flag) => ["guest_qr_ordering", "guest_payments", "service_monitoring", "automatic_cleaning"].includes(flag.key)).map((flag) => (
+            <p key={flag.key}>{flag.label}: {flag.enabled ? "on" : "off"} · {flag.source}</p>
+          ))}
+        </article>
+      )}
       {offline ? <p role="status">Reconnecting to the restaurant. Confirmed records are unchanged.</p> : null}
       {note ? <p role="status">{note}</p> : null}
       {tab === "home" && (

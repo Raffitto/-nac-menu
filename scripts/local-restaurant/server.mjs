@@ -22,7 +22,7 @@ import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
 import { departureDecision } from "../../src/restaurant/service/departure.js";
-import { localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
+import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import {
   acknowledge,
   changeTask,
@@ -44,6 +44,7 @@ import {
   sessionTimeline,
 } from "./serviceIntelligence.mjs";
 import { paymentRejectionAudited, recordedCourse } from "../../src/restaurant/connected/serviceMetrics.js";
+import { FEATURE_FLAGS, flagEnabled } from "../../src/restaurant/platform/featureFlags.js";
 import {
   acknowledgeHandover,
   completeChecklistItem,
@@ -270,6 +271,19 @@ function hostedRestaurantPlatform() {
   );
 }
 
+function browserOrigin(origin) {
+  const fallback = "http://127.0.0.1:4196";
+  if (!origin) return fallback;
+  try {
+    const url = new URL(origin);
+    const allow = process.env.LOCAL_RESTAURANT_LAN === "1" ? isPrivateLanHost : isLoopbackHost;
+    if ((url.protocol === "http:" || url.protocol === "https:") && allow(url.hostname)) return origin;
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
 function demoSessionRequestAllowed(req) {
   return localDemoSessionAllowed({
     demoEnabled: localDemoBypass(),
@@ -281,15 +295,16 @@ function demoSessionRequestAllowed(req) {
   });
 }
 
-async function issueStaffSession(email, role) {
-  const row = (await appPool.query(
+async function issueStaffSession(email, role, branchId) {
+  const rows = (await appPool.query(
     `select role, branch_id from restaurant_staff_grants
      where lower(email) = lower($1) and role = $2 and branch_id <> '*'
-       and revoked_at is null
-     limit 1`,
+       and revoked_at is null`,
     [email, role],
-  )).rows[0];
-  if (!row) return null;
+  )).rows;
+  const selected = selectStaffGrant(rows, branchId);
+  if (!selected.ok) return null;
+  const row = { role: selected.role, branch_id: selected.branchId };
   const token = randomBytes(24).toString("hex");
   const normalized = String(email).toLowerCase();
   await appPool.query(
@@ -944,11 +959,19 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   };
 }
 
-async function act(client, email, action, payload) {
-  const grant = (await client.query(
-    `select role, branch_id from restaurant_staff_grants where lower(email) = lower($1) and branch_id <> '*' limit 1`,
-    [email],
-  )).rows[0];
+async function act(client, email, action, payload, branchId, role) {
+  const rows = (await client.query(
+    `select role, branch_id from restaurant_staff_grants
+     where lower(email) = lower($1) and branch_id <> '*'
+       and ($2::text is null or lower(branch_id) = lower($2))
+       and ($3::text is null or role = $3)`,
+    [email, branchId || null, role || null],
+  )).rows;
+  const branches = [...new Set(rows.map((row) => row.branch_id))];
+  if (branches.length !== 1) throw new Error("branch_forbidden");
+  const matches = rows.filter((row) => row.branch_id === branches[0]);
+  if (!role && matches.length !== 1) throw new Error("branch_forbidden");
+  const grant = role ? matches.find((row) => row.role === role) : matches[0];
   if (!grant) throw new Error("branch_forbidden");
   if (action === "reserve") {
     const body = payload || {};
@@ -1916,8 +1939,7 @@ function limitedAuth(key) {
 }
 
 export async function handleNodeRequest(req, res) {
-  const origin = req.headers.origin || "http://localhost:4192";
-  res.reqOrigin = origin;
+  res.reqOrigin = browserOrigin(req.headers.origin);
   if (req.method === "OPTIONS") {
     send(res, 204, {});
     return;
@@ -2019,7 +2041,7 @@ export async function handleNodeRequest(req, res) {
         send(res, 403, { ok: false, reason: "demo_account_unknown" });
         return;
       }
-      const issued = await issueStaffSession(account.email, account.role);
+      const issued = await issueStaffSession(account.email, account.role, account.branchId);
       if (!issued) {
         send(res, 403, { ok: false, reason: "branch_forbidden" });
         return;
@@ -2040,18 +2062,18 @@ export async function handleNodeRequest(req, res) {
         send(res, 401, { ok: false, reason: "sign_in_failed" });
         return;
       }
-      const row = (await appPool.query(
+      const rows = (await appPool.query(
         `select role, branch_id from restaurant_staff_grants
          where lower(email) = lower($1) and ($2::text is null or role = $2) and branch_id <> '*'
-           and revoked_at is null
-         limit 1`,
+           and revoked_at is null`,
         [body.email, body.role || null],
-      )).rows[0];
-      if (!row) {
-        send(res, 403, { ok: false, reason: "branch_forbidden" });
+      )).rows;
+      const selected = selectStaffGrant(rows, body.branchId);
+      if (!selected.ok) {
+        send(res, 403, { ok: false, reason: selected.reason || "branch_forbidden" });
         return;
       }
-      const issued = await issueStaffSession(body.email, row.role);
+      const issued = await issueStaffSession(body.email, selected.role, selected.branchId);
       if (!issued) {
         send(res, 403, { ok: false, reason: "branch_forbidden" });
         return;
@@ -2085,23 +2107,22 @@ export async function handleNodeRequest(req, res) {
       }
       const nextCounter = await verifyAuthentication(email, body.response, credential);
       await appPool.query("update restaurant_passkeys set counter = $2 where credential_id = $1", [credential.credential_id, nextCounter]);
-      const row = (await appPool.query(
+      const rows = (await appPool.query(
         `select role, branch_id from restaurant_staff_grants
-         where lower(email) = lower($1) and ($2::text is null or role = $2) and branch_id <> '*' and revoked_at is null
-         limit 1`,
+         where lower(email) = lower($1) and ($2::text is null or role = $2) and branch_id <> '*' and revoked_at is null`,
         [email, body.role || null],
-      )).rows[0];
-      if (!row) {
+      )).rows;
+      const selected = selectStaffGrant(rows, body.branchId);
+      if (!selected.ok) {
+        send(res, 403, { ok: false, reason: selected.reason || "branch_forbidden" });
+        return;
+      }
+      const issued = await issueStaffSession(email, selected.role, selected.branchId);
+      if (!issued) {
         send(res, 403, { ok: false, reason: "branch_forbidden" });
         return;
       }
-      const token = randomBytes(24).toString("hex");
-      await appPool.query(
-        `insert into restaurant_dev_sessions (token_hash, email, role, branch_id, expires_at)
-         values ($1, $2, $3, $4, now() + interval '12 hours')`,
-        [hashToken(token), email, row.role, row.branch_id],
-      );
-      send(res, 200, { ok: true, token, email, role: row.role, branchId: row.branch_id, expiresInHours: SESSION_HOURS });
+      send(res, 200, issued);
       return;
     }
     if (url.pathname.startsWith("/guest/") && req.method === "POST") {
@@ -2246,6 +2267,29 @@ export async function handleNodeRequest(req, res) {
           if (body.action === "registerPush") return registerPush(client, session, body);
           if (body.action === "revokePush") return revokePush(client, session, body);
           if (body.action === "queuePush") return queuePushAttempt(client, session, body);
+          if (body.action === "flags") {
+            let overrides = {};
+            try {
+              const rows = (await client.query(
+                "select key, enabled from restaurant_feature_flags where branch_id = $1",
+                [session.branchId],
+              )).rows;
+              overrides = Object.fromEntries(rows.map((row) => [row.key, row.enabled]));
+            } catch {
+              overrides = {};
+            }
+            return {
+              ok: true,
+              branchId: session.branchId,
+              flags: FEATURE_FLAGS.map((flag) => ({
+                key: flag.key,
+                label: flag.label,
+                productionDefault: flag.productionDefault,
+                enabled: flagEnabled(flag.key, Object.prototype.hasOwnProperty.call(overrides, flag.key) ? overrides[flag.key] : null),
+                source: Object.prototype.hasOwnProperty.call(overrides, flag.key) ? "branch_override" : "production_default",
+              })),
+            };
+          }
           return { ok: false, reason: "not_found" };
         }
         return { ok: false, reason: "not_found" };
@@ -2259,7 +2303,7 @@ export async function handleNodeRequest(req, res) {
         if (body.expectedRevision != null && Number(body.expectedRevision) !== current && body.action !== "pay") {
           return { ok: false, reason: "service_conflict" };
         }
-        const acted = await act(client, session.email, body.action, body.payload);
+        const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role);
         if (acted?.ok !== false) await publishFromAction(client, session, body.action, body.payload, acted);
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
