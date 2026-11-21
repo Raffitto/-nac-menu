@@ -57,6 +57,16 @@ Full Jest before the Drive macro comment: 2895 passed, 1 failed. That failure ex
 4. Production Supabase login was not replaced. The local password route is the only bypass, and it is off in a production process.
 5. CSP enforcement is local-dev only until a report-only pass is reviewed on the admin shell, service screen, guest menu, and PDF text path.
 
-## 9. Checkpoint
+## 9. Closure after b9470e53
 
-The local commit records this integration. It was not pushed.
+PIN enrollment and login now take the tenant from `restaurant_branch_tenants`. The client cannot supply a tenant id.
+
+A service PIN no longer borrows a demo mailbox. Enrollment creates a staff grant for that employee, branch, and grant role. `restaurant_can` allows food runner, barista, and supervisor only for the service capabilities those roles need. Layout changes stay with manager and administrator. The desk demo login still uses the separate development accounts.
+
+Full Jest after that change: 386 suites passed, 2898 tests passed, 1 todo.
+
+Navigation uses ripgrep plus `docs/engineering/REPOSITORY_MAP.md`. Aider, ast-grep, Serena, and GitNexus were not installed. None of those extra tools were required, and they were not cleared to send source off the machine. Cursor does not expose token counts for this session, so no token-saving figure is stated. A local timing sample listed 1050 JS files in 0.010 seconds and found `seatParty` in 11 files in 0.047 seconds.
+
+## 10. Checkpoint
+
+Later local commits record the tenant correction and this closure. They were not pushed.

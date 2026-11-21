@@ -66,19 +66,19 @@ export function serviceActionAllowed(role, action) {
   return areas.includes(area);
 }
 
-export function serviceGrantEmail(role, branchId) {
-  if (branchId !== "khobar") return null;
-  const map = {
-    waiter: "waiter.khobar@nac.test",
-    runner: "waiter.khobar@nac.test",
-    reception: "host.khobar@nac.test",
-    kitchen: "kitchen.khobar@nac.test",
-    chef: "kitchen.khobar@nac.test",
-    bar: "kitchen.khobar@nac.test",
-    barista: "kitchen.khobar@nac.test",
-    cashier: "cashier.khobar@nac.test",
-    supervisor: "manager.khobar@nac.test",
-    manager: "manager.khobar@nac.test",
-  };
-  return map[role] || null;
+const GRANT_ROLE = Object.freeze({
+  waiter: "waiter",
+  runner: "food_runner",
+  reception: "host",
+  kitchen: "kitchen",
+  bar: "barista",
+  chef: "kitchen",
+  barista: "barista",
+  cashier: "cashier",
+  supervisor: "supervisor",
+  manager: "manager",
+});
+
+export function grantRoleForService(role) {
+  return GRANT_ROLE[role] || null;
 }

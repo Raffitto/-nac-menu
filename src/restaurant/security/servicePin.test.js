@@ -10,6 +10,7 @@ import { managementLoginDecision, totpCode } from "./servicePin";
 function memoryDb() {
   const tables = { devices: [], pins: [], sessions: [], audit: [] };
   const query = async (sql, params = []) => {
+    if (sql.includes("restaurant_ensure_service_grant")) return { rows: [], rowCount: 1 };
     if (sql.includes("restaurant_lookup_service_device")) {
       const device = tables.devices.find((row) => row.secret_hash === params[0] && !row.revoked_at);
       return { rows: device ? [{ branch_id: device.branch_id }] : [] };

@@ -1,6 +1,9 @@
+import fs from "fs";
+import path from "path";
+import pg from "pg";
 import { devFixtureAllowed } from "./devFixture";
 import { managementLoginDecision, totpCode } from "./servicePin";
-import { serviceActionAllowed } from "./servicePermissions";
+import { grantRoleForService, serviceActionAllowed } from "./servicePermissions";
 
 test("a production build cannot activate the local password login", () => {
   expect(devFixtureAllowed({ LOCAL_RESTAURANT_DEMO: "1", NODE_ENV: "production" })).toBe(false);
@@ -8,6 +11,55 @@ test("a production build cannot activate the local password login", () => {
   expect(devFixtureAllowed({ LOCAL_RESTAURANT_DEMO: "1", NETLIFY: "true" })).toBe(false);
   expect(devFixtureAllowed({ LOCAL_RESTAURANT_DEMO: "1", RESTAURANT_AUTH_MODE: "supabase" })).toBe(false);
   expect(devFixtureAllowed({ LOCAL_RESTAURANT_DEMO: "1", NODE_ENV: "development" })).toBe(true);
+});
+
+test("a service PIN uses its own grant role and not a shared demo mailbox", () => {
+  expect(grantRoleForService("waiter")).toBe("waiter");
+  expect(grantRoleForService("runner")).toBe("food_runner");
+  expect(grantRoleForService("reception")).toBe("host");
+  expect(grantRoleForService("bar")).toBe("barista");
+  expect(grantRoleForService("kitchen")).toBe("kitchen");
+  const server = fs.readFileSync("scripts/local-restaurant/server.mjs", "utf8");
+  const enroll = fs.readFileSync("scripts/local-restaurant/servicePinAuth.mjs", "utf8");
+  expect(server).not.toContain("serviceGrantEmail");
+  expect(server).not.toContain("@nac.test");
+  expect(enroll).toContain("restaurant_ensure_service_grant");
+  expect(enroll).toContain("restaurant_branch_tenants");
+  expect(enroll).not.toContain("tenantId");
+});
+
+test("a PIN employee receives a grant in their own name", async () => {
+  const file = path.resolve("scripts/local-restaurant/.env");
+  const env = {};
+  fs.readFileSync(file, "utf8").split("\n").forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
+    const eq = trimmed.indexOf("=");
+    env[trimmed.slice(0, eq)] = trimmed.slice(eq + 1);
+  });
+  const api = new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user: "nac_restaurant_api",
+    password: env.LOCAL_API_ROLE_PASSWORD,
+    connectionTimeoutMillis: 2000,
+  });
+  await api.connect();
+  try {
+    await api.query("begin");
+    await api.query("select set_config('request.jwt.claim.email', 'manager.khobar@nac.test', true)");
+    await api.query("select public.restaurant_ensure_service_grant('synthetic-own-grant', 'khobar', 'waiter')");
+    await api.query("select set_config('request.jwt.claim.email', 'synthetic-own-grant', true)");
+    const row = (await api.query(
+      "select lower(email) as email, role from restaurant_staff_grants where lower(email) = 'synthetic-own-grant'",
+    )).rows[0];
+    expect(row).toEqual({ email: "synthetic-own-grant", role: "waiter" });
+    await api.query("rollback");
+  } finally {
+    await api.query("rollback").catch(() => {});
+    await api.end();
+  }
 });
 
 test("service PIN roles cannot open management or another station's money", () => {

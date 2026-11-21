@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { grantRoleForService } from "../../src/restaurant/security/servicePermissions.js";
 import {
   auditAuthEvent,
   hashPin,
@@ -26,6 +27,9 @@ export async function registerServiceDevice(query, { branchId, label }) {
 
 export async function enrollServicePin(query, { employeeId, branchId, role, pin }) {
   assertServiceRole(role);
+  const grantRole = grantRoleForService(role);
+  if (!grantRole) throw new Error("role_forbidden");
+  await query("select public.restaurant_ensure_service_grant($1, $2, $3)", [employeeId, branchId, grantRole]);
   const stored = hashPin(pin);
   await query(
     `insert into restaurant_service_pins (employee_id, branch_id, role, pin_hash, pin_salt, tenant_id)

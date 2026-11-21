@@ -24,7 +24,7 @@ import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
 import { departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
-import { serviceActionAllowed, serviceGrantEmail } from "../../src/restaurant/security/servicePermissions.js";
+import { grantRoleForService, serviceActionAllowed } from "../../src/restaurant/security/servicePermissions.js";
 import {
   acknowledge,
   changeTask,
@@ -1002,12 +1002,14 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   };
 }
 
+const MANAGEMENT_REASON = new Set(["setOwnerControls", "setRestaurantPilot", "resetDemo", "saveLayout"]);
+
 async function act(client, email, action, payload, branchId, role, session = null) {
   if (session?.audience === "service") {
-    if (!serviceActionAllowed(session.role, action)) throw new Error(action === "setOwnerControls" || action === "setRestaurantPilot" || action === "resetDemo" || action === "saveLayout" ? "management_session_required" : "role_forbidden");
-    email = serviceGrantEmail(session.role, session.branchId);
-    role = session.role === "reception" ? "host" : session.role === "kitchen" || session.role === "bar" || session.role === "chef" || session.role === "barista" ? "kitchen" : session.role === "runner" ? "waiter" : session.role === "supervisor" ? "manager" : session.role;
-    if (!email) throw new Error("role_forbidden");
+    if (!serviceActionAllowed(session.role, action)) throw new Error(MANAGEMENT_REASON.has(action) ? "management_session_required" : "role_forbidden");
+    email = session.email;
+    role = grantRoleForService(session.role);
+    if (!email || !role) throw new Error("role_forbidden");
   }
   const rows = (await client.query(
     `select role, branch_id from restaurant_staff_grants
@@ -2129,11 +2131,19 @@ export async function handleNodeRequest(req, res) {
         send(res, 403, { ok: false, reason: "management_session_required" });
         return;
       }
-      const result = await withGuestBranch(session.branchId, (client) => (
-        url.pathname === "/service/device/register"
-          ? registerServiceDevice((sql, params) => client.query(sql, params), { branchId: session.branchId, label: body.label })
-          : enrollServicePin((sql, params) => client.query(sql, params), { ...body, branchId: session.branchId })
-      ));
+      const result = await withGuestBranch(session.branchId, async (client) => {
+        await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
+        const query = (sql, params) => client.query(sql, params);
+        if (url.pathname === "/service/device/register") {
+          return registerServiceDevice(query, { branchId: session.branchId, label: body.label });
+        }
+        return enrollServicePin(query, {
+          employeeId: body.employeeId,
+          role: body.role,
+          pin: body.pin,
+          branchId: session.branchId,
+        });
+      });
       send(res, 200, result);
       return;
     }
