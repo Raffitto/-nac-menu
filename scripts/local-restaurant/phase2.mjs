@@ -24,7 +24,7 @@ async function guestRow(client, branchId, guestId) {
     [guestId, branchId],
   )).rows[0];
   const spend = (await client.query(
-    `select coalesce(sum(p.amount_minor), 0)::int as minor
+    `select count(p.id)::int as payments, sum(p.amount_minor)::int as minor
      from restaurant_payments p
      join restaurant_bills b on b.id = p.bill_id
      join restaurant_sessions s on s.id = b.session_id
@@ -56,7 +56,8 @@ async function guestRow(client, branchId, guestId) {
     ...guest,
     visits: visits.visits,
     noShows: visits.no_shows,
-    spendMinor: spend.minor,
+    spendMinor: spend.payments > 0 && Number.isInteger(spend.minor) ? spend.minor : null,
+    linkedPayments: spend.payments,
     inferredDishes: dishes,
     reservations: history,
   };
@@ -83,13 +84,14 @@ export async function handlePhase2(client, session, body) {
     if (!HOST.has(role)) return { ok: false, reason: "guest_profile_restricted" };
     const id = clean(body.guestId, 80);
     if (!id) return { ok: false, reason: "guest_not_recorded" };
-    await client.query(
+    const saved = await client.query(
       `update restaurant_guests set
-         dietary = $3, allergies = $4, seating_preference = $5, vip = $6,
+         dietary = $3, allergies = $4, seating_preference = $5, vip = coalesce($6::boolean, vip),
          birthday = $7, anniversary = $8, communication = $9, notes = $10,
          service_recovery = $13,
          management_notes = case when $11::boolean then $12 else management_notes end
-       where id = $1 and branch_id = $2`,
+       where id = $1 and branch_id = $2
+       returning id`,
       [
         id,
         branchId,
@@ -106,6 +108,7 @@ export async function handlePhase2(client, session, body) {
         clean(body.serviceRecovery, 240),
       ],
     );
+    if (!saved.rowCount) return { ok: false, reason: "guest_not_recorded", writes: 0 };
     return presentGuest(await guestRow(client, branchId, id), role);
   }
   if (body.action === "mergeGuests") {
@@ -125,10 +128,11 @@ export async function handlePhase2(client, session, body) {
       `update restaurant_reservations set guest_id = $1 where guest_id = $2 and branch_id = $3`,
       [keeper, duplicate, branchId],
     );
-    await client.query(
-      `update restaurant_guests set retired_at = now(), merged_into = $1 where id = $2 and branch_id = $3 and retired_at is null`,
+    const retired = await client.query(
+      `update restaurant_guests set retired_at = now(), merged_into = $1 where id = $2 and branch_id = $3 and retired_at is null returning id`,
       [keeper, duplicate, branchId],
     );
+    if (!retired.rowCount) throw new Error("guest_not_recorded");
     await client.query(
       `insert into restaurant_guest_merges (id, branch_id, keeper_id, duplicate_id, actor_email)
        values ($1, $2, $3, $4, $5)`,

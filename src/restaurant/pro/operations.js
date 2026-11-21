@@ -21,8 +21,8 @@ export function presentGuest(row, role) {
     visits: manager || host ? row.visits ?? null : null,
     noShows: manager || host ? row.noShows ?? null : null,
     reservations: manager || host ? (row.reservations || []) : [],
-    spendMinor: manager && Number.isInteger(row.spendMinor) ? row.spendMinor : null,
-    spendStatus: manager ? (Number.isInteger(row.spendMinor) ? "simulated_payments" : "not_recorded") : "hidden",
+    spendMinor: manager && row.linkedPayments !== 0 && Number.isInteger(row.spendMinor) ? row.spendMinor : null,
+    spendStatus: !manager ? "hidden" : row.linkedPayments === 0 ? "no_linked_payments" : Number.isInteger(row.spendMinor) ? "simulated_payments" : "not_recorded",
     phone: manager || host ? (row.phone || null) : null,
   };
   const source = {

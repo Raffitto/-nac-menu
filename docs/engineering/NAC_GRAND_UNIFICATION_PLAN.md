@@ -93,3 +93,99 @@ The machine-readable register is `docs/engineering/nac-os-4.4-inventory.json`. I
 ## Not done in this milestone
 
 No merge, no production deploy, no production SQL, no Foodics write, no live payment, no public QR, and no import of the ChatGPT Work tree.
+
+## 5.1 readiness, 21 November 2026
+
+Local restaurant work now sits at `c2c64843` on `feature/nac-os-4-guest`. It is still not applied to production. This section is the integration plan. It does not migrate anything.
+
+### Canonical entities
+
+| Entity | System of record now | Future production record |
+| --- | --- | --- |
+| Menu item, modifier, price | Published catalogue in this repository | Same catalogue. A local order stores a snapshot and does not edit the catalogue. |
+| Branch and staff grant | Production Supabase for the live app. Local `restaurant_staff_grants` for the demo. | Production grants. Local grants stay demo-only. |
+| Guest profile | Local `restaurant_guests` | A new production table with branch RLS. Do not import the local demo guests. |
+| Reservation, table, session | Local restaurant tables | New production tables after a disposable-database rehearsal. |
+| Order line and station | Local `restaurant_order_items` | Same, with the price snapshot columns kept immutable after pricing. |
+| Bill, VAT, payment, adjustment | Local bill functions | Promote only after the halala and round tests pass on a copy. |
+| Ask NAC answer | Production Ask NAC and uploaded evidence | May cite a restaurant fact only after that fact exists in production and names its source, branch, and time. |
+| Foodics sale | Existing production import batches | Read-only. No write from this plan. |
+| Inventory and recipe | Production Food Bible and inventory | Not calculated from local order lines. |
+| HACCP and production checklists | Production modules | Local checklist rows do not replace them. |
+
+### Dependency order
+
+1. Keep local SQL out of `supabase/migrations`.
+2. Add production tables only for sessions, orders, and bills, with RLS, after a copy of production is used.
+3. Map local roles onto production grants. Do not merge the role names.
+4. Turn guest QR and guest payments on only with the existing owner flags. They stay off.
+5. Let Ask NAC read a restaurant metric only when the metric function returns a source and a coverage note.
+6. Leave Foodics writes, live card capture, and public ordering off.
+
+### Security gates before any production apply
+
+- `pdfjs-dist` 3.11.174 and `xlsx` 0.18.5 are still high. They block a production release of the admin app.
+- The `tar` advisory is not an installed package in this worktree.
+- A staff session must match a non-revoked grant. A branch in the request must match that grant.
+- Demo password login stays on loopback.
+- A migration rehearsal must restore from a backup into a new database name and must not drop the source.
+
+### Rollback
+
+Drop only the new restaurant tables and functions, and only after a count shows they hold no production menu, review, or Ask NAC rows. Do not roll back catalogue or inventory migrations in the same step. The guest-ordering and guest-payment flags remain the runtime off switch.
+
+## NAC OS 5.1 readiness addendum
+
+Checked against local checkpoint `c2c64843` on 21 November 2026. This addendum does not apply a production migration.
+
+### Canonical entities
+
+| Entity | System of record now | Promotion rule |
+| --- | --- | --- |
+| Guest catalogue item, price, modifier, allergen | Production menu tables | Local `restaurant_order_items` keep the price snapshot. They never update the catalogue. |
+| Branch and staff grant | Production Supabase RLS and grants | Local `restaurant_staff_grants` stays demo data. |
+| Floor table and verified seats | Local `restaurant_tables` until promoted | Operational Khobar covers are not verified capacity. |
+| Reservation, waitlist, guest profile | Local restaurant tables | Do not copy synthetic guests into production. |
+| Order, course, station route, kitchen status | Local restaurant tables | A remake row has amount 0 and is not revenue. |
+| Bill, VAT snapshot, payment, adjustment | Local bill functions | Payments are simulated. They are not recognized revenue. |
+| Ask NAC answer | Production vault and coverage contracts | Restaurant incidents are not Ask NAC facts until a reviewed table and RLS exist. |
+| Recipe and stock | Production inventory | The cashier does not post stock. |
+| Foodics sale | Production import batches | No live write. Local lines may keep `foodicsSku` null. |
+| Guest QR and join code | Local demonstration | Public ordering and payments stay off. |
+
+### Migration dependency order
+
+1. Branch and grant mapping. No restaurant table is readable until the grant matches one branch.
+2. Catalogue identity used by snapshots. Do not create a second menu.
+3. Floor and verified seats. Leave operational estimates unverified.
+4. Guests and reservations. Retired profiles stay retired.
+5. Sessions, orders, item snapshots, station routes.
+6. Bills, VAT snapshots, adjustments, simulated-payment flag.
+7. Kitchen events and remakes. Remakes cannot insert a charged line.
+8. Staff tasks and alerts. Do not replace production HACCP.
+9. Feature flags. Missing flag means off.
+10. Ask NAC read of promoted incidents, after coverage labels exist.
+
+Each step needs its own migration file under `supabase/migrations` only after owner approval. Until then the SQL stays in `scripts/local-restaurant/` and `staging/restaurant-migrations/order.json`.
+
+### Authentication and rollout
+
+Production sign-in remains Supabase. The local password, `/demo-session`, and shared demo password are loopback-only and must not ship as a tenant login. Owner actions stay behind the owner list until a reviewed owner grant exists. Guest ordering and guest payments remain default off.
+
+Rollout order: staff read-only floor, then waiter drafts, then kitchen status, then cashier simulated bills, then reservations. Each stage has a flag. Turning a flag off stops new actions and does not rewrite history.
+
+### Financial reconciliation
+
+A report must show item snapshots, finalized bill gross, collected payments, discounts, refunds, complimentary items, and outstanding as separate numbers. A remake adds no charge. A transfer moves a line and does not copy it. Drawer cash is not added to card collections. If covers, category, channel, or turn time is null, the metric stays unavailable.
+
+### Rollback and recovery
+
+Restore from a dump taken before the migration, into a new database name. Do not drop production menu, Ask NAC, inventory, or review tables as part of a restaurant rollback. Guest switches remain the runtime off switch.
+
+### Security gates before any production deploy
+
+- `pdfjs-dist` 3.11.174 and `xlsx` 0.18.5 are still high. They block a production release that parses uploaded PDFs or workbooks.
+- The `tar` advisory is a lockfile edge. The package is not installed in this worktree and is not an application import.
+- New guest join codes expire. Legacy null expiries still match until rotated one checkout at a time.
+- Cross-branch login is rejected. A revoked staff session is rejected.
+- No production deploy is authorized by this plan.

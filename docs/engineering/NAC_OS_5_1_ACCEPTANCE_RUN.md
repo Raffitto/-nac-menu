@@ -1,0 +1,100 @@
+# NAC OS 5.1 acceptance run
+
+Independent API run against commit `c2c64843` on 21 Nov 2026. API `http://127.0.0.1:4197`. The UI was not used, so no screenshots were saved. Application source was not edited. The demo was not reset. No card `pay` action was called. No historical reservation was moved, and no occupied party was marked Left.
+
+Login was `POST /login` as `manager.khobar@nac.test`, role `manager`, branch `khobar`. Staff calls used that bearer token. The token is not recorded here.
+
+Protected guests Lina, Nora, Hana, Sam, and Future Guest were still present after the run, with the same reservation ids, statuses, tables, dates, and times. The seated historical parties on tables 20, 50, and 14 stayed seated.
+
+Two synthetic guests were created and then left as seated reservations with no open session:
+
+| Guest | Guest id | Reservation | Table | Status | Session | Duration |
+| --- | --- | --- | --- | --- | --- | --- |
+| Acceptance 51 Journey | `5ad1b451-bf95-41cd-ae59-e2f8c78054d5` | `644dbf40-9b80-46d2-8eab-23b6e21e5a21` | `khobar:101` | seated | none | null |
+| Acceptance 51 Duration | `41f6c517-cd5b-476a-9726-53117618c89a` | `cb9332b0-9464-415a-af2d-6ebe480630fa` | `khobar:105` | seated | none | null |
+
+Both tables were status `open` before assignment. In the floor model, status `open` is the Available label. Neither table had a booked, arrived, or seated reservation before it was used. `Acceptance 51 Conflict` was not created.
+
+## Results
+
+| Step | Result | Reason |
+| --- | --- | --- |
+| Login, Khobar manager | PASS | `POST /login` returned HTTP 200 and branch `khobar`. |
+| A. Create guest and reservation | PASS | `reserve` created Acceptance 51 Journey for 2026-11-22 18:00, party 2. `reused` was false. |
+| A. Assign available table | PASS | `assignTable` on `khobar:101` returned HTTP 200. The live `restaurant_assign_table` function then set `status = 'seated'` and did not open a session. |
+| A. Arrive | FAIL | `markArrived` returned HTTP 400 `reservation_not_booked`. The live function raises that exception unless status is `booked`. Assignment had already set this reservation to `seated`. |
+| A. Seat | NOT REACHED | Stopped after arrive. `seatParty` calls `restaurant_assign_table`, which raises `reservation_not_waiting` unless status is `booked` or `arrived`. |
+| A. Add catalogue item | NOT REACHED | Stopped after arrive. `addItem` was not called. |
+| A. Record allergy | NOT REACHED | Stopped after arrive. |
+| A. Hold | NOT REACHED | Stopped after arrive. |
+| A. Fire | NOT REACHED | Stopped after arrive. |
+| A. Kitchen status | NOT REACHED | Stopped after arrive. |
+| A. Remake with amount 0 | NOT REACHED | Stopped after arrive. |
+| A. Real card payment not collected | NOT REACHED | Stopped after arrive. `pay` was not called. |
+| A. Simulated payment | NOT REACHED | Stopped after arrive. `recordSimulatedPayment` was not called. |
+| A. Read guest profile | NOT REACHED | Stopped after arrive. |
+| A. Read commercialIntelligence | NOT REACHED | Stopped after arrive. Scenario E read it separately. |
+| B. Duration change | FAIL | `saveReservationDuration` on Acceptance 51 Duration returned HTTP 403 `reservation_not_adjustable`. `assignTable` had already seated that reservation. Duration edits are allowed only for `booked` and `arrived`. Stored duration stayed null. |
+| B. Conflicting move | NOT REACHED | Stopped after the duration failure. No historical reservation was moved. |
+| C. Edit synthetic profile | FAIL | `saveGuestFacts` returned HTTP 200 and `ok: true`, but `recorded` stayed empty. A rolled-back update as `nac_restaurant_api` changed 0 rows. `restaurant_guests` has row security enabled and only SELECT policies: `restaurant_api_read` and `restaurant_guests_contact_select`. |
+| C. Merge two Acceptance guests | NOT REACHED | Stopped after the profile edit. No merge was attempted. |
+| C. Payments were not rewritten | NOT REACHED | Stopped after the profile edit. No payment row was written by this run. |
+| D. repeatOpenCheck | NOT REACHED | Acceptance 51 Journey has no session. |
+| E. commercialIntelligence | PASS | HTTP 200, `source` `branch_recorded_rows`, branch `khobar`, `periodLabel` `all_recorded_rows`. Counts are below. No status text contains `missing`. |
+| F. Missing token | PASS | `GET /state` without Authorization returned HTTP 401 `sign_in_required`. |
+| F. Riyadh branchId | PASS | Login for this Khobar manager with `branchId` `riyadh` returned HTTP 403 `branch_forbidden`. No token was issued. |
+| F. Revoke own new session | PASS | `revokeSession` on a new Khobar session returned `revoked: true`. The next `GET /state` with that token returned HTTP 401 `sign_in_required`. No other session was revoked. |
+
+## E. Totals
+
+The report is the whole Khobar branch, not the synthetic party. The synthetic party has no order and no payment.
+
+These totals are numbers:
+
+| Field | Value |
+| --- | --- |
+| `collectedMinor` | 392100 |
+| `itemSalesMinor` | 620900 |
+| `itemCount` | 129 |
+| `unnamedLines` | 0 |
+| `categories.linesWithoutSnapshot` | 129 |
+| `channels.linesWithoutSnapshot` | 129 |
+| `adjustments.discountMinor` | 500 |
+| `adjustments.refundMinor` | 0, status `verified_zero` |
+| `adjustments.complimentaryMinor` | 0, status `verified_zero` |
+| `adjustments.voidCount` | 0, status `verified_zero` |
+| `averageCheck.checkCount` | 27 |
+| `averageCheck.totalMinor` | 326300 |
+| `averageCheck.averageCheckMinor` | 12085 |
+| `hours.missingAmounts` | 0 |
+| `hours.missingTimestamps` | 0 |
+| `drillDown.omitted` | 0 |
+
+No status string contains `missing`. These totals are null, with the status the API returned:
+
+| Field | Status |
+| --- | --- |
+| `recognizedRevenueMinor` | `collections_are_not_recognized_revenue` |
+| `spendPerGuest.spendPerGuestMinor` and `covers` | `covers_not_joined_to_item_sales` |
+| `turnover.averageMinutes` and `samples` | `completed_turn_times_not_recorded` |
+| `outstanding.amountMinor` | `outstanding_not_in_this_selection` |
+| Service period | `service_period_not_configured` |
+| `drillDown` | `day_not_selected` |
+
+`collectedStatus` is `recorded_payment_timestamps`. `itemSalesStatus` is `recorded_item_lines`. `averageCheck.status` is `recorded_checks`. `profitability` is `recipe_cost_not_connected`. Category and channel snapshot counts are 129, the same as `itemCount`, so those 129 lines did not store a category or channel name.
+
+## Defects worth a code fix
+
+1. `restaurant_assign_table` assigns the table and sets the reservation to `seated` without opening a session. `restaurant_mark_arrived` then refuses anything except `booked` with `reservation_not_booked`. `seatParty` cannot continue, because it calls the same assign function and that function raises `reservation_not_waiting` once the row is seated. `saveReservationDuration` and `changeReservation` allow only `booked` and `arrived`, so a duration change and an overlap move are unreachable after assignment. A second assignment to the same table raises `table_unavailable`, so the `table_conflict` overlap refusal is also unreachable through these actions.
+
+2. `saveGuestFacts` updates `restaurant_guests` directly and returns `ok: true` without checking that a row changed. Under the API role the update changes 0 rows, because the table has no UPDATE policy. The profile comes back with `recorded` empty. `mergeGuests` uses the same direct update for `retired_at` and `merged_into`. That merge was not run. The same 0-row update means a merge can report `retired: true` without retiring the duplicate.
+
+3. `guestProfile` for Acceptance 51 Duration returned `spendMinor` 0 and `spendStatus` `simulated_payments` even though that guest has no payment rows. The profile query uses `coalesce(sum(amount_minor), 0)`, and the presenter treats every integer as `simulated_payments`, so `not_recorded` cannot be returned after a successful query.
+
+## Repair after the run
+
+`assignTable` is the seating step. It is not a table hold that stays `booked`. The supported order is `markArrived` while the reservation is booked, then `seatParty`, which assigns the table and opens the session. That behavior was not changed.
+
+Guest updates were blocked by row security. `phase51-guests.sql` adds an update policy for the API role on the current branch. A save that changes no row now returns `guest_not_recorded`. A merge that cannot retire the duplicate throws, so the reservation move is not committed. A guest with no linked payments is `no_linked_payments`, not a simulated zero.
+
+Recheck on Acceptance 51 Journey: the allergy `sesame` and the note were stored, and spend status was `no_linked_payments`. The two seated reservations now have sessions `session-644dbf40-9b80-46d2-8eab-23b6e21e5a21` and `session-cb9332b0-9464-415a-af2d-6ebe480630fa`. Payments stayed 45 rows and 392100 halalas.

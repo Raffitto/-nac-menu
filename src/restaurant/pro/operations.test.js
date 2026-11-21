@@ -26,6 +26,12 @@ test("hourly sales skip a payment without an amount and waits need five observat
   expect(waitRange([40, 50, 60]).reason).toBe("turnover_observations_insufficient");
 });
 
+test("a manager with no linked payments does not see a simulated zero", () => {
+  const view = presentGuest({ id: "g", name: "Acceptance", linkedPayments: 0, spendMinor: 0 }, "manager");
+  expect(view.profile.spendMinor).toBeNull();
+  expect(view.profile.spendStatus).toBe("no_linked_payments");
+});
+
 test("a remake cannot carry a charge", () => {
   expect(remakeRequest({ itemId: "item-1", reason: "Dropped" })).toMatchObject({ amountMinor: 0, createsRevenue: false });
   expect(remakeRequest({ itemId: "item-1" }).ok).toBe(false);

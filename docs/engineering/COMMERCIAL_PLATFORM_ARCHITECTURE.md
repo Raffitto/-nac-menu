@@ -80,9 +80,37 @@ On 18 November 2026, 20 concurrent requests to the local demo `/health` on this 
 
 The entry subscription target of about 200 SAR a month can cover a shared application, a small database allocation, and a share of one worker for a café. It does not cover a dedicated server, a payment acquirer, SMS, or a support person per restaurant. Those stay variable costs. The figures in the scale table remain illustrations, not invoices.
 
+## SaaS readiness at NAC OS 5.1
+
+The product can be described to a future customer. It cannot be provisioned for one.
+
+| Requirement | State |
+| --- | --- |
+| Independent brand | Not selected. The interface still says NAC. |
+| Company and branches | Branch id exists. A company or tenant id does not. |
+| Subscription modules | Flags exist and default off. There is no billing account for the software subscription. |
+| Templates | Documented for café, bakery, quick service, casual, fine dining, groups, and delivery kitchens. None can be applied to a new database. |
+| Currency and tax | SAR and inclusive 15 percent VAT are code assumptions. A future tax row does not rewrite bills. |
+| Language | English and Arabic exist on the public menu. They are not a tenant setting. |
+| Hardware | Not discovered. A missing printer must not block an on-screen order. |
+| Cloud | Netlify plus a managed Postgres database and one shared worker is the default sketch. |
+| Edge | Optional. Not required to open. No offline payment. |
+| Export | Not built. A tenant export must not include another tenant. |
+| Support | Not staffed. The 200 SAR entry price cannot include a dedicated person or a server per site. |
+
+Measured locally on 21 November 2026: twenty staff reads had a median of 144 ms on this Mac. That is not a cloud or a thousand-site measurement.
+
 ## NAC-specific assumptions still in the software
 
 The brand name in the interface is NAC. Displayed currency is SAR. Inclusive VAT is 15 percent, rounded half-up in halalas, inside the billing code. Khobar floor geometry and the three recorded stations are restaurant data, not a template applied to a new company. Guest ordering flags for Khobar are explicit local rows. Owner emails are a fixed list. These were not rewritten in phase 3. A future tenant must not inherit them by default.
+
+## SaaS readiness still open
+
+The product can be sold only after a tenant id exists on every operational table and a restaurant can be created without a code change. That migration is planned with Grand Unification and is not started.
+
+Still missing, and not measured here: a per-tenant database size, a real peak order rate, SMS or WhatsApp cost, card-acquirer fees, and support time per restaurant. The 200 SAR entry target remains a design aim for shared cloud capacity. It does not include those variable costs.
+
+Hardware discovery, offline ticket printing, and a guest data export are specified as later modules. An order must still commit only when the database accepts it.
 
 ## Not built
 
