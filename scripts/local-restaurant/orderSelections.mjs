@@ -26,27 +26,45 @@ const DONENESS = Object.freeze({
   egg: ["Runny", "Medium", "Medium Well", "Well Done"],
 });
 
+const MILK = Object.freeze(["Regular", "Oat", "Coconut", "Almond"]);
+
 function preparationFamily(name) {
   const label = String(name || "").trim().toLowerCase();
   if (label.includes("burger")) return "burger";
   if (label.includes("steak")) return "steak";
   if (/\beggs?\b/.test(label)) return "egg";
+  if (/latte|cappuccino|americano|espresso|mocha|coffee/.test(label)) return "coffee";
   return null;
 }
 
 export function splitDraftInstructions(item, modifierIds) {
   const priced = [];
   const notes = [];
-  const choices = DONENESS[preparationFamily(item?.name_en || item?.name)] || [];
+  const family = preparationFamily(item?.name_en || item?.name);
+  const choices = DONENESS[family] || [];
   for (const id of (modifierIds || []).map(String)) {
-    const match = id.match(/^local-draft:doneness:(\d+)$/);
-    if (!match) {
-      priced.push(id);
+    const doneness = id.match(/^local-draft:doneness:(\d+)$/);
+    if (doneness) {
+      const label = choices[Number(doneness[1])];
+      if (!label) return { ok: false, reason: "modifier_not_available" };
+      notes.push(`Doneness: ${label}`);
       continue;
     }
-    const label = choices[Number(match[1])];
-    if (!label) return { ok: false, reason: "modifier_not_available" };
-    notes.push(`Doneness: ${label}`);
+    const milk = id.match(/^local-draft:milk:(\d+)$/);
+    if (milk) {
+      const label = MILK[Number(milk[1])];
+      if (!label || family !== "coffee") return { ok: false, reason: "modifier_not_available" };
+      notes.push(`Milk: ${label}`);
+      continue;
+    }
+    const decaf = id.match(/^local-draft:decaf:(\d+)$/);
+    if (decaf) {
+      if (family !== "coffee" || Number(decaf[1]) !== 0) return { ok: false, reason: "modifier_not_available" };
+      notes.push("Decaf");
+      continue;
+    }
+    if (id.startsWith("local-draft:")) return { ok: false, reason: "modifier_not_available" };
+    priced.push(id);
   }
   return { ok: true, modifierIds: priced, instruction: notes.join(". ") };
 }

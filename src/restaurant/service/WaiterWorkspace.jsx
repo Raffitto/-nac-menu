@@ -334,6 +334,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     if (!session || !rows.length || sending) return;
     setSending(true);
     let failed = null;
+    let failedReason = null;
     const unrouted = [];
     for (const row of rows) {
       const courseLabel = `Course: ${row.course || "Mains"}`;
@@ -355,6 +356,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       if (result && typeof result.then === "function") result = await result;
       if (!result?.ok) {
         failed = row.name;
+        failedReason = result?.reason || null;
         break;
       }
       if (result.reason === "station_not_configured") unrouted.push(row.name);
@@ -362,7 +364,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     }
     setSending(false);
     if (failed) {
-      report(`${failed} could not be sent. Other unsent items stay on the ticket.`);
+      report(`${failed} could not be sent${failedReason ? ` (${failedReason})` : ""}. Other unsent items stay on the ticket.`);
       return;
     }
     report(unrouted.length

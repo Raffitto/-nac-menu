@@ -179,10 +179,11 @@ export async function handlePhase3(client, session, body) {
     if (["refund", "discount", "price_change", "complimentary", "payment"].includes(rule.action_kind)) {
       return { ok: false, reason: "financial_action_forbidden", financialWrites: 0 };
     }
-    await client.query(
-      `update restaurant_automations set status = $3 where id = $1 and branch_id = $2`,
+    const updated = await client.query(
+      `update restaurant_automations set status = $3 where id = $1 and branch_id = $2 returning id`,
       [body.id, branchId, status],
     );
+    if (!updated.rowCount) return { ok: false, reason: "automation_not_recorded", financialWrites: 0 };
     return { ok: true, status, financialWrites: 0 };
   }
   if (body.action === "simulateAutomation") {

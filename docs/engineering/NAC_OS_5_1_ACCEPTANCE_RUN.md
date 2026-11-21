@@ -1,5 +1,56 @@
 # NAC OS 5.1 acceptance run
 
+## Browser acceptance — Browser Fiftyfive
+
+Staff screens on `http://127.0.0.1:4196/?demo=1&restaurant-db=1`. Guest `Browser Fiftyfive`. Reservation `6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`. Session `session-6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`. Table 102. Date 2026-11-25 19:30. Party 2.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| Host sign-in and floor | PASS | Signed in as Host. Occupied tables stayed occupied. Table 102 was available. |
+| Create reservation | PASS | Stored booked, 2026-11-25 19:30, party 2, no table, no session. |
+| Reservation-card notes | LIMIT | The form says notes stay on the card. Allergies and notes were not written by Create reservation. |
+| Duration 90 | PASS | Saved duration 90 minutes. Column `duration_minutes` 90. |
+| Guest allergy and note | PASS | Save guest profile stored allergies `sesame` and notes `window`. Host spend stays hidden. VIP stays manager-only. |
+| Propose table 102 | PASS | Confirm table 102 appeared. Status stayed booked, `table_id` null, no session. |
+| Occupied table 14 | NOT PROVEN | Selecting Lina's table did not replace the 102 proposal and did not show a refusal. A second booking of an occupied table was not submitted. |
+| Arrive | PASS | Status `arrived`. No session. |
+| Seat | PASS | Status `seated`, table `khobar:102`, session open. Floor shows table 102 occupied by Browser Fiftyfive. |
+| Move table | NOT RUN | |
+| Waiter opens table 102 | PASS | Dining session is open. Ticket started empty. The waiter first landed on table 20 and was moved off it before any item was added. |
+| Modifiers, allergy, prices | PASS | Latte 24.00 SAR with Oat and `Allergy: sesame`. Scrambled Eggs 49.00 SAR with Medium. Brownie 62.00 SAR. Ticket total 135.00 SAR. |
+| First send | FAIL | `Latte could not be sent.` Oat is a local draft (`local-draft:milk:1`) with no catalogue price. The API treated that id as a priced modifier and returned `modifier_not_available`. Nothing was inserted. |
+| Send after the repair | PASS | Latte 2400 halalas, station `bar`, note `Course: Drinks. Allergy: sesame. Milk: Oat`. Eggs 4900, station `kitchen`, note `Doneness: Medium`. Brownie 6200, station `dessert`. No extra charge for milk or doneness. |
+| Seat number | NOT RUN | The item dialog has no seat field. `seat_number` stayed null. |
+| Repeat item and second round | NOT RUN | |
+| Kitchen | PASS | Scrambled Eggs accepted, then preparing, then ready. `line_minor` stayed 4900. |
+| Bar | PASS | Bar view shows table 102, Latte, allergy note. Status stayed queued. |
+| Dessert | PASS | Dessert view shows table 102 and the brownie. Status stayed queued. Screenshot `review/nac-os-5.1/browser-55-dessert.png`. |
+| Collect, deliver, remake | NOT RUN | |
+| Cashier, split, simulated payment, finalize | NOT RUN | Payments stayed 47 and 408000 halalas. |
+| Departure, cleaning, table release | NOT RUN | Table 102 is still occupied. |
+| Guest spending after payment | NOT RUN | No payment is linked to this visit. |
+| Commercial intelligence for this visit | NOT RUN | Item sales now include the 13500 halalas. Recognized revenue is still not calculated. |
+
+Counts before this guest, after Acceptance 54: 51 guests, 51 reservations, 43 sessions, 47 payments, 408000 halalas, 133 items, 636800 item halalas.
+
+Counts after the sent ticket: 52 guests, 52 reservations, 44 sessions, 47 payments, 408000 halalas, 136 items, 650300 item halalas. The differences are this party only. Lina, Nora, Hana, Sam, and Future Guest were not changed.
+
+### Persistence repair
+
+`splitDraftInstructions` now turns owner-approved local drafts into notes:
+
+- `local-draft:doneness:N` becomes `Doneness: …`
+- `local-draft:milk:N` becomes `Milk: …` and only on a coffee item
+- `local-draft:decaf:0` becomes `Decaf` and only on a coffee item
+
+Those notes are not priced. A local-draft id that does not match is `modifier_not_available`. A failed send now includes that reason. Course changes and automation status changes return `course_not_recorded` or `automation_not_recorded` when zero rows change.
+
+Tables that still have row security and no update policy are written by security-definer functions, not by a direct update from `nac_restaurant_api`: adjustments, bills, orders, payments, sessions, stations, and the other names recorded in the audit. Those were not given a blanket update policy.
+
+### Not accepted
+
+NAC OS 5.1 is not accepted. The browser proved reception through seating, the waiter ticket, station routing, and kitchen progress for the eggs. Cashier, payment, departure, cleaning, guest spend after payment, and the commercial card for this visit were not clicked. Collect, deliver, and remake were not clicked. `pdfjs-dist` and `xlsx` remain the same high advisories. No PDF or spreadsheet replacement was made.
+
 ## Acceptance 54 journey
 
 After the reservation update policy was added, Acceptance 54 Journey was run on table 101 and kept.

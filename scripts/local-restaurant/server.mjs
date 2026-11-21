@@ -1256,10 +1256,11 @@ async function act(client, email, action, payload, branchId, role) {
       [email, grant.branch_id],
     )).rows[0];
     if (!allowed) throw new Error("role_forbidden");
-    await client.query(
-      "update restaurant_order_items set course = $2, course_source = 'recorded' where id = $1",
-      [payload.itemId, course],
+    const updated = await client.query(
+      "update restaurant_order_items set course = $2, course_source = 'recorded' where id = $1 and branch_id = $3 returning id",
+      [payload.itemId, course, grant.branch_id],
     );
+    if (!updated.rowCount) return { ok: false, reason: "course_not_recorded" };
     return { ok: true, course, courseSource: "recorded" };
   }
   if (action === "markLeft") {
