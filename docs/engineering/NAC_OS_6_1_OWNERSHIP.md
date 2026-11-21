@@ -27,6 +27,14 @@ Tenant, then restaurant group, then branch. Employee, then role, then permission
 
 Reserved, arrived, seated, ordered, kitchen, paid, departed, cleaning. The implemented transitions remain the 5.1 functions. This list is the shared name, not a second engine.
 
+## Operational evidence
+
+Completed sales become read-only evidence in `src/restaurant/unification/operationalEvidence.js`. That module does not deduct stock, write Foodics, or change Ask NAC production data. Simulated payments stay labeled. Recognized revenue stays uncalculated. Missing item amounts stay null.
+
+## Financial tenant
+
+`scripts/local-restaurant/phase604-financial-tenant.sql` adds a nullable `tenant_id` to local bills, payments, adjustments, drawer entries, and audit events. Existing rows stay null and remain visible to their branch. New rows take the branch map when one exists. A supplied tenant that disagrees with that map is rejected. This file is not a production migration.
+
 ## Security still open
 
-`brace-expansion` 1.1.14 remains through ExcelJS. Financial tables have no tenant column. Production CSP is report-only. The development password login exists only outside production, Netlify, and Supabase mode. None of these are commercially accepted.
+`brace-expansion` 1.1.14 remains through ExcelJS and is not on the upload path. Historical financial rows still have a null tenant until an owner-approved backfill. Production CSP is report-only. The development password login exists only outside production, Netlify, and Supabase mode. None of these are commercially accepted.

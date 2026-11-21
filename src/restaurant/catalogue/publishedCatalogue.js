@@ -26,18 +26,27 @@ export function moneyToMinor(value) {
   return Math.round(Number(match[1]) * 100);
 }
 
-export function publishedItem(catalogue, itemId) {
+export function publicationState(item) {
+  const explicit = String(item?.publication || item?.status || "").trim().toLowerCase();
+  if (explicit === "draft" || explicit === "review") return explicit;
+  if (explicit === "published" || item?.published === true) return "published";
+  return "published";
+}
+
+export function publishedItem(catalogue, itemId, branchId = catalogue?.branchId) {
   const item = (catalogue?.items || []).find((row) => String(row.id) === String(itemId)) || null;
   if (!item || item.active === false || item.sold_out === true) return { ok: false, reason: "item_not_in_menu" };
-  if (catalogue?.branchId && item.branch_id && item.branch_id !== catalogue.branchId) {
-    return { ok: false, reason: "branch_forbidden" };
-  }
+  if (publicationState(item) !== "published") return { ok: false, reason: "not_published" };
+  const itemBranch = item.branch_id || catalogue?.branchId || null;
+  if (branchId && itemBranch && itemBranch !== branchId) return { ok: false, reason: "branch_forbidden" };
   return { ok: true, item, copied: false };
 }
 
-export function quotePublishedLine(catalogue, { itemId, quantity, modifierIds = [], zeroPriceModifierIds = [] } = {}) {
-  const found = publishedItem(catalogue, itemId);
+export function quotePublishedLine(catalogue, { itemId, branchId, quantity, modifierIds = [], zeroPriceModifierIds = [], daypart, portion } = {}) {
+  const found = publishedItem(catalogue, itemId, branchId || catalogue?.branchId);
   if (!found.ok) return found;
+  if (daypart && found.item.daypart && found.item.daypart !== daypart) return { ok: false, reason: "daypart_unavailable" };
+  if (portion && found.item.portion && found.item.portion !== portion) return { ok: false, reason: "portion_unavailable" };
   const unitMinor = moneyToMinor(found.item.price);
   if (unitMinor == null || !Number.isInteger(quantity) || quantity < 1) return { ok: false, reason: "price_unconfigured" };
   const addons = new Map((catalogue.addOns || []).map((row) => [String(row.id), row]));
@@ -56,6 +65,11 @@ export function quotePublishedLine(catalogue, { itemId, quantity, modifierIds = 
     catalogueItemId: String(found.item.id),
     branchId: found.item.branch_id || catalogue.branchId || null,
     name: found.item.name_en || found.item.name || null,
+    publication: "published",
+    calories: Number.isFinite(Number(found.item.calories)) ? Number(found.item.calories) : null,
+    allergens: Array.isArray(found.item.allergens) ? found.item.allergens : null,
+    daypart: found.item.daypart || null,
+    portion: found.item.portion || null,
     unitMinor,
     lineMinor: (unitMinor + extra) * quantity,
     source: "published_catalogue",

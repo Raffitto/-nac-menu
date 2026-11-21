@@ -554,6 +554,10 @@ async function withStaff(email, branchId, fn, options = {}) {
     await client.query("begin");
     await client.query("select set_config('request.jwt.claim.email', $1, true)", [email]);
     await client.query("select set_config('nac.branch', $1, true)", [branchId]);
+    await client.query(
+      "select set_config('nac.tenant', tenant_id, true) from restaurant_branch_tenants where branch_id = $1",
+      [branchId],
+    );
     const result = await fn(client);
     if (options.notify !== false) {
       const notice = JSON.stringify({
