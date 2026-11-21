@@ -53,11 +53,11 @@ export function revokeSessionRow(row, revokedAt) {
   return { ...row, revoked_at: revokedAt, revoked: true };
 }
 
-export const DEV_SESSION_LOOKUP_SQL = `select s.email, s.role, s.branch_id, s.token_hash
-     from restaurant_dev_sessions s
-     join restaurant_staff_grants g
-       on lower(g.email) = lower(s.email) and g.role = s.role and g.branch_id = s.branch_id and g.revoked_at is null
-     where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now()`;
+export const DEV_SESSION_LOOKUP_SQL = `select email, role, branch_id, token_hash
+     from restaurant_lookup_dev_session($1)`;
+
+export const STAFF_GRANT_LOOKUP_SQL = `select role, branch_id from restaurant_lookup_staff_grants($1)
+     where ($2::text is null or role = $2)`;
 
 export const REVOKE_DEV_SESSION_SQL = `update restaurant_dev_sessions
      set revoked_at = now()

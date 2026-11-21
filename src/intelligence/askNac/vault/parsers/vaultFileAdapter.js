@@ -4,6 +4,14 @@
 
 import Papa from "papaparse";
 import {
+  documentLimitMessage,
+  documentTooLarge,
+  guardPrototype,
+  MAX_PDF_PAGES,
+  neutralizeSpreadsheetCell,
+  pdfReadOptions,
+} from "../../../../restaurant/security/documentBoundary";
+import {
   createIntermediate,
   textLinesToMatrix,
 } from "./vaultIntermediate";
@@ -57,10 +65,11 @@ async function readXlsxMatrix(file) {
       ? await file.arrayBuffer()
       : file.buffer || file.content;
   const XLSX = await import("xlsx");
-  const workbook = XLSX.read(buffer, { type: "array" });
+  const workbook = guardPrototype(() => XLSX.read(buffer, { type: "array" }));
   const sections = workbook.SheetNames.map((sheetName) => {
     const sheet = workbook.Sheets[sheetName];
-    const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" })
+      .map((row) => (Array.isArray(row) ? row.map(neutralizeSpreadsheetCell) : row));
     const lines = matrix
       .map((row) => (Array.isArray(row) ? row.map(String).filter(Boolean).join(" | ") : ""))
       .filter(Boolean);
@@ -88,11 +97,12 @@ async function readPdfText(file) {
     );
   }
 
-  const loadingTask = pdfjs.getDocument({ data: buffer });
+  const loadingTask = pdfjs.getDocument(pdfReadOptions(buffer));
   const doc = await loadingTask.promise;
   const pageTexts = [];
+  const pageLimit = Math.min(doc.numPages, MAX_PDF_PAGES);
 
-  for (let pageNum = 1; pageNum <= doc.numPages; pageNum += 1) {
+  for (let pageNum = 1; pageNum <= pageLimit; pageNum += 1) {
     const page = await doc.getPage(pageNum);
     const content = await page.getTextContent();
     const line = content.items
@@ -120,10 +130,10 @@ async function readPdfText(file) {
     sections: sections.length
       ? sections
       : [{ id: "pdf", label: "PDF text", lines: text.split(/\r?\n/).filter(Boolean), matrix }],
-    adapterWarnings:
-      matrix.length < 3
-        ? ["PDF table structure weak — using text line heuristics."]
-        : [],
+    adapterWarnings: [
+      ...(matrix.length < 3 ? ["PDF table structure weak — using text line heuristics."] : []),
+      ...(doc.numPages > pageLimit ? [`Only the first ${MAX_PDF_PAGES} pages were read.`] : []),
+    ],
   };
 }
 
@@ -172,6 +182,12 @@ export async function parseUploadedFile(file, metadata = {}) {
       error: `Unsupported file type ".${extension}". Use XLSX, CSV, PDF, DOCX, or TXT.`,
       intermediate: null,
     };
+  }
+
+  const declaredSize = Number(file?.size);
+  const bufferSize = file?.buffer?.byteLength || file?.content?.byteLength || file?.content?.length;
+  if (documentTooLarge(declaredSize) || documentTooLarge(bufferSize)) {
+    return { ok: false, error: documentLimitMessage(), intermediate: null };
   }
 
   try {

@@ -96,9 +96,12 @@ test("a revoked token fails the existing session lookup", () => {
   expect(active.revoked_at).toBeNull();
   const server = fs.readFileSync(path.join(process.cwd(), "scripts/local-restaurant/server.mjs"), "utf8");
   expect(server).toContain("DEV_SESSION_LOOKUP_SQL");
+  expect(server).toContain("STAFF_GRANT_LOOKUP_SQL");
   expect(server).toContain("revokeCurrentDevSession");
-  expect(DEV_SESSION_LOOKUP_SQL).toContain("s.revoked_at is null");
-  expect(DEV_SESSION_LOOKUP_SQL).toContain("s.expires_at > now()");
+  expect(DEV_SESSION_LOOKUP_SQL).toContain("restaurant_lookup_dev_session");
+  const boundary = fs.readFileSync(path.join(process.cwd(), "scripts/local-restaurant/phase60-security.sql"), "utf8");
+  expect(boundary).toContain("s.revoked_at is null");
+  expect(boundary).toContain("s.expires_at > now()");
   expect(REVOKE_DEV_SESSION_SQL).toContain("where token_hash = $1 and revoked_at is null");
 });
 

@@ -52,10 +52,12 @@ import { handlePhase5 } from "./phase5.mjs";
 import { handleSecurityAction, revokeCurrentDevSession } from "./securityActions.mjs";
 import {
   DEV_SESSION_LOOKUP_SQL,
+  STAFF_GRANT_LOOKUP_SQL,
   ownerAuthorized,
   passwordLoginLimited,
   publicHealthBody,
 } from "../../src/restaurant/security/accessControls.js";
+import { apiSecurityHeaders } from "../../src/restaurant/security/apiHeaders.js";
 import {
   acknowledgeHandover,
   completeChecklistItem,
@@ -247,7 +249,7 @@ async function loadGuestAccess(token) {
   try {
     await client.query("begin");
     const access = (await client.query(
-      "select * from restaurant_guest_access where token_hash = $1",
+      "select * from restaurant_lookup_guest_access($1)",
       [hashToken(token)],
     )).rows[0];
     if (!access || access.id !== payload.aid) throw new Error("guest_access_invalid");
@@ -308,23 +310,45 @@ function demoSessionRequestAllowed(req) {
 }
 
 async function issueStaffSession(email, role, branchId) {
-  const rows = (await appPool.query(
-    `select role, branch_id from restaurant_staff_grants
-     where lower(email) = lower($1) and role = $2 and branch_id <> '*'
-       and revoked_at is null`,
-    [email, role],
-  )).rows;
+  const rows = (await appPool.query(STAFF_GRANT_LOOKUP_SQL, [email, role])).rows;
   const selected = selectStaffGrant(rows, branchId);
   if (!selected.ok) return null;
   const row = { role: selected.role, branch_id: selected.branchId };
   const token = randomBytes(24).toString("hex");
   const normalized = String(email).toLowerCase();
-  await appPool.query(
-    `insert into restaurant_dev_sessions (token_hash, email, role, branch_id, expires_at)
-     values ($1, $2, $3, $4, now() + interval '12 hours')`,
-    [hashToken(token), normalized, row.role, row.branch_id],
-  );
+  const client = await appPool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('nac.branch', $1, true)", [row.branch_id]);
+    await client.query(
+      `insert into restaurant_dev_sessions (token_hash, email, role, branch_id, expires_at)
+       values ($1, $2, $3, $4, now() + interval '12 hours')`,
+      [hashToken(token), normalized, row.role, row.branch_id],
+    );
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
   return { ok: true, token, email: normalized, role: row.role, branchId: row.branch_id, expiresInHours: SESSION_HOURS };
+}
+
+async function withGuestBranch(branchId, fn) {
+  const client = await appPool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('nac.branch', $1, true)", [branchId]);
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function branchPilotEnabled(branchId) {
@@ -419,20 +443,20 @@ async function handleGuest(res, pathname, body, req) {
     if (price == null) throw new Error("price_unconfigured");
     const key = body.clientKey ? String(body.clientKey).slice(0, 80) : "";
     if (key) {
-      const existing = (await appPool.query(
+      const existing = (await withGuestBranch(access.branch_id, (client) => client.query(
         "select id from restaurant_guest_baskets where access_id = $1 and client_key = $2",
         [access.id, key],
-      )).rows[0];
+      ))).rows[0];
       if (existing) {
         send(res, 200, { ok: true, idempotent: true, paymentCaptured: false });
         return true;
       }
     }
-    await appPool.query(
+    await withGuestBranch(access.branch_id, (client) => client.query(
       `insert into restaurant_guest_baskets (access_id, item_id, item_name, quantity, modifier_ids, note, client_key)
        values ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
       [access.id, known.id, name, quantity, JSON.stringify(modifierIds), body.note ? String(body.note).slice(0, 140) : null, key || null],
-    );
+    ));
     send(res, 200, { ok: true, status: "draft", paymentCaptured: false });
     return true;
   }
@@ -442,18 +466,23 @@ async function handleGuest(res, pathname, body, req) {
     if (!(await ownerSwitches(access.branch_id)).ordering) throw new Error("guest_ordering_disabled");
     const key = String(body.idempotencyKey || "").slice(0, 80);
     if (!key) throw new Error("idempotency_key_required");
-    const inserted = await appPool.query(
-      "insert into restaurant_guest_submissions (access_id, idempotency_key) values ($1, $2) on conflict do nothing returning id",
-      [access.id, key],
-    );
-    if (!inserted.rowCount) {
+    const submitted = await withGuestBranch(access.branch_id, async (client) => {
+      const inserted = await client.query(
+        "insert into restaurant_guest_submissions (access_id, idempotency_key) values ($1, $2) on conflict do nothing returning id",
+        [access.id, key],
+      );
+      if (!inserted.rowCount) return { idempotent: true, lines: 0 };
+      const updated = await client.query(
+        "update restaurant_guest_baskets set status = 'pending_staff' where access_id = $1 and status = 'draft' returning id",
+        [access.id],
+      );
+      return { idempotent: false, lines: updated.rowCount };
+    });
+    if (submitted.idempotent) {
       send(res, 200, { ok: true, idempotent: true, status: "pending_staff", paymentCaptured: false });
       return true;
     }
-    const updated = await appPool.query(
-      "update restaurant_guest_baskets set status = 'pending_staff' where access_id = $1 and status = 'draft' returning id",
-      [access.id],
-    );
+    const updated = { rowCount: submitted.lines };
     send(res, 200, { ok: true, status: "pending_staff", lines: updated.rowCount, kitchenSubmitted: false, paymentCaptured: false });
     return true;
   }
@@ -465,10 +494,10 @@ async function handleGuest(res, pathname, body, req) {
       send(res, 200, { ok: false, paymentCaptured: false, reason: "guest_payments_disabled" });
       return true;
     }
-    const lines = (await appPool.query(
+    const lines = (await withGuestBranch(access.branch_id, (client) => client.query(
       "select item_name, quantity, modifier_ids from restaurant_guest_baskets where access_id = $1 and status in ('draft', 'pending_staff')",
       [access.id],
-    )).rows;
+    ))).rows;
     const minors = lines.map((line) => lineMinor(line.item_name, line.quantity, line.modifier_ids || []));
     const mine = minors.some((amount) => amount == null) ? null : minors.reduce((sum, amount) => sum + amount, 0) / 100;
     send(res, 200, {
@@ -490,13 +519,7 @@ function send(res, status, body) {
   else if (status >= 400) usage.errors += 1;
   if (res.usageKind === "unchanged") usage.unchanged += 1;
   if (res.usageKind === "snapshot") usage.snapshots += 1;
-  res.writeHead(status, {
-    "content-type": "application/json",
-    "access-control-allow-origin": res.reqOrigin || "http://localhost:4192",
-    "access-control-allow-headers": "authorization, content-type, x-nac-branch",
-    "access-control-allow-methods": "GET, POST, OPTIONS",
-    vary: "origin",
-  });
+  res.writeHead(status, apiSecurityHeaders(res.reqOrigin));
   res.end(JSON.stringify(body));
 }
 
@@ -2065,12 +2088,7 @@ export async function handleNodeRequest(req, res) {
         send(res, 401, { ok: false, reason: "sign_in_failed" });
         return;
       }
-      const rows = (await appPool.query(
-        `select role, branch_id from restaurant_staff_grants
-         where lower(email) = lower($1) and ($2::text is null or role = $2) and branch_id <> '*'
-           and revoked_at is null`,
-        [body.email, body.role || null],
-      )).rows;
+      const rows = (await appPool.query(STAFF_GRANT_LOOKUP_SQL, [body.email, body.role || null])).rows;
       const selected = selectStaffGrant(rows, body.branchId);
       if (!selected.ok) {
         send(res, 403, { ok: false, reason: selected.reason || "branch_forbidden" });
@@ -2110,11 +2128,7 @@ export async function handleNodeRequest(req, res) {
       }
       const nextCounter = await verifyAuthentication(email, body.response, credential);
       await appPool.query("update restaurant_passkeys set counter = $2 where credential_id = $1", [credential.credential_id, nextCounter]);
-      const rows = (await appPool.query(
-        `select role, branch_id from restaurant_staff_grants
-         where lower(email) = lower($1) and ($2::text is null or role = $2) and branch_id <> '*' and revoked_at is null`,
-        [email, body.role || null],
-      )).rows;
+      const rows = (await appPool.query(STAFF_GRANT_LOOKUP_SQL, [email, body.role || null])).rows;
       const selected = selectStaffGrant(rows, body.branchId);
       if (!selected.ok) {
         send(res, 403, { ok: false, reason: selected.reason || "branch_forbidden" });
@@ -2173,11 +2187,12 @@ export async function handleNodeRequest(req, res) {
         send(res, 200, { ok: true, mode: "poll", realtime: "poll" });
         return;
       }
+      const streamHeaders = apiSecurityHeaders(res.reqOrigin);
       res.writeHead(200, {
+        ...streamHeaders,
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
         connection: "keep-alive",
-        "access-control-allow-origin": res.reqOrigin || "http://localhost:4192",
       });
       res.write(": connected\n\n");
       const listener = new pg.Client({
@@ -2362,11 +2377,7 @@ export async function handleNodeRequest(req, res) {
 async function loadSupabaseSession(token, headers) {
   const user = await verifySupabaseAccessToken(token);
   if (!user?.email) return null;
-  const grants = (await appPool.query(
-    `select role, branch_id from restaurant_staff_grants
-     where lower(email) = lower($1) and revoked_at is null and branch_id <> '*'`,
-    [user.email],
-  )).rows;
+  const grants = (await appPool.query(STAFF_GRANT_LOOKUP_SQL, [user.email, null])).rows;
   const selected = selectStaffGrant(grants, headers["x-nac-branch"]);
   if (!selected.ok) return { error: selected.reason };
   return { email: user.email, role: selected.role, branchId: selected.branchId };

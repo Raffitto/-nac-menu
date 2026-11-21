@@ -7,6 +7,7 @@ import LiveCommand from "./LiveCommand";
 import RestaurantSettings from "./RestaurantSettings";
 import CommercialWorkspace from "./CommercialWorkspace";
 import ServiceIntelligence from "./ServiceIntelligence";
+import { sanitizeQrSvg } from "../security/qrMarkup";
 import "./staff.css";
 
 const TOKEN_KEY = "nac-staff-session";
@@ -315,7 +316,7 @@ export default function StaffApp() {
                   <button type="button" onClick={() => {
                     const page = window.open("", "_blank");
                     if (!page) return;
-                    const cards = (qr.codes || []).filter((row) => row.svg).map((row) => `<section><strong>NAC</strong><p>Table ${row.label}</p><p>Local demonstration</p>${row.svg}</section>`).join("");
+                    const cards = (qr.codes || []).filter((row) => sanitizeQrSvg(row.svg)).map((row) => `<section><strong>NAC</strong><p>Table ${String(row.label || "").replace(/[<>&]/g, "")}</p><p>Local demonstration</p>${sanitizeQrSvg(row.svg)}</section>`).join("");
                     page.document.write(`<html><head><title>NAC table QR codes</title><style>body{font-family:sans-serif}section{break-inside:avoid;display:inline-block;width:240px;margin:12px;text-align:center}svg{width:180px;height:180px}</style></head><body>${cards}</body></html>`);
                     page.document.close();
                     page.print();
@@ -323,7 +324,7 @@ export default function StaffApp() {
                   {(qr.codes || []).filter((row) => row.status === "active").slice(0, 6).map((row) => (
                     <article key={row.tableId}>
                       <p>Table {row.label}</p>
-                      {row.svg ? <div dangerouslySetInnerHTML={{ __html: row.svg }} /> : null}
+                      {sanitizeQrSvg(row.svg) ? <div dangerouslySetInnerHTML={{ __html: sanitizeQrSvg(row.svg) }} /> : null}
                       <button type="button" onClick={async () => {
                         const file = await post("/connected/qr", { action: "png", tableId: row.tableId, pageOrigin: window.location.origin }, session.token);
                         if (!file?.png) return;
