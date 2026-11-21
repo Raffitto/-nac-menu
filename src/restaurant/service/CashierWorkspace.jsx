@@ -136,13 +136,29 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             {Number.isInteger(bill?.vatMinor) && <p>Taxable {(bill.taxableMinor / 100).toFixed(2)} SAR · VAT {(bill.vatMinor / 100).toFixed(2)} SAR · TEST MODE snapshot.</p>}
             {checks.length > 0 && (
               <ul className="svc-lines">
-                {checks.map((check, index) => (
-                  <li key={check.id}>
-                    <span>Unpaid check {index + 1}</span>
-                    <span>{money(check.outstanding)}</span>
-                    <span>Open. No payment captured.</span>
-                  </li>
-                ))}
+                {checks.map((check, index) => {
+                  const tender = index % 2 === 0 ? "cash" : "card";
+                  return (
+                    <li key={check.id}>
+                      <span>Unpaid check {index + 1}</span>
+                      <span>{money(check.outstanding)}</span>
+                      <span>Open. No payment captured.</span>
+                      <button
+                        type="button"
+                        disabled={!Number.isFinite(check.outstanding) || check.outstanding <= 0}
+                        onClick={() => dispatch("recordSimulatedPayment", {
+                          billId: check.id,
+                          sessionId: selected.id,
+                          amount: check.outstanding,
+                          tender,
+                          idempotencyKey: `${tender}:${check.id}`,
+                        }, `${tender === "cash" ? "Cash" : "Card"} recorded on check ${index + 1}. TEST MODE. No payment was captured.`)}
+                      >
+                        {tender === "cash" ? "Record simulated cash" : "Record simulated card"}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {history.length > 0 && (

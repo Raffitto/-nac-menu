@@ -285,6 +285,9 @@ export default function HostWorkspace({
     setSelectedLabel(label);
     const service = state.tables.find((row) => row.label === label && row.active !== false && !row.removed) || null;
     setSelectedTableId(service ? service.id : null);
+    if (service && !serviceable(service) && mode !== "move" && mode !== "join" && mode !== "seatPick") {
+      report(`Table ${label} is ${service.status === "cleaning" ? "being cleaned" : "occupied"}. It is not available for a new party.`);
+    }
     if (mode === "move" && service) {
       transferTo(service);
       setMode(null);

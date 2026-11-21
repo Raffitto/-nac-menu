@@ -1,5 +1,65 @@
 # NAC OS 5.1 acceptance run
 
+## Browser Fiftyfive completed
+
+The same guest, reservation `6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`, session `session-6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`, and table 102 were continued. No second guest was created. Lina stayed seated on table 14.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| Dessert accept, prepare, ready | PASS | Brownie stayed 6,200 halalas. |
+| Bar accept, prepare, ready | PASS | First latte stayed 2,400 halalas. The ticket-level station button was not used, because it would rewrite every bar line on the order, including a line already served. |
+| Eggs were already ready | PASS | Price stayed 4,900 halalas. |
+| Collect all three | PASS | `collected_at` set. No other table was collected in that minute. |
+| Zero-charge remake | PASS | Eggs remake reason `Dropped on the pass`, `amount_minor` 0. The line stayed 4,900. |
+| Deliver all three | PASS | Status `served`. Expediter said no new charge was added. |
+| Second round | PASS | One new Latte, 2,400 halalas, course Drinks, station bar. Sent once. The earlier three lines were not duplicated. |
+| Seat number | LIMIT | The waiter screen has no seat control. `seat_number` stayed null. |
+| Repeat control | LIMIT | The desk waiter has no separate Repeat button. The second round was a new line at the current 24.00 SAR price. |
+| Open bill | PASS | Bill total 159.00 SAR. |
+| Equal split | PASS | Two checks of 7,950 halalas. |
+| Pay the parent bill 159 SAR | FAIL, rolled back | Cashier saw `Not confirmed. Overpayment. No payment was recorded.` Payments stayed unchanged. |
+| Pay the checks | PASS | Cash 7,950 on check 1. Card 7,950 on check 2. Both `test_mode` true. `paymentCaptured` false. |
+| Idempotent cash retry | PASS | The same key returned payment `f4974490-4d56-48ee-8bc5-118b2f9e46d4`. The row count did not increase. |
+| Finalize | PASS | Parent gross 15,900. VAT 2,074. Taxable 13,826. Tax treatment inclusive. 15,900 × 15 / 115 rounds half-up to 2,074. |
+| Departure | PASS | Reservation `completed`. Session `closed`. Table hold `cleaning`. |
+| Cleaning done | PASS | Hold cleared. Floor label `Table 102. Available`. |
+| Guest history | PASS | Visits 1. Spend 159.00 SAR simulated. Allergies `sesame`. Notes `window`. 2026-11-25 19:30 completed. |
+| Commercial intelligence | PASS | Collected 4,239.00 SAR. Item sales 6,527.00 SAR. 2026-11-21 collections 318.00 SAR and 4 payments. Recognized revenue is not calculated. Spend per guest is `covers_not_joined_to_item_sales`. Turnover is `completed_turn_times_not_recorded`. |
+| Occupied table 14 | PASS | The floor says `Table 14. Occupied. Lina`. Clicking it now says `Table 14 is occupied. It is not available for a new party.` Lina's reservation and revision were not changed. |
+| Missing token | PASS | 401 `sign_in_required`. |
+| Khobar manager to Riyadh | PASS | 403 `branch_forbidden`. |
+| Revoked manager session | PASS | The next read was 401 `sign_in_required`. |
+
+### Reconciliation in halalas
+
+| Amount | Halalas |
+| --- | --- |
+| First Latte, oat milk as a note | 2,400 |
+| Scrambled Eggs, doneness as a note | 4,900 |
+| Brownie | 6,200 |
+| Second Latte, no modifier | 2,400 |
+| Remake | 0 |
+| Due | 15,900 |
+| Check 1 cash | 7,950 |
+| Check 2 card | 7,950 |
+| Parent-bill attempt | 0, rolled back |
+| Outstanding | 0 |
+| Finalized gross | 15,900 |
+| VAT included | 2,074 |
+| Taxable | 13,826 |
+
+Counts before this continuation: 52 guests, 52 reservations, 44 sessions, 47 payments, 408,000 halalas, 136 items, 650,300 item halalas.
+
+Counts after: 52 guests, 52 reservations, 44 sessions, 49 payments, 423,900 halalas, 137 items, 652,700 item halalas. The differences are one latte and two simulated payments. No historical guest was added or removed.
+
+### Repairs in this pass
+
+The cashier screen can record a simulated cash or card payment on each unpaid check. The parent bill remains the document that rejects a payment after the split. Clicking an occupied or cleaning table states that it is not available for a new party. That click does not assign the table.
+
+### Still not a commercial release
+
+`pdfjs-dist` and `xlsx` remain the same high advisories. Seat numbers are not captured on the waiter screen. Spend per guest and table turnover stay explicitly unavailable. NAC OS 5.1 is not declared a commercial release.
+
 ## Browser acceptance — Browser Fiftyfive
 
 Staff screens on `http://127.0.0.1:4196/?demo=1&restaurant-db=1`. Guest `Browser Fiftyfive`. Reservation `6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`. Session `session-6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`. Table 102. Date 2026-11-25 19:30. Party 2.
