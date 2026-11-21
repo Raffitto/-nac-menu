@@ -160,7 +160,7 @@ export async function handlePhase5Reservations(client, session, body) {
     await client.query(
       `insert into restaurant_service_periods (id, branch_id, name, starts_at, ends_at, active)
        values ($1, $2, $3, $4, $5, $6)`,
-      [id, branchId, decision.name, decision.startsAt, decision.endsAt, decision.active],
+      [id, branchId, decision.name, decision.startsAt, decision.endsAt, false],
     );
     return {
       ok: true,
@@ -168,7 +168,7 @@ export async function handlePhase5Reservations(client, session, body) {
       name: decision.name,
       startsAt: decision.startsAt,
       endsAt: decision.endsAt,
-      active: decision.active,
+      active: false,
       seeded: false,
       writes: 1,
       financialWrites: 0,

@@ -45,7 +45,7 @@ export default defineConfig(({ mode }) => {
     publicDir: "public",
     esbuild: {
       loader: "jsx",
-      include: /src\/.*\.js$/,
+      include: /src\/.*\.jsx?$/,
       exclude: [],
     },
     optimizeDeps: {

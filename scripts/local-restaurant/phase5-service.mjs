@@ -212,53 +212,72 @@ async function expediteItem(client, session, body) {
     step,
   });
   if (!decision.ok) return { ...decision, financialWrites: 0 };
-  if (step === "remake") {
-    const request = remakeRequest({ itemId: body.itemId, reason: body.reason });
-    if (!request.ok) return { ...request, financialWrites: 0, createsRevenue: false };
-    await client.query(
-      `insert into restaurant_remakes (id, branch_id, item_id, reason, created_by, amount_minor)
-       values ($1, $2, $3, $4, $5, 0)`,
-      [`remake-${randomBytes(8).toString("hex")}`, session.branchId, String(body.itemId), request.reason, session.email],
-    );
-  } else if (step === "collect") {
-    const marked = await client.query(
-      `update restaurant_order_items
-       set collected_at = now(), collected_by = $3
-       where id = $1 and branch_id = $2 and status = 'ready' and collected_at is null
-       returning id`,
-      [body.itemId, session.branchId, session.email],
-    );
-    if (!marked.rowCount) return { ok: false, reason: "already_collected", financialWrites: 0 };
-  } else if (step === "deliver") {
-    await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
-    await client.query("select restaurant_set_item_status($1, 'served')", [body.itemId]);
-    await client.query(
-      `update restaurant_order_items set delivered_at = now(), delivered_by = $3
-       where id = $1 and branch_id = $2 and delivered_at is null`,
-      [body.itemId, session.branchId, session.email],
-    );
-  } else if (step === "recall") {
-    const recalled = await client.query(
-      `update restaurant_order_items
-       set status = 'queued', status_at = now()
-       where id = $1 and branch_id = $2 and collected_at is null and status = any($3::text[])
-       returning id`,
-      [body.itemId, session.branchId, ["accepted", "preparing", "ready"]],
-    );
-    if (!recalled.rowCount) return { ok: false, reason: "recall_not_allowed", financialWrites: 0 };
-  } else {
-    await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
-    await client.query("select restaurant_set_item_status($1, $2)", [body.itemId, decision.nextStatus]);
+  await client.query("savepoint phase5_expedite");
+  try {
+    if (step === "remake") {
+      const request = remakeRequest({ itemId: body.itemId, reason: body.reason });
+      if (!request.ok) {
+        await client.query("rollback to savepoint phase5_expedite");
+        return { ...request, financialWrites: 0, createsRevenue: false };
+      }
+      await client.query(
+        `insert into restaurant_remakes (id, branch_id, item_id, reason, created_by, amount_minor)
+         values ($1, $2, $3, $4, $5, 0)`,
+        [`remake-${randomBytes(8).toString("hex")}`, session.branchId, String(body.itemId), request.reason, session.email],
+      );
+    } else if (step === "collect") {
+      const marked = await client.query(
+        `update restaurant_order_items
+         set collected_at = now(), collected_by = $3
+         where id = $1 and branch_id = $2 and status = 'ready' and collected_at is null
+         returning id`,
+        [body.itemId, session.branchId, session.email],
+      );
+      if (!marked.rowCount) {
+        await client.query("rollback to savepoint phase5_expedite");
+        return { ok: false, reason: "already_collected", financialWrites: 0 };
+      }
+    } else if (step === "deliver") {
+      await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
+      await client.query("select restaurant_set_item_status($1, 'served')", [body.itemId]);
+      await client.query(
+        `update restaurant_order_items set delivered_at = now(), delivered_by = $3
+         where id = $1 and branch_id = $2 and delivered_at is null`,
+        [body.itemId, session.branchId, session.email],
+      );
+    } else if (step === "recall") {
+      const recalled = await client.query(
+        `update restaurant_order_items
+         set status = 'queued', status_at = now()
+         where id = $1 and branch_id = $2 and collected_at is null and status = any($3::text[])
+         returning id`,
+        [body.itemId, session.branchId, ["accepted", "preparing", "ready"]],
+      );
+      if (!recalled.rowCount) {
+        await client.query("rollback to savepoint phase5_expedite");
+        return { ok: false, reason: "recall_not_allowed", financialWrites: 0 };
+      }
+    } else {
+      await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
+      await client.query("select restaurant_set_item_status($1, $2)", [body.itemId, decision.nextStatus]);
+    }
+    const after = await moneyRow(client, body.itemId, session.branchId);
+    if (!moneySame(item, after)) {
+      await client.query("rollback to savepoint phase5_expedite");
+      return { ok: false, reason: "money_changed", financialWrites: 0 };
+    }
+    await client.query("release savepoint phase5_expedite");
+    return {
+      ...decision,
+      financialWrites: 0,
+      amountMinor: step === "remake" ? 0 : decision.amountMinor,
+      createsRevenue: false,
+      status: after.status,
+    };
+  } catch (error) {
+    await client.query("rollback to savepoint phase5_expedite");
+    return { ok: false, reason: reasonFrom(error), financialWrites: 0 };
   }
-  const after = await moneyRow(client, body.itemId, session.branchId);
-  if (!moneySame(item, after)) return { ok: false, reason: "money_changed", financialWrites: 0 };
-  return {
-    ...decision,
-    financialWrites: 0,
-    amountMinor: step === "remake" ? 0 : decision.amountMinor,
-    createsRevenue: step === "remake" ? false : false,
-    status: after.status,
-  };
 }
 
 async function assignCatalogueStation(client, session, body) {
@@ -313,21 +332,24 @@ async function transferItem(client, session, body) {
     [body.itemId],
   )).rows[0].rows;
   await client.query("savepoint phase5_transfer");
+  let after;
+  let copiesAfter;
   try {
     await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
     await client.query("select restaurant_transfer_item($1, $2, $3)", [body.itemId, body.targetBillId, body.reason]);
+    after = await moneyRow(client, body.itemId, session.branchId);
+    copiesAfter = (await client.query(
+      "select count(*)::int as rows from restaurant_order_items where id = $1",
+      [body.itemId],
+    )).rows[0].rows;
+    if (!moneySame(before, after) || copiesAfter !== copiesBefore) {
+      await client.query("rollback to savepoint phase5_transfer");
+      return { ok: false, reason: "duplicate_charge", financialWrites: 0, duplicateCharge: true };
+    }
     await client.query("release savepoint phase5_transfer");
   } catch (error) {
     await client.query("rollback to savepoint phase5_transfer");
     return { ok: false, reason: reasonFrom(error), financialWrites: 0, duplicateCharge: false };
-  }
-  const after = await moneyRow(client, body.itemId, session.branchId);
-  const copiesAfter = (await client.query(
-    "select count(*)::int as rows from restaurant_order_items where id = $1",
-    [body.itemId],
-  )).rows[0].rows;
-  if (!moneySame(before, after) || copiesAfter !== copiesBefore) {
-    return { ok: false, reason: "duplicate_charge", financialWrites: 0, duplicateCharge: true };
   }
   return { ok: true, financialWrites: 0, duplicateCharge: false, lineMinor: after.line_minor };
 }

@@ -1,15 +1,16 @@
 # NAC OS 5.0 acceptance register
 
-Phase 5 workstreams are in isolated worktrees and are not accepted yet. A passing unit test or a rendered card is not acceptance.
+Phase 5 is integrated and is not a commercial release. A passing unit test or a rendered card is not full acceptance.
 
-| Workstream | Status | Evidence expected |
+| Workstream | Status | Evidence |
 | --- | --- | --- |
-| Security and toolchain | Implemented, automated tests passed, not independently accepted | Worktree `ee58940b`. Vite replaces Create React App. Production audit fell from 4 critical and 35 high to 1 critical and 7 high. `pdfjs-dist` 3.11.174 and `xlsx` 0.18.5 remain high. |
-| Reservations and guest CRM | Implemented, automated tests passed, not independently accepted | Worktree `fe42f9b6`. Drag, conflict, duration, source, VIP, and a rolled-back synthetic merge are tested. The live board was not clicked. |
-| POS, kitchen, expediter | Implemented, automated tests passed, not independently accepted | Worktree `a67868c5`. Repeats stage at the current price. Remake, transfer, collect, and deliver do not add a charge. The service journey was not clicked in the browser. |
-| Commercial intelligence | Implemented, automated tests passed, not independently accepted | Worktree `98391a5e`. Synthetic collections are 270.00 SAR and are not recognized revenue. Live covers, turns, and outstanding stay blank. |
-| Configuration and sandbox | Implemented, automated tests passed, not independently accepted | Worktree `1666d3ea`, integrated on `feature/nac-os-5-phase5`. Tax and currency stay locked. Sandbox tasks are not live tasks. |
-| Independent acceptance | Not started | Browser, mobile, money, concurrency, branch isolation, public menu |
+| Security and toolchain | Automated tests passed. Browser session on the old token was rejected. Fresh login, revoke, wrong password, and cross-branch login were checked. | Audit is 1 critical and 6 high. `tar` is not installed. `pdfjs-dist` and `xlsx` stay high. Vite build `local-1795277340847`. |
+| Reservations and guest CRM | Automated tests passed. Not browser-accepted on the live floor. | Duration, source, conflict, and merge tests exist. No existing reservation was moved. |
+| POS, kitchen, expediter | Automated tests passed. Not browser-accepted as a full party journey. | A price-changing expedite or transfer is rolled back. |
+| Commercial intelligence | Workspace rendered. Live totals were not loaded with the stored browser token. | Synthetic fixture remains in the unit test. Service periods are not configured, so the filter says all recorded times. |
+| Configuration and sandbox | Workspace rendered. Nothing was saved. | Name, currency, and tax show locked. Settings, periods, and sandbox rows stayed at zero. |
+| Public menu | Browser verified | Dinner and Mains opened. Truffle Burger showed 79 SAR. |
+| Independent party journey | Not accepted | Scenarios A through D and F were not executed against new synthetic parties in the browser. |
 
 ## Phase 4 register
 

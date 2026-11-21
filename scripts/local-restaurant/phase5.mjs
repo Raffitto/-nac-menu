@@ -14,7 +14,9 @@ for (const file of FILES) {
   const url = new URL(`./${file}`, import.meta.url);
   if (!existsSync(url)) continue;
   const loaded = await import(pathToFileURL(url.pathname).href);
-  handlers.push(...Object.values(loaded).filter((value) => typeof value === "function"));
+  handlers.push(...Object.entries(loaded)
+    .filter(([name, value]) => name.startsWith("handlePhase5") && typeof value === "function")
+    .map(([, value]) => value));
 }
 
 export async function handlePhase5(client, session, body) {
