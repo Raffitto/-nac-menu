@@ -19,6 +19,13 @@ export const CONTENT_SECURITY_POLICY = [
   "connect-src 'self' http://127.0.0.1:4197 http://localhost:4197 https://*.supabase.co wss://*.supabase.co https://places.googleapis.com https://maps.googleapis.com",
 ].join("; ");
 
+export function enforcedDevContentSecurityPolicy() {
+  return CONTENT_SECURITY_POLICY.replace(
+    "connect-src 'self'",
+    "connect-src 'self' ws://127.0.0.1:4196 ws://localhost:4196",
+  );
+}
+
 export function contentSecurityPolicyHeader() {
   return {
     "Content-Security-Policy-Report-Only": CONTENT_SECURITY_POLICY,

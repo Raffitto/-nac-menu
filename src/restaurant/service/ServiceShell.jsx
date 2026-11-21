@@ -15,7 +15,7 @@ import {
 import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
 import LayoutEditor from "./LayoutEditor";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { devAct, devJson, devListen, devLogin, devDemoLogin, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
+import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
 import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
@@ -387,6 +387,10 @@ export default function ServiceShell({
   }
 
   async function chooseRole(next) {
+    if (devSession?.audience === "service") {
+      setBanner("A service PIN cannot change into another role or open management OS.");
+      return;
+    }
     if (hostedAuth) {
       setBanner("The restaurant role comes from the NAC staff grant.");
       return;
@@ -494,6 +498,32 @@ export default function ServiceShell({
             {BRANCHES.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
           </select>
         </label>
+        {databaseMode && !hostedAuth && (
+          <form data-testid="service-pin-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const result = await devPinLogin({
+              employeeId: String(data.get("employeeId") || ""),
+              pin: String(data.get("pin") || ""),
+              branchId,
+              deviceSecret: String(data.get("deviceSecret") || ""),
+            });
+            if (!result?.ok || result.audience !== "service") {
+              setBanner(reasonText(result?.reason || "pin_rejected"));
+              return;
+            }
+            setDevToken(result.token);
+            setDevSession(result);
+            setRole(result.role);
+            setBranchId(result.branchId || branchId);
+            setBanner(`${result.role} signed in with a service PIN. Management OS stays on email and MFA.`);
+          }}>
+            <input name="employeeId" aria-label="Employee" autoComplete="off" />
+            <input name="pin" aria-label="Service PIN" type="password" inputMode="numeric" autoComplete="off" />
+            <input name="deviceSecret" aria-label="Device secret" autoComplete="off" />
+            <button type="submit">Sign in with PIN</button>
+          </form>
+        )}
         <nav className="svc-roles" aria-label="Service role">
           {ROLES.map((row) => (
             <button

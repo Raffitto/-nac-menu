@@ -702,16 +702,16 @@ async function extractText(download: { buffer: ArrayBuffer; extension: string; f
   }
 
   if (extension === "xlsx" || extension === "xls" || extension === "xlsm") {
-    const XLSX = await import("npm:xlsx@0.18.5");
-    const workbook = XLSX.read(download.buffer, { type: "array" });
-    const sections = workbook.SheetNames.filter((sheetName: string) => !/^template$/i.test(sheetName)).map((sheetName: string) => {
-      const sheet = workbook.Sheets[sheetName];
-      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }) as unknown[][];
+    const { readExcelMatrices } = await import("./excelMatrix.ts");
+    const sections = (await readExcelMatrices(new Uint8Array(download.buffer)))
+      .filter((sheet) => !/^template$/i.test(sheet.name))
+      .map((sheet) => {
+      const matrix = sheet.matrix;
       const text = matrix
         .map((row) => (Array.isArray(row) ? row.map(String).filter(Boolean).join(" | ") : ""))
         .filter(Boolean)
         .join("\n");
-      return { label: sheetName, text };
+      return { label: sheet.name, text };
     });
     return {
       text: sections.map((section) => `[${section.label}]\n${section.text}`).join("\n\n"),
@@ -1044,12 +1044,9 @@ async function insertMonthlyLogbookWorkbook(
   if (!download?.buffer) {
     throw new Error("Monthly Logbook workbook parse failed — workbook buffer missing. Existing facts preserved.");
   }
-  const XLSX = await import("npm:xlsx@0.18.5");
-  const workbook = XLSX.read(new Uint8Array(download.buffer), {
-    type: "array",
-    cellFormula: true,
-    bookVBA: false,
-  });
+  // bookVBA: false — ExcelJS reads values and formulas. It does not execute workbook macros.
+  const { readExcelWorkbookModel } = await import("./excelMatrix.ts");
+  const workbook = await readExcelWorkbookModel(new Uint8Array(download.buffer));
   const dates = (workbook.SheetNames || [])
     .map((name: string) => parseWorksheetBusinessDate(name))
     .filter(Boolean);

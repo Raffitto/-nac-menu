@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, transformWithEsbuild } from "vite";
 import react from "@vitejs/plugin-react";
+import { enforcedDevContentSecurityPolicy } from "./src/restaurant/security/contentSecurityPolicy.js";
 
 export default defineConfig(({ mode }) => {
   const fileEnv = loadEnv(mode, process.cwd(), "");
@@ -32,6 +33,16 @@ export default defineConfig(({ mode }) => {
         },
       },
       react(),
+      {
+        name: "nac-dev-csp",
+        apply: "serve",
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            res.setHeader("Content-Security-Policy", enforcedDevContentSecurityPolicy());
+            next();
+          });
+        },
+      },
     ],
     envPrefix: ["REACT_APP_"],
     define: {

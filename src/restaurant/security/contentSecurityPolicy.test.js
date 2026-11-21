@@ -2,12 +2,15 @@ import fs from "fs";
 import path from "path";
 import {
   CONTENT_SECURITY_POLICY,
+  enforcedDevContentSecurityPolicy,
   policyAllowsUnsafeEval,
   policyAllowsUnsafeInline,
 } from "./contentSecurityPolicy";
 
 test("the report-only policy covers the shell without unsafe script permissions", () => {
   expect(policyAllowsUnsafeEval()).toBe(false);
+  expect(policyAllowsUnsafeEval(enforcedDevContentSecurityPolicy())).toBe(false);
+  expect(enforcedDevContentSecurityPolicy()).toContain("ws://127.0.0.1:4196");
   expect(policyAllowsUnsafeInline()).toBe(false);
   expect(CONTENT_SECURITY_POLICY).toContain("script-src 'self'");
   expect(CONTENT_SECURITY_POLICY).toContain("http://127.0.0.1:4197");
@@ -19,6 +22,10 @@ test("the report-only policy covers the shell without unsafe script permissions"
   expect(html).toContain(CONTENT_SECURITY_POLICY);
   expect(html).not.toContain("unsafe-eval");
   expect(html).toContain("/shell-boot.js");
-  expect(netlify).toContain(CONTENT_SECURITY_POLICY);
+  expect(netlify).toContain(`Content-Security-Policy-Report-Only = "${CONTENT_SECURITY_POLICY}"`);
+  expect(netlify).not.toMatch(/^\s*Content-Security-Policy =/m);
+  const vite = fs.readFileSync(path.join(process.cwd(), "vite.config.mjs"), "utf8");
+  expect(vite).toContain("nac-dev-csp");
+  expect(vite).toContain("enforcedDevContentSecurityPolicy");
   expect(shell).toContain("__NAC_REVIEW_MODE__");
 });

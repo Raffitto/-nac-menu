@@ -23,6 +23,8 @@ import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFlo
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
 import { departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
+import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
+import { serviceActionAllowed, serviceGrantEmail } from "../../src/restaurant/security/servicePermissions.js";
 import {
   acknowledge,
   changeTask,
@@ -273,8 +275,8 @@ async function loadGuestAccess(token) {
 }
 
 function localDemoBypass() {
-  // Launcher-only. Keeps Restaurant Pilot Mode, guest ordering, and guest payments off in settings.
-  return process.env.LOCAL_RESTAURANT_DEMO === "1" && process.env.RESTAURANT_AUTH_MODE !== "supabase";
+  // Launcher-only. A production build, Netlify deploy, or hosted mode cannot enable it.
+  return devFixtureAllowed(process.env);
 }
 
 function hostedRestaurantPlatform() {
@@ -996,7 +998,13 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   };
 }
 
-async function act(client, email, action, payload, branchId, role) {
+async function act(client, email, action, payload, branchId, role, session = null) {
+  if (session?.audience === "service") {
+    if (!serviceActionAllowed(session.role, action)) throw new Error(action === "setOwnerControls" || action === "setRestaurantPilot" || action === "resetDemo" || action === "saveLayout" ? "management_session_required" : "role_forbidden");
+    email = serviceGrantEmail(session.role, session.branchId);
+    role = session.role === "reception" ? "host" : session.role === "kitchen" || session.role === "bar" || session.role === "chef" || session.role === "barista" ? "kitchen" : session.role === "runner" ? "waiter" : session.role === "supervisor" ? "manager" : session.role;
+    if (!email) throw new Error("role_forbidden");
+  }
   const rows = (await client.query(
     `select role, branch_id from restaurant_staff_grants
      where lower(email) = lower($1) and branch_id <> '*'
@@ -2141,6 +2149,10 @@ export async function handleNodeRequest(req, res) {
       return;
     }
     if (url.pathname === "/login" && req.method === "POST") {
+      if (!devFixtureAllowed(process.env)) {
+        send(res, 403, { ok: false, reason: "mfa_required" });
+        return;
+      }
       if (passwordLoginLimited(loginAttempts, body.email)) {
         send(res, 429, { ok: false, reason: "rate_limited" });
         return;
@@ -2399,7 +2411,7 @@ export async function handleNodeRequest(req, res) {
         if (body.expectedRevision != null && Number(body.expectedRevision) !== current && body.action !== "pay") {
           return { ok: false, reason: "service_conflict" };
         }
-        const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role);
+        const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role, session);
         if (acted?.ok !== false) await publishFromAction(client, session, body.action, body.payload, acted);
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
@@ -2451,9 +2463,28 @@ async function loadSupabaseSession(token, headers) {
 async function loadSession(token, headers = {}) {
   if (process.env.RESTAURANT_AUTH_MODE === "supabase") return loadSupabaseSession(token, headers);
   if (!token) return null;
-  const row = (await appPool.query(DEV_SESSION_LOOKUP_SQL, [hashToken(token)])).rows[0];
-  if (!row) return null;
-  return { email: row.email, role: row.role, branchId: row.branch_id, tokenHash: row.token_hash };
+  const tokenHash = hashToken(token);
+  const row = (await appPool.query(DEV_SESSION_LOOKUP_SQL, [tokenHash])).rows[0];
+  if (row) return { email: row.email, role: row.role, branchId: row.branch_id, tokenHash: row.token_hash, audience: "development" };
+  let service = null;
+  try {
+    service = (await appPool.query(
+      "select employee_id, role, branch_id, audience, tenant_id from restaurant_lookup_service_session($1)",
+      [tokenHash],
+    )).rows[0];
+  } catch (error) {
+    if (error?.code !== "42883") throw error;
+  }
+  if (!service || service.audience !== "service") return null;
+  return {
+    email: service.employee_id,
+    role: service.role,
+    branchId: service.branch_id,
+    audience: "service",
+    mfaVerified: false,
+    tenantId: service.tenant_id || null,
+    tokenHash,
+  };
 }
 
 export async function ensureRestaurantPool() {

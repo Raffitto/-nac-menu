@@ -70,6 +70,10 @@ export function devLogin(email, password, role) {
   return request("/login", { email, password, role });
 }
 
+export function devPinLogin({ employeeId, pin, branchId, deviceSecret }) {
+  return request("/service/pin/login", { employeeId, pin, branchId, deviceSecret });
+}
+
 export function devDemoLogin(email, role) {
   if (typeof window !== "undefined") {
     const host = window.location.hostname;

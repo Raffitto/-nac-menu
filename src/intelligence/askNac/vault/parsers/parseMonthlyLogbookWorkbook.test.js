@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import {
   mergeMonthlyLogbookFacts,
   parseMonthlyLogbookSheets,
@@ -6,16 +5,38 @@ import {
   summarizeMonthlyLogbookRun,
 } from "./parseMonthlyLogbookWorkbook";
 
+function columnName(index) {
+  let dividend = index + 1;
+  let name = "";
+  while (dividend > 0) {
+    const modulo = (dividend - 1) % 26;
+    name = String.fromCharCode(65 + modulo) + name;
+    dividend = Math.floor((dividend - modulo) / 26);
+  }
+  return name;
+}
+
 function sheet(rows, formulas = {}) {
-  const worksheet = XLSX.utils.aoa_to_sheet(rows);
-  for (const [address, cell] of Object.entries(formulas)) worksheet[address] = cell;
+  const worksheet = {};
+  let maxRow = 1;
+  let maxColumn = 1;
+  rows.forEach((row, rowIndex) => {
+    row.forEach((value, columnIndex) => {
+      if (value == null || value === "") return;
+      maxRow = Math.max(maxRow, rowIndex + 1);
+      maxColumn = Math.max(maxColumn, columnIndex + 1);
+      worksheet[`${columnName(columnIndex)}${rowIndex + 1}`] = typeof value === "number"
+        ? { t: "n", v: value, w: String(value) }
+        : { t: "s", v: String(value), w: String(value) };
+    });
+  });
+  Object.assign(worksheet, formulas);
+  worksheet["!ref"] = `A1:${columnName(maxColumn - 1)}${maxRow}`;
   return worksheet;
 }
 
 function workbook(sheets) {
-  const book = XLSX.utils.book_new();
-  for (const [name, worksheet] of Object.entries(sheets)) XLSX.utils.book_append_sheet(book, worksheet, name);
-  return book;
+  return { SheetNames: Object.keys(sheets), Sheets: sheets };
 }
 
 function daySheet({ date = "15 Oct 2026", notes = "Lunch was steady.", reviews = 2, unresolvedTotal = false, mismatch = false } = {}) {
