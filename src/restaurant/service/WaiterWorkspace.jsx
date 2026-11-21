@@ -14,6 +14,7 @@ import {
   ticketForOrder,
 } from "./serviceShared";
 import { presentLines, sectionGroups } from "./posCatalogue";
+import { stageOpenCheck, stagePreviousVisit } from "../pro/phase5";
 
 const COURSE_PRESETS = ["Drinks", "Appetizers", "Mains", "Desserts"];
 
@@ -139,6 +140,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const [sortMode, setSortMode] = useState("menu");
   const [sectionName, setSectionName] = useState("");
   const [course, setCourse] = useState("Appetizers");
+  const [seat, setSeat] = useState("");
   const [courses, setCourses] = useState(COURSE_PRESETS);
 
   const selected = state.tables.find((table) => table.id === selectedId)
@@ -297,6 +299,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       instructions: config.instructions.trim(),
       course,
       held: false,
+      seat: /^[1-9]\d*$/.test(String(seat)) ? Number(seat) : null,
       unitPrice: unit,
       linePrice: unit * quantity,
       status: "draft",
@@ -316,6 +319,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
         course: entry.course,
         held: false,
         unitPrice: entry.unitPrice,
+        seat: entry.seat,
       }, "Held on this check until you send it.");
     }
     setConfig(null);
@@ -330,6 +334,123 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     }
   }
 
+  function catalogueProducts() {
+    return (menu.lines || []).map((line) => {
+      const major = Number(line.price);
+      return {
+        itemId: line.itemId,
+        name: line.name,
+        available: line.orderable !== false,
+        unitMinor: Number.isFinite(major) ? Math.round(major * 100) : null,
+        modifiers: (line.modifiers || []).map((modifier) => ({
+          id: modifier.id,
+          name: modifier.name,
+          unitMinor: Number.isFinite(Number(modifier.price)) ? Math.round(Number(modifier.price) * 100) : null,
+        })),
+      };
+    });
+  }
+
+  function sentLine(item) {
+    const major = Number(item.price);
+    return {
+      itemId: item.itemId,
+      name: item.name,
+      quantity: item.quantity || 1,
+      unitMinor: Number.isFinite(major) ? Math.round(major * 100) : null,
+      modifiers: item.modifiers || [],
+      instructions: item.instructions || "",
+      course: item.courseSource === "recorded" ? item.course : null,
+      status: item.status,
+      orderId: order?.id || null,
+    };
+  }
+
+  function stageRepeat(plan) {
+    if (!session) return;
+    if (!plan?.ok) {
+      report(plan?.message || "That repeat was not staged.");
+      return;
+    }
+    if (plan.confirmations?.length) {
+      report(`${plan.confirmations[0].name} was not repeated. The current price differs from the earlier line.`);
+      return;
+    }
+    if (!plan.staged?.length) {
+      report("Nothing was repeated.");
+      return;
+    }
+    const entries = plan.staged.map((row) => ({
+      id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      sessionId: session.id,
+      itemId: row.itemId,
+      name: row.name,
+      quantity: row.quantity,
+      modifierIds: (row.modifiers || []).map((modifier) => modifier.id),
+      modifiers: row.modifiers || [],
+      instructions: row.instructions || "",
+      course: row.course || course,
+      held: false,
+      seat: Number.isInteger(row.seat) ? row.seat : (/^[1-9]\d*$/.test(String(seat)) ? Number(seat) : null),
+      unitPrice: row.unitMinor / 100,
+      linePrice: row.lineMinor / 100,
+      status: "draft",
+      clientKey: `pos-${session.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    }));
+    setDrafts((prev) => [...prev, ...entries]);
+    if (state.developmentDatabase) {
+      entries.forEach((entry) => {
+        dispatch("saveDraft", {
+          id: entry.id,
+          sessionId: entry.sessionId,
+          clientKey: entry.clientKey,
+          itemId: entry.itemId,
+          name: entry.name,
+          quantity: entry.quantity,
+          modifierIds: entry.modifierIds,
+          instructions: entry.instructions,
+          course: entry.course,
+          held: false,
+          unitPrice: entry.unitPrice,
+          seat: entry.seat,
+        }, "Repeated onto the check. It is not sent until you send it.");
+      });
+    }
+    const dropped = plan.droppedModifiers?.length
+      ? ` ${plan.droppedModifiers.length} modifiers were left off because they have no current price.`
+      : "";
+    report(`Repeated onto the check. It is not sent until you send it.${dropped}`);
+  }
+
+  function repeatSent(item) {
+    stageRepeat(stageOpenCheck({
+      lines: [sentLine(item)],
+      products: catalogueProducts(),
+    }));
+  }
+
+  function repeatCheck() {
+    stageRepeat(stageOpenCheck({
+      lines: (order?.items || []).map(sentLine),
+      products: catalogueProducts(),
+    }));
+  }
+
+  function repeatEarlierVisit() {
+    const guestId = reservation?.guestId || session?.guestId || null;
+    const priorOrders = (state.orders || []).filter((row) => {
+      const other = state.sessions.find((item) => item.id === row.sessionId);
+      return other && guestId && other.guestId === guestId && other.id !== session?.id;
+    });
+    const plan = stagePreviousVisit({
+      guestId,
+      priorOrderIds: priorOrders.map((row) => row.id),
+      lines: priorOrders.flatMap((row) => (row.items || []).map((item) => ({ ...sentLine(item), orderId: row.id }))),
+      products: catalogueProducts(),
+    });
+    stageRepeat(plan);
+  }
+
   async function sendRows(rows, doneMessage) {
     if (!session || !rows.length || sending) return;
     setSending(true);
@@ -338,7 +459,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     const unrouted = [];
     for (const row of rows) {
       const courseLabel = `Course: ${row.course || "Mains"}`;
-      const note = String(row.instructions || "").trim();
+      const seatLabel = Number.isInteger(row.seat) ? `Seat ${row.seat}` : "";
+      const note = [seatLabel, String(row.instructions || "").trim()].filter(Boolean).join(". ");
       const instructions = note.includes(courseLabel) ? note : (note ? `${courseLabel}. ${note}` : courseLabel);
       let result = dispatch(
         "addItem",
@@ -539,6 +661,15 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                   {courses.map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </label>
+              <label>
+                Seat
+                <select aria-label="Seat" value={seat} onChange={(event) => setSeat(event.target.value)}>
+                  <option value="">Table</option>
+                  {Array.from({ length: Number(reservation?.partySize) || 0 }, (_, index) => (
+                    <option key={index + 1} value={String(index + 1)}>{index + 1}</option>
+                  ))}
+                </select>
+              </label>
               <button type="button" onClick={() => holdCourse(course)}>Hold {course}</button>
               <button type="button" onClick={() => fireCourse(course)}>Fire {course}</button>
             </div>
@@ -571,6 +702,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                           <span className="pos-line-meta">{pricedModifierText(row.modifiers)}</span>
                         )}
                         {row.instructions ? <span className="pos-line-meta">{row.instructions}</span> : null}
+                        {Number.isInteger(row.seat) ? <span className="pos-line-meta">Seat {row.seat}</span> : null}
                         <span className="pos-line-status">{row.held ? "Held" : "Not sent"}</span>
                         <label>
                           Move course
@@ -592,6 +724,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                         )}
                         {item.instructions ? <span className="pos-line-meta">{item.instructions}</span> : null}
                         <span className="pos-line-status">{guestStatus(item.status)}</span>
+                        <button type="button" disabled={item.status === "cancelled"} onClick={() => repeatSent(item)}>Repeat</button>
                       </li>
                     ))}
                   </ul>
@@ -617,6 +750,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                 <button type="button" disabled={!sessionDrafts.length || sending} onClick={() => sendRows(sessionDrafts, "Remaining items were sent.")}>
                   Send remaining
                 </button>
+                <button type="button" disabled={!session || !(order?.items || []).length} onClick={repeatCheck}>Repeat check</button>
+                <button type="button" disabled={!session} onClick={repeatEarlierVisit}>Previous visit</button>
                 <button type="button" disabled>
                   Print
                 </button>

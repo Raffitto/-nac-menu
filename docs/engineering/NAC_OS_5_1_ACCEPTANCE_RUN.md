@@ -1,5 +1,56 @@
 # NAC OS 5.1 acceptance run
 
+## Acceptance decision
+
+**ACCEPTED WITH DEFERRED WORK.**
+
+The restaurant journey from reservation through payment, departure, cleaning, guest history, and commercial intelligence is verified on Browser Fiftyfive. The platform is not commercially ready. NAC OS 6.0 has not started.
+
+Deferred items:
+
+| Item | Severity | Evidence |
+| --- | --- | --- |
+| `pdfjs-dist` 3.11.174 | High | Ask NAC vault loads it when a PDF is opened. The advisory is arbitrary JavaScript in a malicious PDF. The installed 3.11.174 line has no newer patch. The production build still warns that `pdf.js` uses eval. A 4.x or 5.x upgrade changes the worker API and was not applied. |
+| `xlsx` 0.18.5 | High | Used by Foodics workbook import and report export. Advisories are prototype pollution and regular-expression denial of service. The community package has no fixed release. A newer SheetJS build would be a different license and was not adopted. |
+| `mammoth` DOCX parsing | High, indirect | Vault DOCX extraction imports `mammoth`, which brings `@xmldom/xmldom` and `underscore`. Those advisories apply only when a DOCX is parsed. No restaurant bill path uses them. |
+| `tar` critical advisory | Not installed | `npm ls` does not show `tar` or `@mapbox/node-pre-gyp`. The audit count is a lockfile edge. |
+| `brace-expansion` | Dev only | Present through Jest's `babel-jest`, not the restaurant runtime. |
+| Seat number | Low | The waiter can choose a seat. It is stored on the unsent draft and written into the kitchen note as `Seat N` when the line is sent. There is no separate seat column on the order line. |
+| Spend per guest | Unavailable | Requires item lines to store the covers they were sold against. Reservation party size is not that figure. Status remains `covers_not_joined_to_item_sales`. |
+| Table turnover | Unavailable | Requires stored completed turn durations in minutes. Open and close timestamps are not converted into a duration. Status remains `completed_turn_times_not_recorded`. |
+| Recognized revenue | Unavailable | Collected simulated payments and item sales are recorded separately. Neither is recognized revenue. |
+
+## Final persistence and security checks
+
+Successful restaurant writes that were rechecked against the database:
+
+- Reservation duration, guest allergy, and guest note persist. A zero-row update returns a failure.
+- Order lines persist the price, station, course, and note. Local-draft milk and doneness become notes and are not priced.
+- Collection, delivery, and remake leave `line_minor` unchanged. The eggs remake is 0 halalas.
+- Split checks sum to the parent due. A parent payment after the split raises `overpayment` and rolls back.
+- Repeating a payment key returns the same payment id.
+- A finalized bill rejects another simulated payment with `bill_not_open`. After that rejected attempt, gross stayed 15,900 and the payment total stayed 423,900.
+- A refund of 8,000 against the 7,950 cash payment raises `refund_exceeds_payment`. No drawer row was written.
+- Adjustments on a finalized bill are rejected by `bill_not_open`. Discount and void adjustments require a manager grant.
+- `nac_restaurant_api` has no update privilege on `restaurant_bills`. A direct update is permission denied. Row security stays enabled.
+- The API was restarted. Browser Fiftyfive remained completed, the session remained closed, table 102 remained available, and gross, payments, and item lines each remained 15,900 halalas.
+
+## Analytics contracts
+
+Spend per guest is the sum of non-cancelled `line_minor` divided by covers stored on those same lines. It is not reservation party size and it is not simulated payments. The lines do not store that cover count, so the figure stays unavailable.
+
+Table turnover is the mean of completed turn durations already stored in minutes. Deriving a duration from open and close timestamps is not part of this contract.
+
+Recognized revenue is not collected payments and not item sales. It needs an accounting policy that has not been configured. The commercial screen states that collected payments are not recognized revenue.
+
+## Waiter controls
+
+The desk waiter now has a seat choice from 1 through the party size, Repeat on a sent line, Repeat check, and Previous visit. A repeat is staged at the current catalogue price and is not sent until Send now. If the current price differs from the earlier line, the repeat is refused. Modifiers without a current price are left off. A guest with no earlier order gets “No prior order is recorded for this guest.”
+
+## Verification
+
+Full suite: 373 suites passed, 2,876 tests passed, 1 todo. Production build `local-1795284385729` succeeded. The build still warns that `pdf.js` uses eval.
+
 ## Browser Fiftyfive completed
 
 The same guest, reservation `6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`, session `session-6f5ecb94-67f5-4f4d-8a4c-0515a4cd1951`, and table 102 were continued. No second guest was created. Lina stayed seated on table 14.
