@@ -15,4 +15,4 @@ Read `docs/engineering/REPOSITORY_MAP.md` before searching the tree. It names th
 6. During implementation run the focused test named by the map.
 7. Run the full Jest suite at a milestone boundary, not after every edit.
 8. If an entry point moves, update the map row. Run `node scripts/dev/repository-map-status.mjs` to see whether a diff touches a listed path. Do not regenerate a whole index.
-9. Production restrictions in `nac-os.mdc` and `nac-deploy-budget.mdc` still apply. Grand Unification stays in `docs/engineering/NAC_GRAND_UNIFICATION_PLAN.md` until the owner asks for it.
+9. Production restrictions in `nac-os.mdc` and `nac-deploy-budget.mdc` still apply. Local Grand Unification phase 1 is `docs/engineering/NAC_OS_6_1_OWNERSHIP.md`. Do not deploy it or start a later phase unless the owner asks.

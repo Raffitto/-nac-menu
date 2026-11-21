@@ -25,7 +25,8 @@ node scripts/dev/repository-map-status.mjs
 | Guest CRM | `scripts/local-restaurant/phase2.mjs`, `scripts/local-restaurant/phase51-guests.sql` | `src/restaurant/pro/phase2` tests |
 | Authentication | `scripts/local-restaurant/server.mjs`, `scripts/local-restaurant/servicePinAuth.mjs`, `src/restaurant/security/servicePermissions.js`, `src/restaurant/security/devFixture.js`, `src/restaurant/security/accessControls.js` | `src/restaurant/security/servicePin.test.js`, `src/restaurant/security/servicePermissions.test.js` |
 | Schema and RLS | `scripts/local-restaurant/*.sql`, `staging/restaurant-migrations/order.json`, `supabase/migrations/` | `src/restaurant/security/isolation.test.js`, `src/restaurant/security/tenantIsolation.test.js` |
-| Menu and catalogue | `src/dashboard/MenuManager.jsx`, `src/lib/menuApi.js`, `src/catalogue/` | `src/lib` menu tests, `src/dashboard/MenuManager` tests |
+| Menu and catalogue | `src/dashboard/MenuManager.jsx`, `src/lib/menuApi.js`, `src/catalogue/`, `src/restaurant/catalogue/publishedCatalogue.js` | `src/restaurant/catalogue/publishedCatalogue.test.js` |
+| Unification contracts | `src/restaurant/unification/contracts.js`, `docs/engineering/NAC_OS_6_1_OWNERSHIP.md` | `src/restaurant/unification/contracts.test.js` |
 | Inventory | `src/inventory/InventoryApp.jsx`, `src/inventory/foodBible.js`, `src/inventory/truth/` | `src/inventory/**/*.test.js` |
 | Foodics | `src/dashboard/utils/foodicsParser.js` | Foodics parser tests under `src/dashboard` |
 | SevenRooms | No live API client. Floor reference only: `src/restaurant/layouts/khobarFloor.js`, `src/restaurant/service/bookingInventory.js` | `src/restaurant/service/khobarFloor.test.js` |

@@ -3,7 +3,6 @@
  * Sessions are in-memory tokens for this process only.
  */
 import http from "node:http";
-import { readFileSync } from "node:fs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import {
@@ -17,7 +16,8 @@ import { EGG_PREPARATIONS, splitDraftInstructions, validateOrderLine } from "./o
 import { verifySupabaseAccessToken } from "./hostedAuth.mjs";
 import { selectStaffGrant } from "./staffGrant.mjs";
 import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/publishedCatalogue.js";
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
@@ -108,25 +108,42 @@ const usage = {
   durationMs: 0,
 };
 
-const menu = JSON.parse(readFileSync(new URL("../../src/catalogue/guest-menu-baseline-khobar.json", import.meta.url)));
-const menuById = new Map((menu.items || []).map((item) => [String(item.id), item]));
-const addonById = new Map((menu.addOns || []).map((addon) => [String(addon.id), addon]));
+const menuPath = fileURLToPath(new URL("../../src/catalogue/guest-menu-baseline-khobar.json", import.meta.url));
+let menu = loadPublishedCatalogue(menuPath);
+let menuById = new Map();
+let addonById = new Map();
 const addonIdsByItem = new Map();
-(menu.itemAddons || []).forEach((link) => {
-  const key = String(link.item_id);
-  if (!addonIdsByItem.has(key)) addonIdsByItem.set(key, new Set());
-  addonIdsByItem.get(key).add(String(link.addon_id));
-});
-const allergenById = new Map((menu.allergens || []).map((row) => [String(row.id), row.name_en || row.name || null]));
 const allergenIdsByItem = new Map();
-(menu.itemAllergens || []).forEach((link) => {
-  const key = String(link.item_id);
-  if (!allergenIdsByItem.has(key)) allergenIdsByItem.set(key, []);
-  const name = allergenById.get(String(link.allergen_id));
-  if (name) allergenIdsByItem.get(key).push(name);
-});
+
+function bindPublishedCatalogue(next) {
+  menu = next;
+  menuById = new Map((menu.items || []).map((item) => [String(item.id), item]));
+  addonById = new Map((menu.addOns || []).map((addon) => [String(addon.id), addon]));
+  addonIdsByItem.clear();
+  (menu.itemAddons || []).forEach((link) => {
+    const key = String(link.item_id);
+    if (!addonIdsByItem.has(key)) addonIdsByItem.set(key, new Set());
+    addonIdsByItem.get(key).add(String(link.addon_id));
+  });
+  const allergenById = new Map((menu.allergens || []).map((row) => [String(row.id), row.name_en || row.name || null]));
+  allergenIdsByItem.clear();
+  (menu.itemAllergens || []).forEach((link) => {
+    const key = String(link.item_id);
+    if (!allergenIdsByItem.has(key)) allergenIdsByItem.set(key, []);
+    const name = allergenById.get(String(link.allergen_id));
+    if (name) allergenIdsByItem.get(key).push(name);
+  });
+}
+
+function refreshPublishedCatalogue() {
+  const next = loadPublishedCatalogue(menuPath);
+  if (next !== menu) bindPublishedCatalogue(next);
+}
+
+bindPublishedCatalogue(menu);
 
 function menuItem(itemId) {
+  refreshPublishedCatalogue();
   return menuById.get(String(itemId)) || null;
 }
 
@@ -154,6 +171,7 @@ function minorUnits(value) {
 }
 
 function lineMinor(name, quantity, modifierIds) {
+  refreshPublishedCatalogue();
   const matches = (menu.items || []).filter((row) => (row.name_en || row.name) === name);
   const units = [...new Set(matches.map((row) => minorUnits(row.price)).filter((amount) => amount != null))];
   const unit = units.length === 1 ? units[0] : null;
