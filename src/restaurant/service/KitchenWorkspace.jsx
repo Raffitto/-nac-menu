@@ -70,7 +70,7 @@ function submittedAgo(pricedAt, currentTime) {
   return `Submitted ${formatElapsed(Math.max(0, currentTime - at))} ago`;
 }
 
-export default function KitchenWorkspace({ restaurant, dispatch, currentTime, onRole, canRoute = false }) {
+export default function KitchenWorkspace({ restaurant, dispatch, currentTime, onRole, canRoute = false, initialStation = "" }) {
   const state = restaurant.state;
   const { tickets, duplicates } = dedupeTickets(state.tickets);
   const ready = tickets.some((ticket) => ticket.status === "ready");
@@ -83,7 +83,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
     const code = viewCode(ticket.station);
     if (code && !views.has(code)) views.set(code, ticket.stationName || stationLabel(code));
   });
-  const [stationCode, setStationCode] = useState(views.keys().next().value || "kitchen");
+  const [stationCode, setStationCode] = useState(initialStation || views.keys().next().value || "kitchen");
   const [pendingTicket, setPendingTicket] = useState("");
   const [remakeMessage, setRemakeMessage] = useState("");
   const selected = stationCode === "unassigned" || stationCode === "expediter" || views.has(stationCode) ? stationCode : "kitchen";

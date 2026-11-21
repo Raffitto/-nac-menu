@@ -18,7 +18,7 @@ node scripts/dev/repository-map-status.mjs
 | Area | Authoritative files | Tests |
 | --- | --- | --- |
 | App entry | `index.html`, `src/index.js`, `src/App.js`, `vite.config.mjs`, `netlify.toml` | `src/App` tests beside the shell |
-| Service POS | `src/restaurant/service/ServiceShell.jsx`, `src/restaurant/service/WaiterWorkspace.jsx`, `src/restaurant/waiter/WaiterPos.jsx`, `scripts/local-restaurant/server.mjs` | `src/restaurant/waiter/WaiterPos.test.js`, `src/restaurant/service/serviceWorkflow.test.js` |
+| Service POS | `src/restaurant/service/ServiceShell.jsx`, `src/restaurant/workspace/navigation.js`, `src/restaurant/service/WaiterWorkspace.jsx`, `src/restaurant/waiter/WaiterPos.jsx`, `scripts/local-restaurant/server.mjs` | `src/restaurant/workspace/navigation.test.js`, `src/restaurant/waiter/WaiterPos.test.js`, `src/restaurant/service/serviceWorkflow.test.js` |
 | Reservations and floor | `src/restaurant/service/HostWorkspace.jsx`, `src/restaurant/layouts/khobarFloor.js`, `scripts/local-restaurant/phase4.mjs`, `scripts/local-restaurant/phase51-reservation.sql` | `src/restaurant/service/khobarFloor.test.js`, `src/restaurant/pro/phase4.test.js` |
 | Kitchen | `src/restaurant/service/KitchenWorkspace.jsx`, `scripts/local-restaurant/phase5-service.mjs` | `src/restaurant/pro/phase5.handler.test.js` |
 | Cashier | `src/restaurant/service/CashierWorkspace.jsx`, `scripts/local-restaurant/billingRounds.sql` | `src/restaurant/security/financialControls.test.js` |

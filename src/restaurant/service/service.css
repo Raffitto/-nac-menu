@@ -615,14 +615,33 @@
 .svc-live .svc-brand { min-width: 72px; }
 .svc-live .svc-header {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   margin: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 44px;
-  padding: 0 10px;
+  padding: 6px 10px;
   background: #161c22;
   border-bottom: 1px solid #26313b;
+}
+.svc-live .svc-header form[data-testid="service-pin-form"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.svc-live .svc-header form[data-testid="service-pin-form"] input {
+  width: 96px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid #31404f;
+  background: #101418;
+  color: #f5f7fa;
 }
 .svc-live .svc-header label { margin: 0; font-size: 11px; font-weight: 650; color: #93a4b5; }
 /* Sign-in stays light; live role cards match the reception sheet. */
@@ -711,9 +730,11 @@
 .svc-live .svc-roles {
   position: static;
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   margin: 0;
   padding: 0;
+  min-width: 0;
   background: transparent;
 }
 .svc-live .svc-roles button {
@@ -729,6 +750,53 @@
   font-weight: 700;
 }
 .svc-live .svc-roles button[aria-current="page"] { background: #2f6b4f; border-color: #2f6b4f; color: #fff; }
+.svc-live .svc-workspace {
+  flex: 1 1 100%;
+  margin: 0;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.svc-live .svc-workspace section { min-width: 0; gap: 4px; flex: 0 1 auto; }
+.svc-live .svc-workspace h2 { flex: 0 0 auto; color: #9aabbb; font-size: 10px; }
+.svc-live .svc-workspace button {
+  width: auto;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 13px;
+  border-radius: 999px;
+  text-align: center;
+}
+.svc-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 8px 0 16px;
+}
+.svc-workspace section {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 180px;
+}
+.svc-workspace h2 {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #10261c;
+}
+.svc-workspace button {
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 16px;
+  background: #143028;
+  color: #f4f7f5;
+  border: 1px solid #143028;
+}
+.svc-workspace button[aria-current="page"] { background: #2f6b4f; border-color: #2f6b4f; }
 .svc-dev { margin-left: auto; position: relative; font-size: 12px; }
 .svc-dev summary { min-height: 28px; color: #8ea0b3; cursor: pointer; }
 .svc-dev[open] {

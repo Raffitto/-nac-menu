@@ -20,6 +20,9 @@ import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
+import ManagementEvidence from "../workspace/ManagementEvidence";
+import RunnerWorkspace from "../workspace/RunnerWorkspace";
+import { defaultWorkspace, workspaceGroups, workspacesForSession } from "../workspace/navigation";
 import "./service.css";
 
 const ROLES = [
@@ -75,6 +78,8 @@ export default function ServiceShell({
   const hostedAuth = usesHostedRestaurantAuth();
   const demoAccess = databaseMode && !hostedAuth && localDemoBrowser();
   const [role, setRole] = useState(() => (demoAccess ? "manager" : "host"));
+  const [workspace, setWorkspace] = useState(() => defaultWorkspace(demoAccess ? "manager" : "host"));
+  const roleRef = useRef(role);
   const [screen, setScreen] = useState(emptyScreen);
   const [banner, setBanner] = useState(() => {
     if (demoAccess) return devToken() ? "Opening the saved demo session." : "Signing in as the Khobar manager.";
@@ -92,6 +97,12 @@ export default function ServiceShell({
   const revisionRef = useRef(0);
   const layoutStorage = developmentStorage(storage);
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
+
+  useEffect(() => {
+    if (roleRef.current === role) return;
+    roleRef.current = role;
+    setWorkspace(defaultWorkspace(role));
+  }, [role]);
 
   useEffect(() => {
     const pending = window.sessionStorage.getItem("nac-unconfirmed-draft");
@@ -130,9 +141,11 @@ export default function ServiceShell({
   const serviceRead = null;
   const demoMode = typeof window !== "undefined" && isRestaurantDemo(window.location.search);
   // Desk access Manager unlocks floor editing in local demo; production hosted auth stays grant-based.
-  const canEditFloor = databaseMode
-    ? ["manager", "administrator"].includes(devSession?.role) || access === "manager"
-    : role === "manager" || access === "manager";
+  const canEditFloor = devSession?.audience === "service"
+    ? false
+    : databaseMode
+      ? ["manager", "administrator"].includes(devSession?.role) || access === "manager"
+      : role === "manager" || access === "manager";
   const identity = assertSingleServiceIdentity(restaurant.state);
   const summary = serviceSummary(restaurant.state);
   const branch = BRANCHES.find((row) => row.id === branchId);
@@ -537,6 +550,28 @@ export default function ServiceShell({
             </button>
           ))}
         </nav>
+        <nav className="svc-workspace" aria-label="Restaurant workspace">
+          {workspaceGroups(workspacesForSession({
+            audience: devSession?.audience || (devSession && demoAccess ? "development" : null),
+            role,
+            mfaVerified: devSession?.mfaVerified === true,
+            tenantId: devSession?.tenantId || null,
+          })).map((group) => (
+            <section key={group.label} aria-label={group.label}>
+              <h2>{group.label}</h2>
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={workspace === item.id ? "page" : undefined}
+                  onClick={() => setWorkspace(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </section>
+          ))}
+        </nav>
         <span className="svc-role-chip">Signed in as {ROLES.find((row) => row.id === role)?.label || role}</span>
         <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Desk access
@@ -588,7 +623,7 @@ export default function ServiceShell({
           <p className="svc-sim">{databaseMode
             ? "Local development database on this computer. Not production. Payments are not captured."
             : "Simulated service only. Payments, printers, guest notifications, and production systems are not connected."}</p>
-          <p className="svc-truth">{ROLES.find((row) => row.id === role).hint}</p>
+          <p className="svc-truth">{ROLES.find((row) => row.id === role)?.hint || "Service workspace."}</p>
           {identity.ok ? (
             <p className="svc-truth" data-testid="service-identity">One order, one ticket, and one bill for each session.</p>
           ) : (
@@ -705,7 +740,7 @@ export default function ServiceShell({
           />
         ) : (
           <>
-            {role === "manager" && (
+            {workspace === "service-manager" && (
               <ManagerDashboard
                 restaurant={restaurant}
                 orderMenu={orderMenu}
@@ -715,10 +750,24 @@ export default function ServiceShell({
                 onRole={setRole}
               />
             )}
-            {role === "host" && <HostWorkspace key={branchId} {...shared} />}
-            {role === "waiter" && <WaiterWorkspace key={branchId} {...shared} />}
-            {role === "kitchen" && <KitchenWorkspace key={branchId} {...shared} />}
-            {role === "cashier" && <CashierWorkspace key={branchId} {...shared} />}
+            {(workspace === "reception" || workspace === "floor") && <HostWorkspace key={branchId} {...shared} />}
+            {workspace === "waiter" && <WaiterWorkspace key={branchId} {...shared} />}
+            {workspace === "runner" && <RunnerWorkspace restaurant={restaurant} role={role} dispatch={dispatch} />}
+            {(workspace === "kitchen" || workspace === "bar" || workspace === "expediter") && (
+              <KitchenWorkspace
+                key={`${branchId}:${workspace}`}
+                {...shared}
+                initialStation={workspace === "kitchen" ? "" : workspace}
+              />
+            )}
+            {workspace === "cashier" && <CashierWorkspace key={branchId} {...shared} />}
+            {["overview", "guest-crm", "menu", "inventory", "haccp", "operations", "analytics", "ask", "settings"].includes(workspace) && (
+              <ManagementEvidence
+                workspace={{ id: workspace, label: workspace, view: workspace === "guest-crm" || workspace === "ask" || workspace === "operations" ? "intelligence" : workspace === "haccp" ? "food-bible" : workspace === "analytics" ? "reports" : workspace }}
+                restaurant={restaurant}
+                session={devSession}
+              />
+            )}
           </>
         )}
       </main>

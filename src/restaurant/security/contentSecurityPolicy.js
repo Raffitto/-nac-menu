@@ -20,10 +20,14 @@ export const CONTENT_SECURITY_POLICY = [
 ].join("; ");
 
 export function enforcedDevContentSecurityPolicy() {
-  return CONTENT_SECURITY_POLICY.replace(
-    "connect-src 'self'",
-    "connect-src 'self' ws://127.0.0.1:4196 ws://localhost:4196",
-  );
+  // Vite's React refresh preamble is an inline module. Production stays report-only and does not allow it.
+  return CONTENT_SECURITY_POLICY
+    .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+    .replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
+    .replace(
+      "connect-src 'self'",
+      "connect-src 'self' ws://127.0.0.1:4196 ws://localhost:4196",
+    );
 }
 
 export function contentSecurityPolicyHeader() {

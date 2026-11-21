@@ -11,7 +11,10 @@ test("the report-only policy covers the shell without unsafe script permissions"
   expect(policyAllowsUnsafeEval()).toBe(false);
   expect(policyAllowsUnsafeEval(enforcedDevContentSecurityPolicy())).toBe(false);
   expect(enforcedDevContentSecurityPolicy()).toContain("ws://127.0.0.1:4196");
+  expect(enforcedDevContentSecurityPolicy()).toContain("script-src 'self' 'unsafe-inline'");
+  expect(enforcedDevContentSecurityPolicy()).toContain("style-src 'self' 'unsafe-inline'");
   expect(policyAllowsUnsafeInline()).toBe(false);
+  expect(policyAllowsUnsafeInline(enforcedDevContentSecurityPolicy())).toBe(true);
   expect(CONTENT_SECURITY_POLICY).toContain("script-src 'self'");
   expect(CONTENT_SECURITY_POLICY).toContain("http://127.0.0.1:4197");
   expect(CONTENT_SECURITY_POLICY).toContain("https://*.supabase.co");
