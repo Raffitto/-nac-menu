@@ -353,7 +353,19 @@ async function issueStaffSession(email, role, branchId) {
   } finally {
     client.release();
   }
-  return { ok: true, token, email: normalized, role: row.role, branchId: row.branch_id, expiresInHours: SESSION_HOURS };
+  const mapped = await appPool.query(
+    "select public.restaurant_branch_tenant($1) as tenant_id",
+    [row.branch_id],
+  );
+  return {
+    ok: true,
+    token,
+    email: normalized,
+    role: row.role,
+    branchId: row.branch_id,
+    tenantId: mapped.rows[0]?.tenant_id || null,
+    expiresInHours: SESSION_HOURS,
+  };
 }
 
 async function withGuestBranch(branchId, fn) {
@@ -362,7 +374,7 @@ async function withGuestBranch(branchId, fn) {
     await client.query("begin");
     await client.query("select set_config('nac.branch', $1, true)", [branchId]);
     await client.query(
-      "select set_config('nac.tenant', tenant_id, true) from restaurant_branch_tenants where branch_id = $1",
+      "select set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($1), ''), true)",
       [branchId],
     );
     const result = await fn(client);
@@ -555,7 +567,7 @@ async function withStaff(email, branchId, fn, options = {}) {
     await client.query("select set_config('request.jwt.claim.email', $1, true)", [email]);
     await client.query("select set_config('nac.branch', $1, true)", [branchId]);
     await client.query(
-      "select set_config('nac.tenant', tenant_id, true) from restaurant_branch_tenants where branch_id = $1",
+      "select set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($1), ''), true)",
       [branchId],
     );
     const result = await fn(client);

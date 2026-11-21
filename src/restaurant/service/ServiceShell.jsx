@@ -23,6 +23,7 @@ import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
 import ManagementEvidence from "../workspace/ManagementEvidence";
 import RunnerWorkspace from "../workspace/RunnerWorkspace";
 import { defaultWorkspace, workspaceGroups, workspacesForSession } from "../workspace/navigation";
+import { flushWaiterQueue, paymentMustNotQueue, queueInterruptedOrder } from "../offline/waiterQueue";
 import "./service.css";
 
 const ROLES = [
@@ -163,6 +164,37 @@ export default function ServiceShell({
         }
         if (result?.ok === false && (action === "saveDraft" || action === "holdDrafts")) {
           window.sessionStorage.setItem("nac-unconfirmed-draft", JSON.stringify({ action, at: new Date().toISOString() }));
+        }
+        if (result?.ok !== true && result?.reason === "service_unavailable") {
+          if (paymentMustNotQueue(action)) {
+            setBanner("Not confirmed. The payment was not queued and was not recorded.");
+            return result;
+          }
+          if (action === "addItem" && typeof window !== "undefined") {
+            const queued = queueInterruptedOrder(window.localStorage, {
+              action,
+              payload,
+              branchId,
+              tenantId: devSession?.tenantId || null,
+              employeeId: devSession?.email || devSession?.employeeId || null,
+              occurredAt: new Date().toISOString(),
+            });
+            setBanner(queued.ok
+              ? "Queued on this device. The kitchen has not received it."
+              : reasonText(queued.reason));
+            return { ...result, queued: queued.ok === true, reason: queued.ok ? "queued_offline" : queued.reason };
+          }
+        }
+        if (result?.ok === true && typeof window !== "undefined") {
+          flushWaiterQueue(window.localStorage, {
+            send: (row) => devAct(row.action, row.payload, revisionRef.current),
+            authorize: (row) => {
+              if (!devToken() || row.branchId !== branchId) return { ok: false, reason: "sign_in_required" };
+              const sessionId = Array.isArray(row.payload) ? row.payload[0] : null;
+              const open = (restaurant.state.sessions || []).some((session) => session.id === sessionId && session.status === "open");
+              return open ? { ok: true } : { ok: false, reason: "session_not_open" };
+            },
+          }).catch(() => {});
         }
         const financial = action === "recordSimulatedPayment" || action === "pay" || action === "recordRefund";
         const confirmed = result?.ok === true;

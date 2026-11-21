@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import {
   CONTENT_SECURITY_POLICY,
+  PRODUCTION_ENFORCED_POLICY,
   enforcedDevContentSecurityPolicy,
   policyAllowsUnsafeEval,
   policyAllowsUnsafeInline,
@@ -14,6 +15,8 @@ test("the report-only policy covers the shell without unsafe script permissions"
   expect(enforcedDevContentSecurityPolicy()).toContain("script-src 'self' 'unsafe-inline'");
   expect(enforcedDevContentSecurityPolicy()).toContain("style-src 'self' 'unsafe-inline'");
   expect(policyAllowsUnsafeInline()).toBe(false);
+  expect(PRODUCTION_ENFORCED_POLICY).toBe(CONTENT_SECURITY_POLICY);
+  expect(policyAllowsUnsafeInline(PRODUCTION_ENFORCED_POLICY)).toBe(false);
   expect(policyAllowsUnsafeInline(enforcedDevContentSecurityPolicy())).toBe(true);
   expect(CONTENT_SECURITY_POLICY).toContain("script-src 'self'");
   expect(CONTENT_SECURITY_POLICY).toContain("http://127.0.0.1:4197");

@@ -30,6 +30,9 @@ export function enforcedDevContentSecurityPolicy() {
     );
 }
 
+/** Production enforcement candidate. It is not installed in netlify.toml. */
+export const PRODUCTION_ENFORCED_POLICY = CONTENT_SECURITY_POLICY;
+
 export function contentSecurityPolicyHeader() {
   return {
     "Content-Security-Policy-Report-Only": CONTENT_SECURITY_POLICY,

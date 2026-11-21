@@ -443,6 +443,7 @@ declare
   refund_cash integer;
   cash_out integer;
   cash_in integer;
+  reversal_cash integer;
   discount_minor integer;
   voided integer;
   unsettled integer;
@@ -463,8 +464,9 @@ begin
   select
     coalesce(sum(amount_minor) filter (where kind = 'refund' and tender = 'cash'), 0),
     coalesce(sum(amount_minor) filter (where kind in ('cash_out', 'correction_out') and tender = 'cash'), 0),
-    coalesce(sum(amount_minor) filter (where kind in ('cash_in', 'correction_in') and tender = 'cash'), 0)
-    into refund_cash, cash_out, cash_in
+    coalesce(sum(amount_minor) filter (where kind in ('cash_in', 'correction_in') and tender = 'cash'), 0),
+    coalesce(sum(amount_minor) filter (where kind = 'reversal' and tender = 'cash'), 0)
+    into refund_cash, cash_out, cash_in, reversal_cash
   from public.restaurant_drawer_entries
   where branch_id = shift.branch_id and created_at >= shift.opened_at;
   select coalesce(sum(amount_minor), 0) into discount_minor
@@ -476,7 +478,7 @@ begin
   select count(*) into unsettled
   from public.restaurant_bills
   where branch_id = shift.branch_id and status = 'open' and finalized_at is null;
-  expected := shift.opening_float_minor + cash_minor + cash_in - refund_cash - cash_out;
+  expected := shift.opening_float_minor + cash_minor + cash_in - refund_cash - cash_out - reversal_cash;
   update public.restaurant_shifts
     set status = 'closed',
         counted_cash_minor = p_counted_minor,
@@ -492,6 +494,7 @@ begin
           'cash_refund_minor', refund_cash,
           'cash_out_minor', cash_out,
           'cash_in_minor', cash_in,
+          'cash_reversal_minor', reversal_cash,
           'discount_minor', discount_minor,
           'voids', voided,
           'unsettled_bills', unsettled,

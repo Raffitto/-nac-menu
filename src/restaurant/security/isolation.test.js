@@ -56,6 +56,7 @@ test("the api role cannot cross a branch or update a bill directly", async () =>
     expect(others.n).toBe(0);
 
     await api.query("select set_config('nac.branch', 'khobar', true)");
+    await api.query("select set_config('nac.tenant', 'nac-local', true)");
     const bill = (await api.query(
       "select id from restaurant_bills where branch_id = 'khobar' limit 1",
     )).rows[0];

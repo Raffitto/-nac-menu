@@ -121,3 +121,46 @@ test("concurrent refunds cannot exceed the payment and the api role cannot edit 
     await right.end();
   }
 });
+
+test("a cash reversal is a new drawer row and does not change the original", async () => {
+  const env = readLocalEnv();
+  const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  await admin.connect();
+  try {
+    await admin.query("begin");
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-66-table', 'khobar', '66')");
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-66-session', 'khobar', 'synthetic-66-table', 'open')");
+    await admin.query("insert into restaurant_bills (id, branch_id, session_id, status) values ('synthetic-66-bill', 'khobar', 'synthetic-66-session', 'open')");
+    const entry = await admin.query(
+      `insert into restaurant_drawer_entries (branch_id, bill_id, kind, tender, amount_minor, reason, actor_email)
+       values ('khobar', 'synthetic-66-bill', 'cash_in', 'cash', 500, 'synthetic float', 'cashier.khobar@nac.test')
+       returning id, amount_minor`,
+    );
+    await admin.query("commit");
+    await admin.query("begin");
+    await admin.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    const first = await admin.query("select restaurant_reverse_drawer_entry($1, 'synthetic reversal')", [entry.rows[0].id]);
+    await admin.query("commit");
+    expect(first.rowCount).toBe(1);
+    await admin.query("begin");
+    await admin.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    await expect(admin.query("select restaurant_reverse_drawer_entry($1, 'synthetic reversal again')", [entry.rows[0].id])).rejects.toThrow(/reversal_exceeds_entry/);
+    await admin.query("rollback");
+    const rows = await admin.query(
+      "select kind, amount_minor from restaurant_drawer_entries where id = $1 or reverses_entry_id = $1 order by kind",
+      [entry.rows[0].id],
+    );
+    expect(rows.rows).toEqual([
+      { kind: "cash_in", amount_minor: 500 },
+      { kind: "reversal", amount_minor: 500 },
+    ]);
+  } finally {
+    await admin.query("rollback").catch(() => {});
+    await admin.query("delete from restaurant_audit_events where detail->>'reverses_entry_id' is not null and branch_id = 'khobar' and created_at > now() - interval '5 minutes'");
+    await admin.query("delete from restaurant_drawer_entries where bill_id = 'synthetic-66-bill'");
+    await admin.query("delete from restaurant_bills where id = 'synthetic-66-bill'");
+    await admin.query("delete from restaurant_sessions where id = 'synthetic-66-session'");
+    await admin.query("delete from restaurant_tables where id = 'synthetic-66-table'");
+    await admin.end();
+  }
+});
