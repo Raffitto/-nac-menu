@@ -49,10 +49,11 @@ export async function handlePhase4(client, session, body) {
       })),
     });
     if (!decision.ok) return decision;
-    await client.query(
-      `update restaurant_reservations set service_time = $3, duration_minutes = $4 where id = $1 and branch_id = $2`,
+    const updated = await client.query(
+      `update restaurant_reservations set service_time = $3, duration_minutes = $4 where id = $1 and branch_id = $2 returning id`,
       [current.id, branchId, decision.time, decision.durationMinutes],
     );
+    if (!updated.rowCount) return { ok: false, reason: "reservation_not_recorded", writes: 0, financialWrites: 0 };
     await client.query(
       `insert into restaurant_reservation_changes
         (id, branch_id, reservation_id, field_name, previous_value, next_value, actor_email)

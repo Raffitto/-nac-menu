@@ -1,5 +1,45 @@
 # NAC OS 5.1 acceptance run
 
+## Acceptance 54 journey
+
+After the reservation update policy was added, Acceptance 54 Journey was run on table 101 and kept.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| Create reservation | PASS | 2026-11-25 19:15, party 2 |
+| Assign table | PASS | Status stayed `booked`. No session. |
+| Duration | PASS | Stored `duration_minutes` 90. The earlier success response had not been stored because reservations had no update policy. |
+| Arrive | PASS | Status `arrived`, table kept |
+| Seat | PASS | Session `session-cc6dcf12-47f5-4b3a-87d2-842bdbb6a5fb` |
+| Orders | PASS | Scrambled Eggs 4900 kitchen, Latte 2400 bar, Brownie 6200 dessert. Kitchen note `Allergy: sesame`. |
+| Prepare, ready, collect, deliver | PASS | All three lines reached `served` |
+| Remake | PASS | Amount 0. Eggs line stayed 4900. |
+| Second round | PASS | Another Latte, 2400, same price |
+| Prices | PASS | Due 15900 halalas |
+| Split | PASS | Two checks of 7950 |
+| Paying the parent bill | FAIL, then corrected | `overpayment`, rolled back. The payable documents are the split checks. |
+| Simulated payments | PASS | One cash and one card, 7950 each. Repeating the idempotency key did not add a third or fourth payment. `paymentCaptured` false. |
+| Finalize | PASS | Parent gross 15900 |
+| Departure | PASS | `markLeft` returned cleaning |
+| Cleaning done | PASS | Hold cleared. Table status `open`. Session `closed`. |
+| Guest history | PASS | Visits 1, status `completed`, spend 15900, `simulated_payments` |
+| Commercial intelligence | PASS | Collected 408000. Item sales 636800. 21 November shows 159.00 SAR and 2 payments. Recognized revenue stays uncalculated. |
+| Missing token | PASS | 401 |
+| Khobar manager to Riyadh | PASS | 403 |
+| Revoked cashier session | PASS | Next read 401 |
+
+Counts before the journey: 50 guests, 50 reservations, 42 sessions, 45 payments, 392100 halalas, 129 items, 620900 item halalas.
+
+Counts after: 51 guests, 51 reservations, 43 sessions, 47 payments, 408000 halalas, 133 items, 636800 item halalas. The differences are this party only. Lina, Nora, Hana, Sam, and Future Guest remain.
+
+Spend per guest and table turnover stay unavailable. That is recorded, not a failed calculation. Outstanding for other open bills is not in this payment selection. This party's own balance was settled.
+
+The staff commercial screen, after a fresh manager sign-in, showed collected 4080.00 SAR and the 21 November 159.00 SAR. A previously stored staff token had returned `sign_in_required` and was not used as evidence. The reception floor, waiter, kitchen, and cashier screens were not clicked through for this party.
+
+NAC OS 5.1 is not declared accepted. The API journey and the staff commercial view passed. The interactive service screens were not re-walked.
+
+## Earlier acceptance run
+
 Independent API run against commit `c2c64843` on 21 Nov 2026. API `http://127.0.0.1:4197`. The UI was not used, so no screenshots were saved. Application source was not edited. The demo was not reset. No card `pay` action was called. No historical reservation was moved, and no occupied party was marked Left.
 
 Login was `POST /login` as `manager.khobar@nac.test`, role `manager`, branch `khobar`. Staff calls used that bearer token. The token is not recorded here.

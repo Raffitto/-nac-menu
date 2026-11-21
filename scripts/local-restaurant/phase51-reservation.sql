@@ -68,6 +68,19 @@ $function$;
 
 grant execute on function public.restaurant_mark_seated(uuid, integer) to nac_restaurant_api;
 
+-- Duration, source, and verified seats are updated directly by the API role.
+drop policy if exists restaurant_reservations_branch_update on public.restaurant_reservations;
+create policy restaurant_reservations_branch_update on public.restaurant_reservations
+  for update to nac_restaurant_api
+  using (branch_id = current_setting('nac.branch', true))
+  with check (branch_id = current_setting('nac.branch', true));
+
+drop policy if exists restaurant_tables_branch_update on public.restaurant_tables;
+create policy restaurant_tables_branch_update on public.restaurant_tables
+  for update to nac_restaurant_api
+  using (branch_id = current_setting('nac.branch', true))
+  with check (branch_id = current_setting('nac.branch', true));
+
 -- Direct status changes use security-definer functions.
 -- Collection and delivery set columns directly, so the API role needs a branch update policy.
 drop policy if exists restaurant_order_items_branch_update on public.restaurant_order_items;

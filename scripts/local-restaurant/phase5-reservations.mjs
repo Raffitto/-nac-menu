@@ -144,10 +144,11 @@ export async function handlePhase5Reservations(client, session, body) {
       [body.reservationId, branchId],
     )).rows[0];
     if (!current) return { ok: false, reason: "reservation_not_recorded", writes: 0, financialWrites: 0 };
-    await client.query(
-      `update restaurant_reservations set source = $3 where id = $1 and branch_id = $2`,
+    const updated = await client.query(
+      `update restaurant_reservations set source = $3 where id = $1 and branch_id = $2 returning id`,
       [current.id, branchId, decision.source],
     );
+    if (!updated.rowCount) return { ok: false, reason: "reservation_not_recorded", writes: 0, financialWrites: 0 };
     await audit(client, branchId, current.id, "source", current.source, decision.source, session.email);
     return { ok: true, source: decision.source, writes: 1, financialWrites: 0, backfilled: 0 };
   }
