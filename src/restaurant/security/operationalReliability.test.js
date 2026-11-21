@@ -1,0 +1,123 @@
+import fs from "fs";
+import path from "path";
+import pg from "pg";
+
+function readLocalEnv() {
+  const env = {};
+  fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
+    const eq = trimmed.indexOf("=");
+    env[trimmed.slice(0, eq)] = trimmed.slice(eq + 1);
+  });
+  return env;
+}
+
+function client(env, user, password) {
+  return new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user,
+    password,
+    connectionTimeoutMillis: 2000,
+  });
+}
+
+async function cleanup(admin) {
+  await admin.query("rollback").catch(() => {});
+  await admin.query(`delete from restaurant_audit_events where entity_id in (
+    select id::text from restaurant_drawer_entries where bill_id = 'synthetic-64-bill'
+  )`);
+  await admin.query(`delete from restaurant_incidents where reason = 'synthetic race' or entity_id in (
+    select id::text from restaurant_drawer_entries where bill_id = 'synthetic-64-bill'
+  )`);
+  await admin.query("delete from restaurant_drawer_entries where bill_id = 'synthetic-64-bill'");
+  await admin.query("delete from restaurant_payments where bill_id = 'synthetic-64-bill'");
+  await admin.query("delete from restaurant_order_items where order_id = 'synthetic-64-order'");
+  await admin.query("delete from restaurant_orders where id = 'synthetic-64-order'");
+  await admin.query("delete from restaurant_bills where id = 'synthetic-64-bill'");
+  await admin.query("delete from restaurant_sessions where id = 'synthetic-64-session'");
+  await admin.query("delete from restaurant_tables where id = 'synthetic-64-table'");
+}
+
+test("concurrent refunds cannot exceed the payment and the api role cannot edit it", async () => {
+  const env = readLocalEnv();
+  const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  const api = client(env, "nac_restaurant_api", env.LOCAL_API_ROLE_PASSWORD);
+  const left = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  const right = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  await admin.connect();
+  await api.connect();
+  await left.connect();
+  await right.connect();
+  const before = (await admin.query("select count(*)::int as n from restaurant_payments")).rows[0].n;
+  try {
+    await admin.query("begin");
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-64-table', 'khobar', '64')");
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-64-session', 'khobar', 'synthetic-64-table', 'open')");
+    await admin.query("insert into restaurant_bills (id, branch_id, session_id, status) values ('synthetic-64-bill', 'khobar', 'synthetic-64-session', 'open')");
+    await admin.query("insert into restaurant_orders (id, session_id, branch_id, status) values ('synthetic-64-order', 'synthetic-64-session', 'khobar', 'open')");
+    await admin.query(`insert into restaurant_order_items
+      (order_id, branch_id, item_name, quantity, base_unit_minor, unit_minor, line_minor, currency, priced_at, status)
+      values ('synthetic-64-order', 'khobar', 'Latte', 1, 2400, 2400, 2400, 'SAR', now(), 'served')`);
+    await admin.query(`insert into restaurant_order_items
+      (order_id, branch_id, item_name, quantity, base_unit_minor, unit_minor, line_minor, currency, priced_at, status)
+      values ('synthetic-64-order', 'khobar', 'Water', 1, 600, 600, 600, 'SAR', now(), 'queued')`);
+    const payment = await admin.query(
+      `insert into restaurant_payments (branch_id, bill_id, method, amount_minor, actor_email, test_mode, idempotency_key)
+       values ('khobar', 'synthetic-64-bill', 'cash', 1000, 'cashier.khobar@nac.test', true, 'synthetic-64-pay')
+       returning id`,
+    );
+    await admin.query("commit");
+    const paymentId = payment.rows[0].id;
+
+    await api.query("begin");
+    await api.query("select set_config('nac.branch', 'khobar', true)");
+    await api.query("select set_config('nac.tenant', 'nac-local', true)");
+    await expect(api.query("update restaurant_payments set amount_minor = 1 where id = $1", [paymentId])).rejects.toThrow(/permission denied/);
+    await api.query("rollback");
+
+    await expect(admin.query(
+      `insert into restaurant_payments (branch_id, bill_id, method, amount_minor, actor_email, test_mode, tenant_id)
+       values ('khobar', 'synthetic-64-bill', 'cash', 100, 'cashier.khobar@nac.test', true, 'tenant-beta')`,
+    )).rejects.toThrow(/tenant_forbidden/);
+
+    async function refund(db) {
+      await db.query("begin");
+      await db.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+      try {
+        await db.query(
+          "select restaurant_record_drawer_entry('refund', 'cash', 1000, 'synthetic race', $1, null, null)",
+          [paymentId],
+        );
+        await db.query("commit");
+        return "ok";
+      } catch (error) {
+        await db.query("rollback");
+        return error.message;
+      }
+    }
+    const results = await Promise.all([refund(left), refund(right)]);
+    expect(results.filter((row) => row === "ok")).toHaveLength(1);
+    expect(results.some((row) => row.includes("refund_exceeds_payment"))).toBe(true);
+    const refunds = await admin.query(
+      "select coalesce(sum(amount_minor), 0)::int as minor from restaurant_drawer_entries where payment_id = $1 and kind = 'refund'",
+      [paymentId],
+    );
+    expect(refunds.rows[0].minor).toBe(1000);
+
+    const again = await admin.query("select id from restaurant_sessions where id = 'synthetic-64-session' and status = 'open'");
+    expect(again.rowCount).toBe(1);
+    const items = await admin.query("select count(*)::int as n from restaurant_order_items where order_id = 'synthetic-64-order'");
+    expect(items.rows[0].n).toBe(2);
+  } finally {
+    await cleanup(admin);
+    const after = (await admin.query("select count(*)::int as n from restaurant_payments")).rows[0].n;
+    expect(after).toBe(before);
+    await admin.end();
+    await api.end();
+    await left.end();
+    await right.end();
+  }
+});

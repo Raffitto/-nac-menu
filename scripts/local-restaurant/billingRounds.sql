@@ -415,7 +415,7 @@ begin
     ) then raise exception 'role_forbidden'; end if;
   end if;
   if p_kind = 'refund' then
-    select * into payment from public.restaurant_payments where id = p_payment_id and branch_id = branch;
+    select * into payment from public.restaurant_payments where id = p_payment_id and branch_id = branch for update;
     if not found then raise exception 'payment_not_found'; end if;
     select coalesce(sum(amount_minor), 0) into already
     from public.restaurant_drawer_entries where payment_id = payment.id and kind = 'refund';

@@ -25,6 +25,7 @@
     { "order": 20, "source": "scripts/local-restaurant/phase601-identity.sql", "note": "Local service PIN tables. No PINs are inserted. Not applied to production." },
     { "order": 21, "source": "scripts/local-restaurant/phase602-tenant.sql", "note": "Local tenant map for service identity. Historical bills are not rewritten. Not applied to production." },
     { "order": 22, "source": "scripts/local-restaurant/phase603-service-grant.sql", "note": "PIN employees receive their own staff grant. Not applied to production." },
-    { "order": 23, "source": "scripts/local-restaurant/phase604-financial-tenant.sql", "note": "Nullable tenant on local financial rows. Existing rows stay null. Not applied to production." }
+    { "order": 23, "source": "scripts/local-restaurant/phase604-financial-tenant.sql", "note": "Nullable tenant on local financial rows. Existing rows stay null. Not applied to production." },
+    { "order": 24, "source": "scripts/local-restaurant/phase605-financial-integrity.sql", "note": "Refund row lock and cross-tenant payment rejection. Historical rows are not rewritten. Not applied to production." }
   ]
 }
