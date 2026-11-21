@@ -17,8 +17,8 @@ function hashSecret(value) {
 export async function registerServiceDevice(query, { branchId, label }) {
   const secret = randomBytes(24).toString("hex");
   await query(
-    `insert into restaurant_service_devices (branch_id, label, secret_hash)
-     values ($1, $2, $3)`,
+    `insert into restaurant_service_devices (branch_id, label, secret_hash, tenant_id)
+     values ($1, $2, $3, (select tenant_id from restaurant_branch_tenants where branch_id = $1))`,
     [branchId, String(label || "service device").slice(0, 80), hashSecret(secret)],
   );
   return { ok: true, deviceSecret: secret };
@@ -28,10 +28,11 @@ export async function enrollServicePin(query, { employeeId, branchId, role, pin 
   assertServiceRole(role);
   const stored = hashPin(pin);
   await query(
-    `insert into restaurant_service_pins (employee_id, branch_id, role, pin_hash, pin_salt)
-     values ($1, $2, $3, $4, $5)
+    `insert into restaurant_service_pins (employee_id, branch_id, role, pin_hash, pin_salt, tenant_id)
+     values ($1, $2, $3, $4, $5, (select tenant_id from restaurant_branch_tenants where branch_id = $2))
      on conflict (employee_id) do update
-       set pin_hash = excluded.pin_hash, pin_salt = excluded.pin_salt, failed_attempts = 0, locked_until = null, revoked_at = null`,
+       set pin_hash = excluded.pin_hash, pin_salt = excluded.pin_salt, tenant_id = excluded.tenant_id,
+           failed_attempts = 0, locked_until = null, revoked_at = null`,
     [employeeId, branchId, role, stored.hash, stored.salt],
   );
   return { ok: true, audit: auditAuthEvent({ event: "pin_enrolled", employeeId, branchId }) };
@@ -44,7 +45,7 @@ export async function loginWithServicePin(query, { employeeId, pin, branchId, de
   )).rows[0];
   if (!device || device.branch_id !== branchId) return { ok: false, reason: "device_forbidden" };
   const row = (await query(
-    `select employee_id, branch_id, role, pin_hash, pin_salt, failed_attempts, locked_until, revoked_at
+    `select employee_id, branch_id, role, pin_hash, pin_salt, failed_attempts, locked_until, revoked_at, tenant_id
      from restaurant_service_pins where employee_id = $1 and branch_id = $2`,
     [employeeId, branchId],
   )).rows[0];
@@ -71,9 +72,9 @@ export async function loginWithServicePin(query, { employeeId, pin, branchId, de
   const token = randomBytes(24).toString("hex");
   const expiresAt = new Date(now.getTime() + SERVICE_SESSION_MS).toISOString();
   await query(
-    `insert into restaurant_service_sessions (token_hash, employee_id, branch_id, role, audience, mfa_verified, expires_at)
-     values ($1, $2, $3, $4, 'service', false, $5)`,
-    [hashSecret(token), employeeId, branchId, row.role, expiresAt],
+    `insert into restaurant_service_sessions (token_hash, employee_id, branch_id, role, audience, mfa_verified, expires_at, tenant_id)
+     values ($1, $2, $3, $4, 'service', false, $5, $6)`,
+    [hashSecret(token), employeeId, branchId, row.role, expiresAt, row.tenant_id || null],
   );
   return {
     ok: true,

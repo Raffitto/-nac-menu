@@ -343,6 +343,10 @@ async function withGuestBranch(branchId, fn) {
   try {
     await client.query("begin");
     await client.query("select set_config('nac.branch', $1, true)", [branchId]);
+    await client.query(
+      "select set_config('nac.tenant', tenant_id, true) from restaurant_branch_tenants where branch_id = $1",
+      [branchId],
+    );
     const result = await fn(client);
     await client.query("commit");
     return result;
