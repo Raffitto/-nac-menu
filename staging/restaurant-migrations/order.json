@@ -21,6 +21,7 @@
     { "order": 16, "source": "scripts/local-restaurant/phase5-service.sql", "note": "Optional seat on waiter drafts. No stations are inserted." },
     { "order": 17, "source": "scripts/local-restaurant/phase51-guests.sql", "note": "Guest profile update policy for the API role. No guest rows are inserted." },
     { "order": 18, "source": "scripts/local-restaurant/phase51-reservation.sql", "note": "Table assignment keeps booked or arrived. Seating is a separate transition and does not open a session." },
-    { "order": 19, "source": "scripts/local-restaurant/phase60-security.sql", "note": "Local API row security for sessions, guest access, and staff-grant reads. Not applied to production." }
+    { "order": 19, "source": "scripts/local-restaurant/phase60-security.sql", "note": "Local API row security for sessions, guest access, and staff-grant reads. Not applied to production." },
+    { "order": 20, "source": "scripts/local-restaurant/phase601-identity.sql", "note": "Local service PIN tables. No PINs are inserted. Not applied to production." }
   ]
 }

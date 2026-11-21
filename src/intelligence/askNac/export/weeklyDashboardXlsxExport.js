@@ -2,6 +2,7 @@
  * Weekly dashboard XLSX export — Dashboard, Data, Source, 90 Days sheets.
  */
 
+import "../../../platform/spreadsheet/installSafeWriters";
 import * as XLSX from "xlsx";
 import { downloadBlob } from "../export/askNacExportPayload";
 

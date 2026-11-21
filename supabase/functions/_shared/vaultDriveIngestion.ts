@@ -721,33 +721,41 @@ async function extractText(download: { buffer: ArrayBuffer; extension: string; f
   }
 
   if (extension === "docx") {
-    const mammoth = await import("npm:mammoth@1.12.0");
-    // Deno npm mammoth accepts Node-style { buffer: Uint8Array }. { arrayBuffer } alone
-    // can throw "Could not find file in options" and stall Logbook catch-up.
+    const loaded = await import("npm:jszip@3.10.1");
+    const JSZip = loaded.default || loaded;
     const bytes = download.buffer instanceof ArrayBuffer
       ? new Uint8Array(download.buffer)
       : new Uint8Array(download.buffer as ArrayBufferLike);
-    let result: { value?: string; messages?: Array<{ message?: string }> };
-    try {
-      result = await mammoth.extractRawText({ buffer: bytes });
-    } catch (err) {
-      const message = String((err as Error)?.message || err);
-      if (!/Could not find file in options/i.test(message)) throw err;
-      result = await mammoth.extractRawText({ arrayBuffer: bytes.buffer });
+    const zip = await JSZip.loadAsync(bytes);
+    const document = zip.file("word/document.xml");
+    if (!document) throw new Error("docx_missing_document");
+    const xml = await document.async("string");
+    if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("docx_entities_refused");
+    const lines: string[] = [];
+    for (const paragraph of xml.split(/<\/w:p>/i)) {
+      const parts: string[] = [];
+      const pattern = /<w:t[^>]*>([^<]*)<\/w:t>/gi;
+      let match = pattern.exec(paragraph);
+      while (match) {
+        parts.push(match[1]);
+        match = pattern.exec(paragraph);
+      }
+      if (parts.length) lines.push(parts.join(""));
     }
+    const text = lines.join("\n").trim();
     return {
-      text: String(result.value || ""),
-      sections: [{ label: "Document text", text: String(result.value || "") }],
-      warnings: (result.messages || []).map((m: { message?: string }) => m.message).filter(Boolean).slice(0, 3),
+      text,
+      sections: [{ label: "Document text", text }],
+      warnings: ["DOCX converted to plain text — table layout may be approximate."],
     };
   }
 
   if (extension === "pdf") {
-    const pdfjs = await import("npm:pdfjs-dist@3.11.174/legacy/build/pdf.js");
-    if (pdfjs.GlobalWorkerOptions) pdfjs.GlobalWorkerOptions.workerSrc = "";
+    const pdfjs = await import("npm:pdfjs-dist@4.10.38/legacy/build/pdf.mjs");
     const task = pdfjs.getDocument({
       data: new Uint8Array(download.buffer),
       disableFontFace: true,
+      disableWorker: true,
       isEvalSupported: false,
       useSystemFonts: true,
     });

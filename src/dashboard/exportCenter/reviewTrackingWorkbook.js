@@ -1,3 +1,4 @@
+import "../../platform/spreadsheet/installSafeWriters";
 import * as XLSX from "xlsx";
 import { canonicalStaffName, isManagerRole, isWaiterRole } from "../config/staffRoles";
 import { eachIsoDateInclusive } from "./dateRange";

@@ -50,6 +50,7 @@ import { handlePhase3 } from "./phase3.mjs";
 import { handlePhase4 } from "./phase4.mjs";
 import { handlePhase5 } from "./phase5.mjs";
 import { handleSecurityAction, revokeCurrentDevSession } from "./securityActions.mjs";
+import { decideManagementLogin, loginWithServicePin, registerServiceDevice, enrollServicePin, revokeServiceSession } from "./servicePinAuth.mjs";
 import {
   DEV_SESSION_LOOKUP_SQL,
   STAFF_GRANT_LOOKUP_SQL,
@@ -2073,6 +2074,70 @@ export async function handleNodeRequest(req, res) {
         return;
       }
       send(res, 200, issued);
+      return;
+    }
+    if (url.pathname === "/service/pin/login" && req.method === "POST") {
+      if (!demoSessionRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "pin_login_local_only" });
+        return;
+      }
+      const result = await withGuestBranch(String(body.branchId || ""), (client) => loginWithServicePin(
+        (sql, params) => client.query(sql, params),
+        body,
+      ));
+      if (result.audit) {
+        await withGuestBranch(String(body.branchId || ""), (client) => client.query(
+          "insert into restaurant_auth_audit (branch_id, employee_id, event) values ($1, $2, $3)",
+          [result.audit.branchId, result.audit.employeeId, result.audit.event],
+        )).catch(() => {});
+      }
+      send(res, result.ok ? 200 : 401, result.ok
+        ? { ok: true, token: result.token, audience: result.audience, role: result.role, branchId: result.branchId, employeeId: result.employeeId, mfaVerified: false, expiresAt: result.expiresAt }
+        : { ok: false, reason: result.reason });
+      return;
+    }
+    if (url.pathname === "/service/pin/revoke" && req.method === "POST") {
+      if (!demoSessionRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "pin_login_local_only" });
+        return;
+      }
+      const result = await revokeServiceSession((sql, params) => appPool.query(sql, params), body.token);
+      send(res, result.ok ? 200 : 401, { ok: result.ok, reason: result.reason });
+      return;
+    }
+    if ((url.pathname === "/service/device/register" || url.pathname === "/service/pin/enroll") && req.method === "POST") {
+      if (!demoSessionRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "pin_login_local_only" });
+        return;
+      }
+      const token = String(req.headers.authorization || "").replace(/^Bearer /, "");
+      const session = await loadSession(token, req.headers);
+      const manager = session && (session.role === "manager" || session.role === "administrator");
+      if (!session || session.audience === "service" || !manager) {
+        send(res, 403, { ok: false, reason: "management_session_required" });
+        return;
+      }
+      const result = await withGuestBranch(session.branchId, (client) => (
+        url.pathname === "/service/device/register"
+          ? registerServiceDevice((sql, params) => client.query(sql, params), { branchId: session.branchId, label: body.label })
+          : enrollServicePin((sql, params) => client.query(sql, params), { ...body, branchId: session.branchId })
+      ));
+      send(res, 200, result);
+      return;
+    }
+    if (url.pathname === "/management/login" && req.method === "POST") {
+      if (!demoSessionRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "management_login_local_only" });
+        return;
+      }
+      const decision = decideManagementLogin({
+        passwordAccepted: body.password === devPassword,
+        mfaCode: body.mfaCode,
+        mfaSecret: process.env.LOCAL_MANAGEMENT_MFA_SECRET || "",
+        email: body.email,
+        branchId: body.branchId,
+      });
+      send(res, decision.ok ? 200 : 401, { ok: decision.ok, reason: decision.reason, audience: decision.audience || null, mfaVerified: decision.mfaVerified === true });
       return;
     }
     if (url.pathname === "/login" && req.method === "POST") {

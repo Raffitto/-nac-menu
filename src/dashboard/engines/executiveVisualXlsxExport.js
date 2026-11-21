@@ -1,3 +1,4 @@
+import "../../platform/spreadsheet/installSafeWriters";
 import * as XLSX from "xlsx";
 import { businessDayExportNote } from "../utils/businessDay";
 import { waiterSalesValue } from "../utils/waiterSalesMetric";

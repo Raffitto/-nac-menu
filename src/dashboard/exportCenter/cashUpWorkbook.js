@@ -1,3 +1,4 @@
+import "../../platform/spreadsheet/installSafeWriters";
 import * as XLSX from "xlsx";
 import { eachIsoDateInclusive } from "./dateRange";
 import { cashUpBusinessDate } from "./cashUpSource";

@@ -3,12 +3,12 @@
  */
 
 import Papa from "papaparse";
+import { extractDocxText } from "../../../../platform/documents/docxText";
+import { readUntrustedSheets } from "../../../../platform/spreadsheet/readUntrustedWorkbook";
 import {
   documentLimitMessage,
   documentTooLarge,
-  guardPrototype,
   MAX_PDF_PAGES,
-  neutralizeSpreadsheetCell,
   pdfReadOptions,
 } from "../../../../restaurant/security/documentBoundary";
 import {
@@ -64,16 +64,13 @@ async function readXlsxMatrix(file) {
     typeof file.arrayBuffer === "function"
       ? await file.arrayBuffer()
       : file.buffer || file.content;
-  const XLSX = await import("xlsx");
-  const workbook = guardPrototype(() => XLSX.read(buffer, { type: "array" }));
-  const sections = workbook.SheetNames.map((sheetName) => {
-    const sheet = workbook.Sheets[sheetName];
-    const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" })
-      .map((row) => (Array.isArray(row) ? row.map(neutralizeSpreadsheetCell) : row));
+  const sheets = await readUntrustedSheets(buffer);
+  const sections = sheets.map((sheet) => {
+    const matrix = sheet.matrix;
     const lines = matrix
       .map((row) => (Array.isArray(row) ? row.map(String).filter(Boolean).join(" | ") : ""))
       .filter(Boolean);
-    return { id: sheetName, label: sheetName, matrix, lines };
+    return { id: sheet.name, label: sheet.name, matrix, lines };
   });
   const primary = sections[0]?.matrix || [];
   const text = sections.map((s) => `[${s.label}]\n${s.lines.join("\n")}`).join("\n\n");
@@ -88,16 +85,17 @@ async function readPdfText(file) {
 
   let pdfjs;
   try {
-    pdfjs = await import("pdfjs-dist/build/pdf");
-    const worker = await import("pdfjs-dist/build/pdf.worker.entry");
-    pdfjs.GlobalWorkerOptions.workerSrc = worker;
+    pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   } catch (err) {
     throw new Error(
       `PDF text extraction unavailable (${err?.message || "pdfjs-dist not loaded"}). Re-export as XLSX/CSV or install pdfjs-dist.`,
     );
   }
 
-  const loadingTask = pdfjs.getDocument(pdfReadOptions(buffer));
+  const loadingTask = pdfjs.getDocument({
+    ...pdfReadOptions(buffer),
+    disableWorker: true,
+  });
   const doc = await loadingTask.promise;
   const pageTexts = [];
   const pageLimit = Math.min(doc.numPages, MAX_PDF_PAGES);
@@ -143,19 +141,9 @@ async function readDocxText(file) {
       ? await file.arrayBuffer()
       : file.buffer || file.content;
 
-  let mammoth;
-  try {
-    mammoth = await import("mammoth");
-  } catch (err) {
-    throw new Error(
-      `DOCX extraction unavailable (${err?.message || "mammoth not loaded"}). Save as PDF/XLSX or install mammoth.`,
-    );
-  }
-
   const nodeBuffer = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  const result = await mammoth.extractRawText({ buffer: nodeBuffer });
-  const text = String(result.value || "").trim();
-  const warnings = (result.messages || []).map((m) => m.message).filter(Boolean);
+  const text = await extractDocxText(nodeBuffer);
+  const warnings = [];
   const matrix = textLinesToMatrix(text.split(/\r?\n/));
 
   return {
