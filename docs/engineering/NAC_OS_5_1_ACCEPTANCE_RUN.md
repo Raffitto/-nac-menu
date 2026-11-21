@@ -91,6 +91,25 @@ No status string contains `missing`. These totals are null, with the status the 
 
 3. `guestProfile` for Acceptance 51 Duration returned `spendMinor` 0 and `spendStatus` `simulated_payments` even though that guest has no payment rows. The profile query uses `coalesce(sum(amount_minor), 0)`, and the presenter treats every integer as `simulated_payments`, so `not_recorded` cannot be returned after a successful query.
 
+## Lifecycle repair
+
+`restaurant_assign_table` now stores the table and leaves the reservation `booked` or `arrived`. `restaurant_mark_seated` is the only transition to `seated`, and it does not open a session. `seatParty` assigns if needed, marks the reservation seated, then opens the session.
+
+Revalidation on Acceptance 52, then removed because it had no payments:
+
+- Assign kept status `booked` and opened no session.
+- Duration 90 was saved while booked.
+- Arrive kept the table. A second arrive returned `reservation_not_booked`.
+- Seat opened `session-d381df76-6660-4d4f-a383-3313a73c6dae`.
+- Duration after seating returned `reservation_not_adjustable`.
+- A second reservation could not take the same table: `table_unavailable`.
+- Profile save stored allergy `sesame` and note `window`. Spend status was `no_linked_payments`, not a simulated zero.
+- One scrambled-eggs line was 4900 halalas on the kitchen station. A remake row stayed amount 0 and the line stayed 4900. Accept, prepare, ready, collect, and deliver then reached `served`. Collection had been a silent no-op because order items had no update policy. The branch update policy is what made collect and deliver persist.
+
+The synthetic guest, reservation, session, item, and remake were deleted. Protected guests remain. Payments stayed 45 rows and 392100 halalas. Order items stayed 129. Sessions stayed 42.
+
+The spend figure was not a missing bill. The profile query used `coalesce(sum(...), 0)` and the presenter treated that integer as simulated payments. A guest with no linked payment rows is now `no_linked_payments`. Historical payments were not rewritten.
+
 ## Repair after the run
 
 `assignTable` is the seating step. It is not a table hold that stays `booked`. The supported order is `markArrived` while the reservation is booked, then `seatParty`, which assigns the table and opens the session. That behavior was not changed.

@@ -19,6 +19,7 @@
     { "order": 14, "source": "scripts/local-restaurant/phase5-config.sql", "note": "Sandbox tasks and future tax proposals. No Khobar settings are inserted." },
     { "order": 15, "source": "scripts/local-restaurant/phase5-reservations.sql", "note": "Nullable waitlist priority. No Khobar priorities or service periods are inserted." },
     { "order": 16, "source": "scripts/local-restaurant/phase5-service.sql", "note": "Optional seat on waiter drafts. No stations are inserted." },
-    { "order": 17, "source": "scripts/local-restaurant/phase51-guests.sql", "note": "Guest profile update policy for the API role. No guest rows are inserted." }
+    { "order": 17, "source": "scripts/local-restaurant/phase51-guests.sql", "note": "Guest profile update policy for the API role. No guest rows are inserted." },
+    { "order": 18, "source": "scripts/local-restaurant/phase51-reservation.sql", "note": "Table assignment keeps booked or arrived. Seating is a separate transition and does not open a session." }
   ]
 }

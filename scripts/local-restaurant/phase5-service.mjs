@@ -235,7 +235,7 @@ async function expediteItem(client, session, body) {
       );
       if (!marked.rowCount) {
         await client.query("rollback to savepoint phase5_expedite");
-        return { ok: false, reason: "already_collected", financialWrites: 0 };
+        return { ok: false, reason: "collection_not_recorded", financialWrites: 0 };
       }
     } else if (step === "deliver") {
       await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);

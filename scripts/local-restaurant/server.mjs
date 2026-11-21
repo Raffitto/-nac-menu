@@ -1050,11 +1050,20 @@ async function act(client, email, action, payload, branchId, role) {
     const reservationId = Array.isArray(payload) ? payload[0] : payload?.reservationId;
     const primaryTableId = Array.isArray(payload) ? payload[1] : payload?.primaryTableId;
     const extraTableIds = Array.isArray(payload) ? (payload[2] || []) : (payload?.extraTableIds || []);
-    const revision = (await client.query("select revision from restaurant_reservations where id = $1", [reservationId])).rows[0]?.revision;
-    await client.query("select restaurant_assign_table($1, $2, $3)", [reservationId, primaryTableId, revision]);
-    const seated = (await client.query(
-      `select id, revision from restaurant_reservations where id = $1`,
+    const current = (await client.query(
+      "select revision, table_id, status from restaurant_reservations where id = $1",
       [reservationId],
+    )).rows[0];
+    if (!current) throw new Error("reservation_not_found");
+    if (!["booked", "arrived"].includes(current.status)) throw new Error("reservation_not_waiting");
+    let revision = current.revision;
+    if (current.table_id !== primaryTableId) {
+      await client.query("select restaurant_assign_table($1, $2, $3)", [reservationId, primaryTableId, revision]);
+      revision += 1;
+    }
+    const seated = (await client.query(
+      "select * from restaurant_mark_seated($1, $2)",
+      [reservationId, revision],
     )).rows[0];
     const sessionId = `session-${seated.id}`;
     await client.query("select restaurant_open_session($1, $2, $3)", [sessionId, seated.id, seated.revision]);
