@@ -69,10 +69,10 @@ test("a host drags an arrived guest onto table 22 and later moves the same sessi
   expect(screen.getByTestId("service-summary")).toHaveTextContent("open sessions 1");
 
   role("Kitchen");
-  fireEvent.click(screen.getByRole("button", { name: "Start preparing" }));
-  fireEvent.click(screen.getByRole("button", { name: "Mark ready" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Start preparing/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Mark ready/ }));
   role("Waiter");
-  fireEvent.click(screen.getByRole("button", { name: "Mark served" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Mark served/ }));
   role("Cashier");
   fireEvent.click(screen.getByRole("button", { name: "Open bill" }));
   fireEvent.change(screen.getByLabelText("Payment amount"), { target: { value: "16" } });

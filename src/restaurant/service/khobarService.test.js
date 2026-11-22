@@ -64,10 +64,10 @@ test("table 22 is configured by a manager and then served through the bill", () 
   fireEvent.click(within(screen.getByRole("dialog", { name: "Configure Olives" })).getByRole("button", { name: /Add to Ticket/ }));
   fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   role("Kitchen");
-  fireEvent.click(screen.getByRole("button", { name: "Start preparing" }));
-  fireEvent.click(screen.getByRole("button", { name: "Mark ready" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Start preparing/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Mark ready/ }));
   role("Waiter");
-  fireEvent.click(screen.getByRole("button", { name: "Mark served" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Mark served/ }));
   role("Cashier");
   fireEvent.click(screen.getByRole("button", { name: "Open bill" }));
   fireEvent.change(screen.getByLabelText("Payment amount"), { target: { value: "16" } });

@@ -12,7 +12,13 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../.
 const baselineRoot = process.env.LOCAL_RESTAURANT_MIGRATIONS
   || "/Users/raffiazarian/Desktop/nac-reservations-persistence/supabase/migrations";
 const container = process.env.LOCAL_DB_CONTAINER || "nac-journey-db";
-const database = "nac_migration_72";
+const requestedDatabase = process.argv.find((arg) => arg.startsWith("--database="))?.slice("--database=".length) || "nac_migration_72";
+const keepDatabase = process.argv.includes("--keep");
+if (!/^nac_(migration_72|accept_[a-z0-9_]+)$/.test(requestedDatabase) || requestedDatabase === "nac_journey") {
+  console.error("Refusing database. Use nac_migration_72 or nac_accept_<name>. nac_journey is never used.");
+  process.exit(1);
+}
+const database = requestedDatabase;
 const foundation = [
   "20261109183000_restaurant_service_foundation.sql",
   "20261109193000_restaurant_service_permissions.sql",
@@ -92,5 +98,6 @@ psql("postgres", `drop database if exists ${database}`);
   if (!drawer.includes("branch_required")) throw new Error("drawer branch check missing");
   console.log("replay-ok");
 } finally {
-  psql("postgres", `drop database if exists ${database} with (force)`);
+  if (!keepDatabase) psql("postgres", `drop database if exists ${database} with (force)`);
+  else console.log(`kept ${database}`);
 }

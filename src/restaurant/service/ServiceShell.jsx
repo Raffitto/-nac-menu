@@ -790,6 +790,7 @@ export default function ServiceShell({
                 key={`${branchId}:${workspace}`}
                 {...shared}
                 initialStation={workspace === "kitchen" ? "" : workspace}
+                canRoute={role === "manager" || role === "kitchen" || role === "administrator"}
               />
             )}
             {workspace === "cashier" && <CashierWorkspace key={branchId} {...shared} />}

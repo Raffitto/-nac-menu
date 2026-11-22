@@ -329,7 +329,12 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             )}
             {state.developmentDatabase && bill && (
               <div className="svc-actions">
-                <button type="button" onClick={() => dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId: state.payments.find((row) => row.billId === bill.id)?.id || null, sessionId: selected.id, billId: bill.id }, "Refund recorded. The original payment remains.")}>
+                <button type="button" onClick={() => {
+                  const checkIds = new Set(checks.map((check) => check.id));
+                  const payment = state.payments.find((row) => row.billId === bill.id)
+                    || state.payments.find((row) => checkIds.has(row.billId));
+                  dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId: payment?.id || null, sessionId: selected.id, billId: payment?.billId || bill.id }, "Refund recorded. The original payment remains.");
+                }}>
                   Simulated partial refund
                 </button>
                 <button type="button" onClick={() => dispatch("recordDrawer", { kind: "cash_out", tender: "cash", amount: "1.00", reason: "Authorized cash removal", sessionId: selected.id }, "Cash removal recorded. Revenue was not changed.")}>

@@ -161,14 +161,14 @@ test("host, waiter, kitchen, and cashier share one simulated service", async () 
   const stations = within(screen.getByRole("group", { name: "Preparation stations" }));
   expect(stations.getByRole("button", { name: "Kitchen" })).toHaveAttribute("aria-pressed", "true");
   expect(stations.getByRole("button", { name: "Unassigned" })).toBeEnabled();
-  fireEvent.click(within(card).getByRole("button", { name: "Start preparing" }));
+  fireEvent.click(within(card).getByRole("button", { name: /^Start preparing/ }));
   expect(screen.getByRole("article")).toHaveAttribute("data-status", "preparing");
   expect(within(screen.getByRole("article")).getAllByText("Preparing").length).toBeGreaterThan(1);
-  fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: "Mark ready" }));
+  fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: /^Mark ready/ }));
   expect(screen.getByRole("article")).toHaveAttribute("data-status", "ready");
 
   role("Waiter");
-  fireEvent.click(screen.getByRole("button", { name: "Mark served" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Mark served/ }));
   fireEvent.click(screen.getByRole("button", { name: "Request bill" }));
   expect(screen.getByTestId("service-banner")).toHaveTextContent(/no bill was created/i);
 

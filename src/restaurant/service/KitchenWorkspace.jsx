@@ -178,6 +178,11 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                   {summary.addons.map((modifier) => <p key={modifier.id}>Add-on: {modifier.name}</p>)}
                   {summary.instructions ? <p>Special instructions: {summary.instructions}</p> : null}
                   {item.allergyAlert ? <p>Allergy: {item.allergyAlert}</p> : null}
+                  <span className="svc-actions">
+                    <button type="button" aria-label={`Prepare ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
+                    <button type="button" aria-label={`Ready ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
+                    <button type="button" aria-label={`Served ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "served"], "Item served.")}>Mark served</button>
+                  </span>
                   <button type="button" onClick={async () => {
                     const reason = window.prompt("Why is this item being remade?");
                     if (!reason) return;
@@ -248,9 +253,9 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                             <details>
                               <summary>Item controls</summary>
                               <span className="svc-actions">
-                                <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
-                                <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
-                                <button type="button" onClick={() => dispatch("setItemStatus", [item.id, "cancelled"], "Item cancellation requested.")}>Cancel item</button>
+                                <button type="button" aria-label={`Prepare ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
+                                <button type="button" aria-label={`Ready ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
+                                <button type="button" aria-label={`Cancel ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "cancelled"], "Item cancellation requested.")}>Cancel item</button>
                               </span>
                             </details>
                           )}
@@ -266,6 +271,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                             <button
                               type="button"
                               className="svc-primary"
+                              aria-label={`Start preparing table ${session ? tableGroupLabel(state, session.tableId) : "unknown"}`}
                               disabled={busy || !items.length || (ticket.status !== "queued" && ticket.status !== "accepted")}
                               onClick={() => advanceTicket(dispatch, ticket, "preparing", payload("preparing"), "Ticket is preparing.", pendingTicket, setPendingTicket)}
                             >
@@ -280,6 +286,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                             </button>
                             <button
                               type="button"
+                              aria-label={`Mark ready table ${session ? tableGroupLabel(state, session.tableId) : "unknown"}`}
                               disabled={busy || !items.length || ticket.status === "ready" || ticket.status === "served"}
                               onClick={() => advanceTicket(dispatch, ticket, "ready", payload("ready"), "Ticket is ready for the waiter.", pendingTicket, setPendingTicket)}
                             >
@@ -287,6 +294,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                             </button>
                             <button
                               type="button"
+                              aria-label={`Mark served table ${session ? tableGroupLabel(state, session.tableId) : "unknown"}`}
                               disabled={busy || !items.length || ticket.status !== "ready"}
                               onClick={() => advanceTicket(dispatch, ticket, "served", payload("served"), "Ticket served.", pendingTicket, setPendingTicket)}
                             >
