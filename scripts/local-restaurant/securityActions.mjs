@@ -26,7 +26,7 @@ export async function rotateGuestJoin(client, session, body) {
 export async function revokeCurrentDevSession(queryable, tokenHash) {
   if (!tokenHash) return { ok: false, reason: "dev_session_required", revoked: false };
   const updated = await queryable.query(REVOKE_DEV_SESSION_SQL, [tokenHash]);
-  if (!updated.rowCount) return { ok: false, reason: "session_not_active", revoked: false };
+  if (updated.rows[0]?.revoked !== true) return { ok: false, reason: "session_not_active", revoked: false };
   return { ok: true, revoked: true };
 }
 

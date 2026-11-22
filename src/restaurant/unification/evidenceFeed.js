@@ -1,0 +1,159 @@
+import { classifyFinancialEvent, eventIdentity, serviceDay } from "./integrationContract.js";
+
+export const EVIDENCE_ROLES = Object.freeze(["cashier", "supervisor", "manager", "administrator"]);
+
+export function evidenceAccess(session) {
+  if (!session?.email || !session?.branchId) return { ok: false, reason: "sign_in_required", writable: false };
+  const audienceOk = session.audience === "service"
+    || session.audience === "development"
+    || (session.audience === "management" && session.mfaVerified === true);
+  if (!audienceOk || !EVIDENCE_ROLES.includes(session.role)) {
+    return { ok: false, reason: "evidence_forbidden", writable: false };
+  }
+  return { ok: true, writable: false, writes: 0 };
+}
+
+function at(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function event(row) {
+  const financial = row.financial || { recognizedRevenue: false, testMode: false, source: "restaurant_operational", amountMinor: null };
+  return {
+    sourceId: row.sourceId,
+    eventType: row.eventType,
+    tenantId: row.tenantId || null,
+    branchId: row.branchId,
+    employeeId: row.employeeId || null,
+    tableId: row.tableId || null,
+    sessionId: row.sessionId || null,
+    orderId: row.orderId || null,
+    itemId: row.itemId || null,
+    occurredAt: at(row.occurredAt),
+    serviceDate: serviceDay({ serviceDate: row.serviceDate || null }),
+    financial,
+    testMode: financial.testMode === true,
+    provenance: "restaurant_service",
+    reversesId: financial.reversesId || null,
+    identity: eventIdentity({
+      id: row.sourceId,
+      kind: row.eventType,
+      testMode: financial.testMode === true,
+      source: financial.source === "foodics_historical" ? "foodics" : undefined,
+    }),
+    inventory: { stockDeducted: false, foodicsMovement: false },
+  };
+}
+
+export function projectEvidence(bundle = {}, branchId) {
+  const events = [];
+  for (const row of bundle.reservations || []) {
+    if (row.branch_id !== branchId) continue;
+    events.push(event({
+      sourceId: `reservation:${row.id}`,
+      eventType: `reservation_${row.status || "unknown"}`,
+      tenantId: row.tenant_id,
+      branchId: row.branch_id,
+      tableId: row.table_id,
+      occurredAt: row.created_at,
+      serviceDate: row.service_date,
+    }));
+  }
+  for (const row of bundle.sessions || []) {
+    if (row.branch_id !== branchId) continue;
+    events.push(event({
+      sourceId: `session:${row.id}`,
+      eventType: `session_${row.status || "unknown"}`,
+      branchId: row.branch_id,
+      tableId: row.table_id,
+      sessionId: row.id,
+      occurredAt: row.created_at,
+    }));
+  }
+  for (const row of bundle.items || []) {
+    if (row.branch_id !== branchId) continue;
+    events.push(event({
+      sourceId: `item:${row.id}`,
+      eventType: row.station_code ? "kitchen_routed" : "order_item",
+      branchId: row.branch_id,
+      sessionId: row.session_id,
+      orderId: row.order_id,
+      itemId: row.catalogue_item_id || row.id,
+      occurredAt: row.priced_at || row.created_at,
+    }));
+  }
+  for (const row of bundle.payments || []) {
+    if (row.branch_id !== branchId) continue;
+    const financial = classifyFinancialEvent({ id: row.id, test_mode: row.test_mode === true, amount_minor: row.amount_minor });
+    events.push(event({
+      sourceId: `payment:${row.id}`,
+      eventType: "payment",
+      tenantId: row.tenant_id,
+      branchId: row.branch_id,
+      employeeId: row.actor_email,
+      sessionId: row.session_id,
+      occurredAt: row.created_at,
+      financial,
+    }));
+  }
+  for (const row of bundle.drawer || []) {
+    if (row.branch_id !== branchId) continue;
+    const kind = row.kind === "refund" || row.kind === "reversal" ? row.kind : "drawer";
+    const financial = classifyFinancialEvent({
+      id: row.id,
+      kind: kind === "drawer" ? undefined : kind,
+      test_mode: false,
+      amount_minor: row.amount_minor,
+      reverses_entry_id: row.reverses_entry_id,
+      payment_id: row.payment_id,
+    });
+    financial.testMode = row.test_mode === true;
+    financial.recognizedRevenue = false;
+    events.push(event({
+      sourceId: `drawer:${row.id}`,
+      eventType: kind,
+      tenantId: row.tenant_id,
+      branchId: row.branch_id,
+      employeeId: row.actor_email,
+      sessionId: row.session_id,
+      occurredAt: row.created_at,
+      financial,
+    }));
+  }
+  events.sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt)) || a.sourceId.localeCompare(b.sourceId));
+  return events;
+}
+
+const SELECTS = Object.freeze([
+  ["reservations", `select id::text, branch_id, table_id, status, service_date::text, created_at
+    from restaurant_reservations where branch_id = $1`],
+  ["sessions", `select id, branch_id, table_id, status, created_at
+    from restaurant_sessions where branch_id = $1`],
+  ["items", `select i.id::text, i.branch_id, i.order_id, o.session_id, i.catalogue_item_id, i.station_code, i.priced_at, i.created_at
+    from restaurant_order_items i
+    join restaurant_orders o on o.id = i.order_id
+    where i.branch_id = $1`],
+  ["payments", `select p.id::text, p.branch_id, p.tenant_id, p.amount_minor, p.test_mode, p.actor_email, p.created_at, b.session_id
+    from restaurant_payments p
+    join restaurant_bills b on b.id = p.bill_id
+    where p.branch_id = $1`],
+  ["drawer", `select d.id::text, d.branch_id, d.tenant_id, d.kind, d.amount_minor, d.actor_email, d.created_at,
+      d.session_id, d.payment_id::text, d.reverses_entry_id::text, p.test_mode
+    from restaurant_drawer_entries d
+    left join restaurant_payments p on p.id = d.payment_id
+    where d.branch_id = $1`],
+]);
+
+export async function readRestaurantEvidence(query, session) {
+  const access = evidenceAccess(session);
+  if (!access.ok) return access;
+  const bundle = {};
+  for (const [name, sql] of SELECTS) {
+    if (!/^\s*select\s/i.test(sql)) throw new Error("evidence_query_not_read_only");
+    bundle[name] = (await query(sql, [session.branchId])).rows;
+  }
+  const events = projectEvidence(bundle, session.branchId);
+  return { ok: true, writable: false, writes: 0, branchId: session.branchId, events };
+}

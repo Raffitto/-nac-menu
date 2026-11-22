@@ -102,7 +102,9 @@ test("a revoked token fails the existing session lookup", () => {
   const boundary = fs.readFileSync(path.join(process.cwd(), "scripts/local-restaurant/phase60-security.sql"), "utf8");
   expect(boundary).toContain("s.revoked_at is null");
   expect(boundary).toContain("s.expires_at > now()");
-  expect(REVOKE_DEV_SESSION_SQL).toContain("where token_hash = $1 and revoked_at is null");
+  expect(REVOKE_DEV_SESSION_SQL).toContain("restaurant_revoke_dev_session");
+  const revokeSql = fs.readFileSync(path.join(process.cwd(), "scripts/local-restaurant/phase610-revoke-dev-session.sql"), "utf8");
+  expect(revokeSql).toContain("where token_hash = p_hash and revoked_at is null");
 });
 
 test("a manager rotates one guest join code and leaves other null expiries", () => {

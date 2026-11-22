@@ -59,10 +59,7 @@ export const DEV_SESSION_LOOKUP_SQL = `select email, role, branch_id, token_hash
 export const STAFF_GRANT_LOOKUP_SQL = `select role, branch_id from restaurant_lookup_staff_grants($1)
      where ($2::text is null or role = $2)`;
 
-export const REVOKE_DEV_SESSION_SQL = `update restaurant_dev_sessions
-     set revoked_at = now()
-     where token_hash = $1 and revoked_at is null
-     returning token_hash`;
+export const REVOKE_DEV_SESSION_SQL = `select public.restaurant_revoke_dev_session($1) as revoked`;
 
 export const ROTATE_GUEST_JOIN_SQL = `update restaurant_guest_checkouts
      set join_code_hash = $3,

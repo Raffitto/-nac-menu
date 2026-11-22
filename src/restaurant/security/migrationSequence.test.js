@@ -12,7 +12,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(28);
+  expect(order.steps).toHaveLength(29);
   expect(order.steps[3].source).toBe("scripts/local-restaurant/discountRequest.sql");
   expect(order.steps[5].source).toBe("scripts/local-restaurant/guestArrival.sql");
   expect(order.steps[11].source).toBe("scripts/local-restaurant/phase3.sql");

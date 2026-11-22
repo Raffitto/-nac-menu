@@ -1,6 +1,6 @@
 # NAC OS 7.2 migration sequence
 
-Local only. All 28 steps in `staging/restaurant-migrations/order.json` remain. `appliedToProduction` stays false.
+Local only. The restaurant steps in `staging/restaurant-migrations/order.json` remain in order. `appliedToProduction` stays false. Step 29 revokes a development session without a branch setting.
 
 ## Corrections
 

@@ -18,6 +18,7 @@ import { selectStaffGrant } from "./staffGrant.mjs";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/publishedCatalogue.js";
+import { evidenceAccess, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
@@ -2360,6 +2361,22 @@ export async function handleNodeRequest(req, res) {
     if (url.pathname === "/act" && body.action === "revokeSession" && req.method === "POST") {
       const revoked = await revokeCurrentDevSession(appPool, hashToken(token));
       send(res, revoked.ok ? 200 : 403, revoked);
+      return;
+    }
+    if (url.pathname === "/evidence") {
+      if (req.method !== "GET") {
+        send(res, 405, { ok: false, reason: "method_not_allowed", writable: false });
+        return;
+      }
+      const access = evidenceAccess({ ...session, tenantId: session.tenantId || null });
+      if (!access.ok) {
+        send(res, 403, access);
+        return;
+      }
+      const evidence = await withStaff(session.email, session.branchId, (client) => (
+        readRestaurantEvidence((sql, params) => client.query(sql, params), { ...session, tenantId: session.tenantId || null })
+      ), { notify: false });
+      send(res, 200, evidence);
       return;
     }
     if (url.pathname === "/state") {
