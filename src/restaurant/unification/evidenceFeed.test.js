@@ -1,3 +1,6 @@
+import fs from "fs";
+import path from "path";
+import pg from "pg";
 import { evidenceAccess, projectEvidence, readRestaurantEvidence } from "./evidenceFeed";
 
 const session = { email: "manager.khobar@nac.test", role: "manager", branchId: "khobar", audience: "development" };
@@ -34,6 +37,19 @@ test("events keep source identity and do not treat simulated payments as revenue
   expect(first.every((row) => row.inventory.stockDeducted === false)).toBe(true);
   expect(JSON.stringify(first)).not.toMatch(/phone|pin_hash|guest_name/i);
   expect(first.find((row) => row.eventType === "reservation_arrived").serviceDate).toEqual({ status: "recorded", date: "2026-11-22" });
+  expect(first.every((row) => row.recordKind === "snapshot" && row.historicalTransition === false)).toBe(true);
+  const withBoundary = projectEvidence(bundle, "khobar", "06:00");
+  expect(withBoundary.find((row) => row.eventType === "payment").dates.businessDate.status).toBe("recorded");
+  const audits = projectEvidence({
+    audits: [
+      { id: "a1", branch_id: "khobar", action: "reservation_arrived", entity_id: "res-1", actor_email: "host.khobar@nac.test", detail: { table_id: "t1", guest_name: "Hidden" }, created_at: "2026-11-22T16:01:00.000Z" },
+      { id: "a2", branch_id: "khobar", action: "guest_created", entity_id: "guest-1", created_at: "2026-11-22T16:00:00.000Z" },
+    ],
+  }, "khobar");
+  expect(audits).toHaveLength(1);
+  expect(audits[0]).toMatchObject({ recordKind: "audit", historicalTransition: true, eventType: "reservation_arrived" });
+  expect(audits[0].audit.detail).toEqual({ table_id: "t1" });
+  expect(JSON.stringify(audits)).not.toMatch(/Hidden/);
 });
 
 test("the reader issues only select statements", async () => {
@@ -43,6 +59,40 @@ test("the reader issues only select statements", async () => {
     return { rows: [] };
   }, session);
   expect(result).toMatchObject({ ok: true, writable: false, writes: 0, events: [] });
-  expect(seen.length).toBe(5);
+  expect(seen.length).toBe(7);
   expect(seen.every((sql) => /^\s*select\s/i.test(sql))).toBe(true);
 });
+
+test("the api role cannot update an audit row", async () => {
+  const env = readLocalEnv();
+  const api = new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user: "nac_restaurant_api",
+    password: env.LOCAL_API_ROLE_PASSWORD,
+    connectionTimeoutMillis: 2000,
+  });
+  await api.connect();
+  try {
+    await api.query("begin");
+    await api.query("select set_config('nac.branch', 'khobar', true)");
+    await api.query("select set_config('nac.tenant', 'nac-local', true)");
+    await expect(api.query("update restaurant_audit_events set action = 'tampered' where false")).rejects.toThrow(/permission denied/);
+    await api.query("rollback");
+  } finally {
+    await api.query("rollback").catch(() => {});
+    await api.end();
+  }
+});
+
+function readLocalEnv() {
+  const env = {};
+  fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
+    const eq = trimmed.indexOf("=");
+    env[trimmed.slice(0, eq)] = trimmed.slice(eq + 1);
+  });
+  return env;
+}
