@@ -79,6 +79,7 @@ test("the api role cannot cross a branch or update a bill directly", async () =>
 
     await api.query("begin");
     await api.query("select set_config('nac.branch', 'khobar', true)");
+    await api.query("select set_config('nac.tenant', 'nac-local', true)");
     await api.query("select set_config('request.jwt.claim.email', 'waiter.khobar@nac.test', true)");
     await expect(api.query(
       "select public.restaurant_record_drawer_entry('refund', 'cash', 100, 'fortress negative', null, null, null)",

@@ -24,6 +24,12 @@ begin
   select * into original from public.restaurant_drawer_entries where id = p_entry_id for update;
   if not found then raise exception 'entry_not_found'; end if;
   if original.kind = 'reversal' then raise exception 'reversal_not_supported'; end if;
+  if public.nac_normalize_branch_id(current_setting('nac.branch', true)) is distinct from public.nac_normalize_branch_id(original.branch_id) then
+    raise exception 'branch_forbidden';
+  end if;
+  if public.restaurant_branch_tenant(original.branch_id) is distinct from nullif(current_setting('nac.tenant', true), '') then
+    raise exception 'tenant_forbidden';
+  end if;
   if not public.restaurant_can(original.branch_id, 'bill_read') then raise exception 'branch_forbidden'; end if;
   if not exists (
     select 1 from public.restaurant_staff_grants g

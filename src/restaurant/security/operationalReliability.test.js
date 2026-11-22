@@ -86,6 +86,8 @@ test("concurrent refunds cannot exceed the payment and the api role cannot edit 
     async function refund(db) {
       await db.query("begin");
       await db.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+      await db.query("select set_config('nac.branch', 'khobar', true)");
+      await db.query("select set_config('nac.tenant', 'nac-local', true)");
       try {
         await db.query(
           "select restaurant_record_drawer_entry('refund', 'cash', 1000, 'synthetic race', $1, null, null)",
@@ -139,11 +141,15 @@ test("a cash reversal is a new drawer row and does not change the original", asy
     await admin.query("commit");
     await admin.query("begin");
     await admin.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('nac.tenant', 'nac-local', true)");
     const first = await admin.query("select restaurant_reverse_drawer_entry($1, 'synthetic reversal')", [entry.rows[0].id]);
     await admin.query("commit");
     expect(first.rowCount).toBe(1);
     await admin.query("begin");
     await admin.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('nac.tenant', 'nac-local', true)");
     await expect(admin.query("select restaurant_reverse_drawer_entry($1, 'synthetic reversal again')", [entry.rows[0].id])).rejects.toThrow(/reversal_exceeds_entry/);
     await admin.query("rollback");
     const rows = await admin.query(

@@ -29,6 +29,7 @@
     { "order": 24, "source": "scripts/local-restaurant/phase605-financial-integrity.sql", "note": "Refund row lock and cross-tenant payment rejection. Historical rows are not rewritten. Not applied to production." },
     { "order": 25, "source": "scripts/local-restaurant/phase606-tenant-backfill.sql", "note": "Local backfill of null financial tenants from the branch map. Ambiguous rows abort the transaction. Not applied to production." },
     { "order": 26, "source": "scripts/local-restaurant/phase607-drawer-reversal.sql", "note": "Drawer reversals are new rows. Closed shift detail is not rewritten. Not applied to production." },
-    { "order": 27, "source": "scripts/local-restaurant/phase608-branch-tenant-lookup.sql", "note": "API role reads a branch tenant through a definer function. Not applied to production." }
+    { "order": 27, "source": "scripts/local-restaurant/phase608-branch-tenant-lookup.sql", "note": "API role reads a branch tenant through a definer function. Not applied to production." },
+    { "order": 28, "source": "scripts/local-restaurant/phase609-drawer-authorization.sql", "note": "Drawer branch comes from the server session. Grant row order is not used. Not applied to production." }
   ]
 }
