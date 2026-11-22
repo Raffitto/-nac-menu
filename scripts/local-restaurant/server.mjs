@@ -765,9 +765,8 @@ function sessionMinor(sessionId) {
     if (row.hold === "cleaning" || row.hold === "blocked") return row.hold;
     if (joinedByTable.has(row.id)) return "combined";
     if (row.session_status === "open") return "occupied";
-    if (row.reservation_status === "seated" || row.reservation_status === "arrived" || row.reservation_status === "booked") {
-      return row.reservation_status === "seated" ? "assigned" : "open";
-    }
+    if (row.reservation_status === "seated") return "assigned";
+    if (row.reservation_status === "arrived" || row.reservation_status === "booked") return "reserved";
     return "open";
   }
 

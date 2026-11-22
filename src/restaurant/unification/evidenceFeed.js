@@ -23,7 +23,7 @@ function at(value) {
 const AUDIT_DETAIL_KEYS = new Set([
   "table_id", "bill_id", "amount_minor", "method", "test_mode", "payment", "kind",
   "reverses_entry_id", "status", "round", "vat_minor", "paid_minor", "gross_minor",
-  "tax_treatment", "payment_captured", "resulting_state",
+  "tax_treatment", "payment_captured", "resulting_state", "previous_state",
 ]);
 
 function event(row, boundary) {
@@ -248,7 +248,15 @@ export async function readRestaurantEvidence(query, session) {
   }
   const boundary = boundaryFromSetting(bundle.settings?.[0]?.value);
   const events = projectEvidence(bundle, session.branchId, boundary);
-  return { ok: true, writable: false, writes: 0, branchId: session.branchId, serviceDayBoundary: boundary, events };
+  return {
+    ok: true,
+    writable: false,
+    writes: 0,
+    contractVersion: "9.0",
+    branchId: session.branchId,
+    serviceDayBoundary: boundary,
+    events,
+  };
 }
 
 function clean(value) {

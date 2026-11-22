@@ -59,6 +59,10 @@ function memory(seed) {
         row.duration_minutes = params[3];
         return { rowCount: 1, rows: [] };
       }
+      if (lower.startsWith("select public.restaurant_audit")) {
+        changes.push({ audit: params[1], entity: params[2], detail: params[3] });
+        return { rows: [], rowCount: 1 };
+      }
       if (lower.startsWith("insert into restaurant_reservation_changes")) {
         changes.push({ branch: params[1], reservation: params[2], field: params[3], previous: params[4], next: params[5] });
         return { rowCount: 1, rows: [] };

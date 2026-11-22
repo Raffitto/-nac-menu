@@ -904,7 +904,8 @@
 .desk-numbers button[data-status="occupied"],
 .desk-numbers button[data-status="combined"] { background: #1f7a4d; color: #fff; }
 .desk-numbers button[data-status="combined"] { box-shadow: inset 0 0 0 2px #c9a6ef; }
-.desk-numbers button[data-status="assigned"] { background: #c47d12; color: #fff; }
+.desk-numbers button[data-status="assigned"],
+.desk-numbers button[data-status="reserved"] { background: #c47d12; color: #fff; }
 .desk-numbers button[data-status="cleaning"] { background: #3d4c5c; color: #fff; }
 .desk-numbers button[data-status="blocked"] { background: #8a2418; color: #fff; }
 .desk-numbers button[aria-pressed="true"] { outline: 3px solid #8fd0ff; }
@@ -1359,6 +1360,7 @@
 .svc .desk .kh-table[data-status="combined"] { background: #1f7a4d; color: #fff; border-color: #2d9a64; }
 .svc .desk .kh-table[data-status="combined"] { box-shadow: 0 0 0 3px #6b3fa0; }
 .svc .desk .kh-table[data-status="assigned"],
+.svc .desk .kh-table[data-status="reserved"],
 .svc .desk .kh-table[data-status="open"][data-phase="reserved"] { background: #c47d12; color: #fff; }
 .svc .desk .kh-table[data-status="open"][data-phase="arrived"] { background: #1d4e89; color: #fff; }
 .svc .desk .kh-table[data-status="cleaning"] { background: #c56a12; color: #fff; }

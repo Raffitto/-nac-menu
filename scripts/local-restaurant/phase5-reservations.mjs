@@ -150,6 +150,14 @@ export async function handlePhase5Reservations(client, session, body) {
     );
     if (!updated.rowCount) return { ok: false, reason: "reservation_not_recorded", writes: 0, financialWrites: 0 };
     await audit(client, branchId, current.id, "source", current.source, decision.source, session.email);
+    await client.query(
+      "select public.restaurant_audit($1, 'reservation_changed', $2, $3::jsonb)",
+      [branchId, current.id, JSON.stringify({
+        previous_state: current.source,
+        resulting_state: decision.source,
+        status: "source",
+      })],
+    );
     return { ok: true, source: decision.source, writes: 1, financialWrites: 0, backfilled: 0 };
   }
   if (body.action === "createServicePeriod") {

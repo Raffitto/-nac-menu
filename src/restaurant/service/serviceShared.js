@@ -14,6 +14,7 @@ export const BRANCHES = Object.freeze([
 export const STATUS_LABEL = Object.freeze({
   open: "Open",
   assigned: "Assigned",
+  reserved: "Reserved",
   occupied: "Occupied",
   booked: "Booked",
   arrived: "Arrived",

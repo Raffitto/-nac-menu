@@ -58,7 +58,7 @@ test("the reader issues only select statements", async () => {
     seen.push(sql);
     return { rows: [] };
   }, session);
-  expect(result).toMatchObject({ ok: true, writable: false, writes: 0, events: [] });
+  expect(result).toMatchObject({ ok: true, writable: false, writes: 0, contractVersion: "9.0", events: [] });
   expect(seen.length).toBe(7);
   expect(seen.every((sql) => /^\s*select\s/i.test(sql))).toBe(true);
 });

@@ -55,6 +55,14 @@ export async function handlePhase4(client, session, body) {
     );
     if (!updated.rowCount) return { ok: false, reason: "reservation_not_recorded", writes: 0, financialWrites: 0 };
     await client.query(
+      "select public.restaurant_audit($1, 'reservation_changed', $2, $3::jsonb)",
+      [branchId, current.id, JSON.stringify({
+        previous_state: current.service_time,
+        resulting_state: decision.time,
+        status: "service_time",
+      })],
+    );
+    await client.query(
       `insert into restaurant_reservation_changes
         (id, branch_id, reservation_id, field_name, previous_value, next_value, actor_email)
        values ($1, $2, $3, 'service_time', $4, $5, $6)`,
@@ -117,6 +125,10 @@ export async function handlePhase4(client, session, body) {
         [body.itemId, branchId, ["accepted", "preparing", "ready"]],
       );
       if (!recalled.rowCount) return { ok: false, reason: "recall_not_allowed", financialWrites: 0 };
+      await client.query(
+        "select public.restaurant_audit($1, 'item_recalled', $2, $3::jsonb)",
+        [branchId, body.itemId, JSON.stringify({ previous_state: item.status, resulting_state: "queued" })],
+      );
     }
     return { ...decision, actor: session.email };
   }

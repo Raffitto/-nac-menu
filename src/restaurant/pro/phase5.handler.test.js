@@ -48,6 +48,9 @@ test("phase 5 service handler rolls back and does not add a charge", async () =>
   const priorOrderId = `order-phase5-prior-${guestId.slice(0, 8)}`;
   try {
     await client.query("begin");
+    await client.query("select set_config('request.jwt.claim.email', 'manager.khobar@nac.test', true)");
+    await client.query("select set_config('nac.branch', 'khobar', true)");
+    await client.query("select set_config('nac.tenant', 'nac-local', true)");
     expect(await handlePhase5Service(client, { role: "manager", branchId: "khobar", email: "manager.khobar@nac.test" }, { action: "unknown" })).toBeNull();
     const stationsBefore = (await client.query("select count(*)::int as rows from restaurant_stations where branch_id = 'khobar'")).rows[0].rows;
     const paymentsBefore = (await client.query("select count(*)::int as rows from restaurant_payments where branch_id = 'khobar'")).rows[0].rows;
