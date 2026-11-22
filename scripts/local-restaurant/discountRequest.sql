@@ -67,7 +67,7 @@ begin
   ));
   return row;
 end;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.restaurant_approve_discount_request(p_request_id text, p_bill_id text)
  RETURNS restaurant_adjustments
@@ -94,5 +94,5 @@ begin
   delete from public.restaurant_adjustments where id = request.id and kind = 'discount_request';
   return approved;
 end;
-$function$
+$function$;
 

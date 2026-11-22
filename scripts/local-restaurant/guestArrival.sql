@@ -121,6 +121,8 @@ as $$
   select * from public.restaurant_guest_checkouts where token_hash = p_hash
 $$;
 
+alter table public.restaurant_guest_checkouts add column if not exists join_code_expires_at timestamptz;
+
 create or replace function public.restaurant_lookup_guest_join(p_hash text)
 returns public.restaurant_guest_checkouts
 language sql
