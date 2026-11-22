@@ -98,6 +98,15 @@ export function sandboxResult({ inserted = false, refused = null } = {}) {
   };
 }
 
+function serviceDayView(rows) {
+  const row = rows.find((item) => item?.key === "service_day_boundary");
+  const start = typeof row?.value === "object" && row.value ? row.value.start : null;
+  if (typeof start === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(start)) {
+    return { status: "recorded", timeZone: "Asia/Riyadh", start };
+  }
+  return { status: "not_configured", timeZone: "Asia/Riyadh", start: null };
+}
+
 export function settingsView(rows = [], periods = [], templates = []) {
   const settings = {};
   rows.forEach((row) => {
@@ -110,6 +119,7 @@ export function settingsView(rows = [], periods = [], templates = []) {
     currencyLock: settingDecision("currency"),
     taxLock: settingDecision("tax_rate"),
     settings,
+    serviceDay: serviceDayView(rows),
     empty: Object.keys(settings).length === 0,
     periods,
     templates,

@@ -23,7 +23,7 @@ function at(value) {
 const AUDIT_DETAIL_KEYS = new Set([
   "table_id", "bill_id", "amount_minor", "method", "test_mode", "payment", "kind",
   "reverses_entry_id", "status", "round", "vat_minor", "paid_minor", "gross_minor",
-  "tax_treatment", "payment_captured",
+  "tax_treatment", "payment_captured", "resulting_state",
 ]);
 
 function event(row, boundary) {
@@ -201,6 +201,43 @@ const SELECTS = Object.freeze([
     from restaurant_audit_events where branch_id = $1`],
 ]);
 
+export function filterEvidence(events, query = {}) {
+  const recordKind = clean(query.recordKind);
+  const eventType = clean(query.eventType);
+  const businessDate = clean(query.businessDate);
+  const from = clean(query.from);
+  const to = clean(query.to);
+  const cursor = clean(query.cursor);
+  let rows = events.filter((event) => {
+    if (recordKind && event.recordKind !== recordKind) return false;
+    if (eventType && event.eventType !== eventType) return false;
+    if (businessDate && event.dates?.businessDate?.date !== businessDate) return false;
+    if (from && String(event.occurredAt || "") < from) return false;
+    if (to && String(event.occurredAt || "") > to) return false;
+    return true;
+  });
+  if (cursor) {
+    const index = rows.findIndex((event) => event.sourceId === cursor);
+    if (index < 0) return { ok: false, reason: "cursor_not_found", events: [] };
+    rows = rows.slice(index + 1);
+  }
+  const matched = rows.length;
+  if (query.limit == null || query.limit === "") {
+    return { ok: true, events: rows, page: { limit: null, nextCursor: null, complete: true, matched } };
+  }
+  const limit = Number(query.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    return { ok: false, reason: "limit_invalid", events: [] };
+  }
+  const page = rows.slice(0, limit);
+  const next = rows[limit];
+  return {
+    ok: true,
+    events: page,
+    page: { limit, nextCursor: next ? next.sourceId : null, complete: !next, matched },
+  };
+}
+
 export async function readRestaurantEvidence(query, session) {
   const access = evidenceAccess(session);
   if (!access.ok) return access;
@@ -212,6 +249,11 @@ export async function readRestaurantEvidence(query, session) {
   const boundary = boundaryFromSetting(bundle.settings?.[0]?.value);
   const events = projectEvidence(bundle, session.branchId, boundary);
   return { ok: true, writable: false, writes: 0, branchId: session.branchId, serviceDayBoundary: boundary, events };
+}
+
+function clean(value) {
+  const text = value == null ? "" : String(value).trim();
+  return text || null;
 }
 
 function boundaryFromSetting(value) {

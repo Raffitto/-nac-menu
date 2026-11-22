@@ -7,6 +7,7 @@ const empty = { ok: true, empty: true, settings: {}, periods: [], templates: [] 
 test("empty restaurant configuration shows NAC locked and the currency and tax reasons", () => {
   render(<RestaurantSettings state={empty} />);
   expect(screen.getByText("No branch settings are saved.")).toBeInTheDocument();
+  expect(screen.getByText("No service-day boundary is configured for this branch.")).toBeInTheDocument();
   expect(screen.getByLabelText("Restaurant display name")).toHaveValue("NAC");
   expect(screen.getByLabelText("Restaurant display name")).toBeDisabled();
   expect(screen.getByTestId("currency-lock")).toHaveTextContent("nac_configuration_locked");
@@ -29,9 +30,11 @@ test("saved restaurant configuration lists settings and an inactive service peri
     },
     periods: [{ id: "period-1", name: "Dinner", starts_at: "18:00", ends_at: "23:00", active: false }],
     templates: [{ id: "auto-1", name: "VIP arrival", status: "inactive" }],
+    serviceDay: { status: "recorded", timeZone: "Asia/Riyadh", start: "06:00" },
   }} />);
   expect(screen.getByLabelText("Saved settings")).toHaveTextContent("timezone: Asia/Riyadh");
   expect(screen.getByLabelText("Saved settings")).toHaveTextContent("logo_color: #112233");
+  expect(screen.getByText(/Business day starts at 06:00 Asia\/Riyadh/)).toBeInTheDocument();
   expect(screen.getByText(/Dinner · 18:00–23:00 · inactive/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Set Dinner active" })).toBeInTheDocument();
   expect(screen.getByText(/VIP arrival: inactive/)).toBeInTheDocument();

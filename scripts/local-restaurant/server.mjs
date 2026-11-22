@@ -18,7 +18,7 @@ import { selectStaffGrant } from "./staffGrant.mjs";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/publishedCatalogue.js";
-import { evidenceAccess, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
+import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
@@ -588,6 +588,16 @@ async function withStaff(email, branchId, fn, options = {}) {
   } finally {
     client.release();
   }
+}
+
+function evidenceQuery(url) {
+  const names = ["recordKind", "eventType", "businessDate", "from", "to", "cursor", "limit"];
+  const query = {};
+  for (const name of names) {
+    const value = url.searchParams.get(name);
+    if (value != null && value !== "") query[name] = value;
+  }
+  return Object.keys(query).length ? query : null;
 }
 
 function reasonFrom(error) {
@@ -2376,7 +2386,17 @@ export async function handleNodeRequest(req, res) {
       const evidence = await withStaff(session.email, session.branchId, (client) => (
         readRestaurantEvidence((sql, params) => client.query(sql, params), { ...session, tenantId: session.tenantId || null })
       ), { notify: false });
-      send(res, 200, evidence);
+      const requested = evidenceQuery(url);
+      if (!requested) {
+        send(res, 200, evidence);
+        return;
+      }
+      const page = filterEvidence(evidence.events, requested);
+      if (!page.ok) {
+        send(res, 400, { ok: false, reason: page.reason, writable: false, writes: 0 });
+        return;
+      }
+      send(res, 200, { ...evidence, events: page.events, page: page.page });
       return;
     }
     if (url.pathname === "/state") {

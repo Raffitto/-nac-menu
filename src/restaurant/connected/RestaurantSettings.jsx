@@ -26,6 +26,7 @@ async function post(body, token) {
 
 export default function RestaurantSettings({ token = "", state = null, onAction = null }) {
   const [remote, setRemote] = useState(null);
+  const [configNote, setConfigNote] = useState("");
   const [draft, setDraft] = useState(() => ({
     logo_color: state?.settings?.logo_color || "",
     language: state?.settings?.language || "",
@@ -42,7 +43,13 @@ export default function RestaurantSettings({ token = "", state = null, onAction 
     if (state || !token) return undefined;
     let stop = false;
     post({ action: "restaurantConfig" }, token).then((result) => {
-      if (!stop && result?.ok && result.settings) setRemote(result);
+      if (stop) return;
+      if (result?.ok && result.settings) {
+        setRemote(result);
+        setConfigNote("");
+      } else {
+        setConfigNote(result?.reason || "offline");
+      }
     });
     return () => {
       stop = true;
@@ -70,6 +77,13 @@ export default function RestaurantSettings({ token = "", state = null, onAction 
     <article className="staff-card restaurant-settings" aria-label="Restaurant configuration">
       <h2>Restaurant configuration</h2>
       <p>{view.empty ? "No branch settings are saved." : "Saved branch settings are shown below. Currency and tax stay locked."}</p>
+      <p>
+        {configNote
+          ? `Service day was not read (${configNote}).`
+          : view.serviceDay?.start
+            ? `Business day starts at ${view.serviceDay.start} ${view.serviceDay.timeZone}. A time before that stays on the previous business date.`
+            : "No service-day boundary is configured for this branch."}
+      </p>
       <label>
         Restaurant display name
         <input aria-label="Restaurant display name" value="NAC" disabled />

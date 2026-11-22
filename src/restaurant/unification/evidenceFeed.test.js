@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import pg from "pg";
-import { evidenceAccess, projectEvidence, readRestaurantEvidence } from "./evidenceFeed";
+import { evidenceAccess, filterEvidence, projectEvidence, readRestaurantEvidence } from "./evidenceFeed";
 
 const session = { email: "manager.khobar@nac.test", role: "manager", branchId: "khobar", audience: "development" };
 
@@ -61,6 +61,20 @@ test("the reader issues only select statements", async () => {
   expect(result).toMatchObject({ ok: true, writable: false, writes: 0, events: [] });
   expect(seen.length).toBe(7);
   expect(seen.every((sql) => /^\s*select\s/i.test(sql))).toBe(true);
+});
+
+test("optional evidence filters keep a stable cursor and do not treat snapshots as transitions", () => {
+  const events = projectEvidence({
+    reservations: [{ id: "res-1", branch_id: "khobar", status: "arrived", service_date: "2026-11-22", created_at: "2026-11-21T22:30:00.000Z" }],
+    audits: [{ id: "a1", branch_id: "khobar", action: "reservation_arrived", entity_id: "res-1", created_at: "2026-11-21T22:31:00.000Z", detail: {} }],
+  }, "khobar", "06:00");
+  expect(events.find((row) => row.recordKind === "snapshot").dates.businessDate.date).toBe("2026-11-21");
+  const first = filterEvidence(events, { recordKind: "snapshot", limit: "1" });
+  const second = filterEvidence(events, { recordKind: "snapshot", limit: "1", cursor: first.page.nextCursor });
+  expect(first.events).toHaveLength(1);
+  expect(second.page.complete).toBe(true);
+  expect(filterEvidence(events, { cursor: "missing" }).reason).toBe("cursor_not_found");
+  expect(filterEvidence(events, { businessDate: "2026-11-22" }).events).toHaveLength(0);
 });
 
 test("the api role cannot update an audit row", async () => {

@@ -39,7 +39,7 @@ async function listConfig(client, branchId) {
   const rows = (await client.query(
     `select key, value from restaurant_branch_settings
      where branch_id = $1 and key = any($2::text[])`,
-    [branchId, ALLOWED],
+    [branchId, [...ALLOWED, "service_day_boundary"]],
   )).rows;
   const periods = (await client.query(
     `select id, name, starts_at, ends_at, active

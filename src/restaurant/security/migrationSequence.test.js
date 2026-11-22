@@ -12,7 +12,14 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(29);
+  expect(order.steps).toHaveLength(31);
+  expect(order.steps[29].source).toBe("scripts/local-restaurant/phase611-khobar-service-day.sql");
+  expect(order.steps[30].source).toContain("phase612-drawer-audit.sql");
+  const boundary = fs.readFileSync(path.resolve("scripts/local-restaurant/phase611-khobar-service-day.sql"), "utf8");
+  expect(boundary).toContain("'khobar'");
+  expect(boundary).toContain("06:00");
+  expect(boundary).not.toMatch(/'riyadh'|'jeddah'|'hettin'/);
+  expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase612-drawer-audit.sql"), "utf8")).toContain("'drawer_entry'");
   expect(order.steps[3].source).toBe("scripts/local-restaurant/discountRequest.sql");
   expect(order.steps[5].source).toBe("scripts/local-restaurant/guestArrival.sql");
   expect(order.steps[11].source).toBe("scripts/local-restaurant/phase3.sql");

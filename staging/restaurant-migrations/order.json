@@ -31,6 +31,8 @@
     { "order": 26, "source": "scripts/local-restaurant/phase607-drawer-reversal.sql", "note": "Drawer reversals are new rows. Closed shift detail is not rewritten. Not applied to production." },
     { "order": 27, "source": "scripts/local-restaurant/phase608-branch-tenant-lookup.sql", "note": "API role reads a branch tenant through a definer function. Not applied to production." },
     { "order": 28, "source": "scripts/local-restaurant/phase609-drawer-authorization.sql", "note": "Drawer branch comes from the server session. Grant row order is not used. Not applied to production." },
-    { "order": 29, "source": "scripts/local-restaurant/phase610-revoke-dev-session.sql", "note": "Development session revoke does not depend on the branch setting. Not applied to production." }
+    { "order": 29, "source": "scripts/local-restaurant/phase610-revoke-dev-session.sql", "note": "Development session revoke does not depend on the branch setting. Not applied to production." },
+    { "order": 30, "source": "scripts/local-restaurant/phase611-khobar-service-day.sql", "note": "Khobar business day starts at 06:00 Asia/Riyadh. Historical service dates are not rewritten. Other branches are not configured." },
+    { "order": 31, "source": "scripts/local-restaurant/phase612-drawer-audit.sql", "note": "New drawer entries append one audit event. Existing drawer rows are not backfilled." }
   ]
 }

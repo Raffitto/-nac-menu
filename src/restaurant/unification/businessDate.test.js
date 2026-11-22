@@ -15,6 +15,13 @@ test("a time after midnight stays on the previous business date until the config
   });
 });
 
+test("the approved Khobar boundary keeps the early morning on the previous business date", () => {
+  expect(resolveBusinessDate("2026-11-21T22:00:00.000Z", "06:00").date).toBe("2026-11-21");
+  expect(resolveBusinessDate("2026-11-22T02:59:00.000Z", "06:00").date).toBe("2026-11-21");
+  expect(resolveBusinessDate("2026-11-22T03:00:00.000Z", "06:00").date).toBe("2026-11-22");
+  expect(resolveBusinessDate("2026-11-22T20:00:00.000Z", "06:00").date).toBe("2026-11-22");
+});
+
 test("missing timestamps and reservation dates stay unknown", () => {
   const dates = dateContract({ occurredAt: null, reservationServiceDate: null, boundary: "06:00" });
   expect(dates.calendarDate).toEqual({ status: "unknown", date: null });
