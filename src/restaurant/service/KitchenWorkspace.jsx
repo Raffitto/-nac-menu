@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { orderLineSummary, stationLabel } from "../waiter/posActions";
 import { devIntelligence } from "../devApi/client";
 import { prioritizeTicket } from "../pro/commercial";
 import { stationWorkload } from "../pro/phase3";
+import { KDS_STORAGE, playKitchenChime, readStoredIds, rememberTicketIds, unseenKitchenTickets } from "./kitchenAlerts";
 import {
   dedupeTickets,
   formatElapsed,
@@ -86,6 +87,20 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
   const [stationCode, setStationCode] = useState(initialStation || views.keys().next().value || "kitchen");
   const [pendingTicket, setPendingTicket] = useState("");
   const [remakeMessage, setRemakeMessage] = useState("");
+  const [soundOn, setSoundOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(0.4);
+  const storage = typeof sessionStorage === "undefined" ? null : sessionStorage;
+  const [alerted, setAlerted] = useState(() => readStoredIds(storage, KDS_STORAGE.alerted));
+  const [acknowledged, setAcknowledged] = useState(() => readStoredIds(storage, KDS_STORAGE.acknowledged));
+  const fresh = unseenKitchenTickets(tickets, alerted);
+  const freshKey = fresh.map((ticket) => ticket.id).join("|");
+  useEffect(() => {
+    if (!soundOn || muted || !freshKey) return undefined;
+    playKitchenChime(volume);
+    setAlerted(rememberTicketIds(storage, KDS_STORAGE.alerted, alerted, freshKey.split("|")));
+    return undefined;
+  }, [soundOn, muted, freshKey]);
   const selected = stationCode === "unassigned" || stationCode === "expediter" || views.has(stationCode) ? stationCode : "kitchen";
   const visibleTickets = tickets.filter((ticket) => viewCode(ticket.station) === selected);
   async function expedite(item, step, success, failure) {
@@ -115,6 +130,19 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
         )}
         {ready && <button type="button" onClick={() => onRole("waiter")}>Continue to waiter</button>}
         {remakeMessage && <p role="status">{remakeMessage}</p>}
+        <p>PILOT MODE — NOT A REAL FOOD PRODUCTION ORDER</p>
+        <div className="svc-actions" aria-label="Kitchen alerts">
+          <button type="button" onClick={() => { setSoundOn(true); playKitchenChime(volume); }}>Enable ticket sound</button>
+          <button type="button" aria-pressed={muted} onClick={() => setMuted((current) => !current)}>{muted ? "Unmute" : "Mute"}</button>
+          <label>
+            Volume
+            <input aria-label="Kitchen alert volume" type="range" min="0" max="1" step="0.1" value={volume} onChange={(event) => setVolume(Number(event.target.value))} />
+          </label>
+          <button type="button" onClick={() => playKitchenChime(volume)}>Test sound</button>
+          <button type="button" onClick={() => setAcknowledged(rememberTicketIds(storage, KDS_STORAGE.acknowledged, acknowledged, tickets.filter((ticket) => ticket.status === "queued").map((ticket) => ticket.id)))}>
+            Acknowledge {tickets.filter((ticket) => ticket.status === "queued" && !acknowledged.includes(ticket.id)).length} new
+          </button>
+        </div>
       </header>
       <div className="svc-kds" data-testid="kitchen-board">
         {selected === "expediter" && (
@@ -218,6 +246,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                     className="svc-ticket"
                     data-testid={`kitchen-ticket-${ticket.orderId}`}
                     data-status={ticket.status}
+                    data-new={ticket.status === "queued" && !acknowledged.includes(ticket.id) ? "true" : "false"}
                     data-delayed={delay.delayed ? "true" : "false"}
                   >
                     <p className="svc-table-label">{session ? tableGroupLabel(state, session.tableId) : "Table unavailable"}</p>

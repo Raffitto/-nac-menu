@@ -1933,6 +1933,7 @@
   color: #f8ecea;
 }
 .svc-live .svc-ticket[data-status="queued"] { border-left: 4px solid #1d4e89; }
+.svc-ticket[data-new="true"] { outline: 3px solid #c47d12; }
 .svc-live .svc-ticket[data-status="accepted"] { border-left: 4px solid #5b6b7c; }
 .svc-live .svc-ticket[data-status="preparing"] { border-left: 4px solid #c47d12; }
 .svc-live .svc-ticket[data-status="ready"] { border-left: 4px solid #1f7a4d; }
