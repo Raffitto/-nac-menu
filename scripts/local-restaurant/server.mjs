@@ -22,7 +22,7 @@ import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../sr
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
-import { departureDecision } from "../../src/restaurant/service/departure.js";
+import { coveredBalance, departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
 import { grantRoleForService, serviceActionAllowed } from "../../src/restaurant/security/servicePermissions.js";
@@ -1402,21 +1402,40 @@ async function act(client, email, action, payload, branchId, role, session = nul
        where b.session_id = $1`,
       [session.id],
     )).rows[0].minor;
-    const outstandingMinor = Number(priced.missing) > 0 ? null : Math.max(0, Number(priced.minor) - Number(discounts) - Number(paid));
+    const refunded = (await client.query(
+      `select coalesce(sum(amount_minor), 0)::int as minor
+       from restaurant_drawer_entries
+       where session_id = $1 and kind = 'refund'`,
+      [session.id],
+    )).rows[0].minor;
+    const balance = Number(priced.missing) > 0
+      ? null
+      : coveredBalance({
+        chargesMinor: Number(priced.minor),
+        discountsMinor: Number(discounts),
+        paymentsMinor: Number(paid),
+        refundsMinor: Number(refunded),
+      });
+    const outstandingMinor = balance ? balance.owedMinor : null;
     const decision = departureDecision({ outstandingMinor, openKitchen: kitchen, turnover: turnover === "cleaning" ? "cleaning" : "immediate" });
     if (!decision.ok) throw new Error(decision.reason);
     const bill = (await client.query(
-      "select id from restaurant_bills where session_id = $1 and status = 'open' limit 1",
+      "select id from restaurant_bills where session_id = $1 and status = 'open' and position(':check:' in id) = 0 order by created_at limit 1",
       [session.id],
     )).rows[0];
     if (!bill) {
       await client.query("select restaurant_open_bill($1, $2)", [`bill:${session.id}`, session.id]);
     }
-    const settled = outstandingMinor === 0 && (await client.query(
-      "select finalized_at from restaurant_bills where session_id = $1 and status = 'open' limit 1",
+    const parents = (await client.query(
+      `select id from restaurant_bills
+       where session_id = $1 and status = 'open' and finalized_at is null and position(':check:' in id) = 0
+       order by created_at`,
       [session.id],
-    )).rows[0]?.finalized_at;
-    await client.query(settled ? "select restaurant_close_paid($1)" : "select restaurant_close_unpaid($1)", [session.id]);
+    )).rows;
+    for (const parent of parents) {
+      await client.query("select restaurant_finalize_simulated_bill($1)", [parent.id]);
+    }
+    await client.query("select restaurant_close_paid($1)", [session.id]);
     if (decision.release === "available") {
       const tables = (await client.query(
         "select table_id from restaurant_session_tables where session_id = $1",
@@ -1426,7 +1445,13 @@ async function act(client, email, action, payload, branchId, role, session = nul
         await client.query("select restaurant_set_table_hold($1, $2)", [row.table_id, null]);
       }
     }
-    return { ok: true, turnover: decision.release, paymentCaptured: false };
+    return {
+      ok: true,
+      turnover: decision.release,
+      paymentCaptured: false,
+      settlement: balance?.settlement || "paid",
+      owedMinor: outstandingMinor,
+    };
   }
   if (action === "transferTable") {
     const [sessionId, tableId] = payload;
