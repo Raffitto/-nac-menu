@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from
 import { motion, MotionConfig } from "framer-motion";
 import {
   LayoutDashboard,
+  Utensils,
   UtensilsCrossed,
   Store,
   Star,
@@ -29,7 +30,8 @@ import AccessDeniedPanel from "./components/AccessDeniedPanel";
 import GlobalFilterBar from "./components/GlobalFilterBar";
 import AdminBootShell from "./components/AdminBootShell";
 import NacActionPresenter from "./components/NacActionPresenter";
-import { NAV_ITEMS, isScrollableView, OVERVIEW_TABS, adminViewFromLocation, syncAdminViewLocation } from "./navigation";
+import { isScrollableView, OVERVIEW_TABS, adminViewFromLocation, shellNavItems, syncAdminViewLocation } from "./navigation";
+import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
 import { readRestaurantPilot } from "../restaurant/pilotGate";
 import { isUnifiedOverviewEnabled } from "./config/unifiedOverview";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
@@ -64,6 +66,7 @@ const SettingsView = lazy(() => import("./views/SettingsView"));
 const MenuManager = lazy(() => import("./MenuManager"));
 const FoodBibleOsView = lazy(() => import("./views/FoodBibleOsView"));
 const InventoryApp = lazy(() => import("../inventory/InventoryApp"));
+const RestaurantSim = lazy(() => import("../restaurant/RestaurantSim"));
 const ExportCenter = lazy(() => import("./exportCenter/ExportCenter"));
 const OperationalDashboard = lazy(() => import("./views/OperationalDashboard"));
 const LegacyOverviewPanel = lazy(() => import("./views/LegacyOverviewPanel"));
@@ -84,6 +87,7 @@ const NAV_ICONS = {
   reviews: Star,
   reports: FileDown,
   menu: UtensilsCrossed,
+  restaurant: Utensils,
   "food-bible": BookOpen,
   inventory: Package,
   branches: Store,
@@ -188,7 +192,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     setActiveView: setAdminView,
     schedulePrefetch,
     cancelPrefetch,
-  } = useKeepAliveNav(adminViewFromLocation());
+  } = useKeepAliveNav(adminViewFromLocation("overview", { restaurantSection: restaurantAdminSectionEnabled() }));
   const {
     collapsed: globalSidebarCollapsed,
     toggle: toggleGlobalSidebar,
@@ -217,17 +221,23 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const overviewActive = adminView === "overview";
 
   const canAccessNav = rbac.canAccessNav;
+  const restaurantSection = restaurantAdminSectionEnabled();
   const visibleNav = useMemo(
-    () => NAV_ITEMS.filter((item) => canAccessNav(item.id)),
-    [canAccessNav],
+    () => shellNavItems({ restaurantSection }).filter((item) => (
+      item.id === "restaurant" ? restaurantSection && canAccessNav("overview") : canAccessNav(item.id)
+    )),
+    [canAccessNav, restaurantSection],
   );
 
   useEffect(() => {
     if (!visibleNav.length) return;
-    if (!canAccessNav(adminView)) {
+    const allowed = adminView === "restaurant"
+      ? restaurantSection && canAccessNav("overview")
+      : canAccessNav(adminView);
+    if (!allowed) {
       setAdminView(visibleNav[0].id);
     }
-  }, [adminView, canAccessNav, visibleNav, setAdminView]);
+  }, [adminView, canAccessNav, restaurantSection, visibleNav, setAdminView]);
 
   useEffect(() => {
     syncAdminViewLocation(adminView);
@@ -559,6 +569,18 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
                 <ExportCenter />
               ) : (
                 <AccessDeniedPanel message="Reports access is not enabled for your NAC OS role." />
+              )}
+            </Suspense>
+          </div>
+        ) : null}
+
+        {adminView === "restaurant" && restaurantSection ? (
+          <div className="admin-active-pane admin-restaurant-pane" data-testid="pane-restaurant">
+            <Suspense fallback={<ViewFallback label="Opening Restaurant…" />}>
+              {canAccessNav("overview") ? (
+                <RestaurantSim databaseMode={restaurantSection} />
+              ) : (
+                <AccessDeniedPanel message="Restaurant service is not enabled for your NAC OS role." />
               )}
             </Suspense>
           </div>

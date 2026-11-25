@@ -215,6 +215,22 @@ test("a repeated refund key returns the original row and a different key is a ne
       [raced[0].id],
     );
     expect(raceAudits.rows[0].n).toBe(1);
+    const tight = await admin.query(
+      `insert into restaurant_payments (branch_id, bill_id, method, amount_minor, actor_email, test_mode, idempotency_key, tenant_id)
+       values ('khobar', $1, 'cash', 100, 'cashier.khobar@nac.test', true, 'synthetic-13-tight', 'nac-local')
+       returning id`,
+      [marker],
+    );
+    const capped = await Promise.all([
+      refund(left, tight.rows[0].id, 100, "refund-cap-race"),
+      refund(right, tight.rows[0].id, 100, "refund-cap-race"),
+    ]);
+    expect(capped.every((row) => row.ok && row.id === capped[0].id)).toBe(true);
+    const tightTotal = await admin.query(
+      "select count(*)::int as n, coalesce(sum(amount_minor), 0)::int as minor from restaurant_drawer_entries where payment_id = $1 and kind = 'refund'",
+      [tight.rows[0].id],
+    );
+    expect(tightTotal.rows[0]).toEqual({ n: 1, minor: 100 });
     await admin.query("begin");
     await admin.query("select set_config('request.jwt.claim.email', 'waiter.khobar@nac.test', true)");
     await admin.query("select set_config('nac.branch', 'khobar', true)");

@@ -10,7 +10,7 @@ import {
 import { resolveRootAppKind } from "./lib/platformMode";
 import { markBoot } from "./lib/bootTelemetry";
 import { readRestaurantPilot } from "./restaurant/pilotGate";
-import { isRestaurantDemo, isRestaurantDemoDatabase } from "./restaurant/demoMode";
+import { isRestaurantDemo, isRestaurantDemoDatabase, resolveRestaurantEntry } from "./restaurant/demoMode";
 
 markBoot("index_start");
 
@@ -37,8 +37,9 @@ const waiterPos = searchParams?.get("waiter-pos") === "1";
 const serviceDb = searchParams?.get("restaurant-db") === "1";
 const serviceSim = searchParams?.get("restaurant-sim") === "1";
 const demoSearch = searchParams?.toString() || "";
-const demoMode = isRestaurantDemo(demoSearch);
-const demoDatabase = isRestaurantDemoDatabase(demoSearch);
+const pageHost = typeof window !== "undefined" ? window.location.hostname : "";
+const demoMode = isRestaurantDemo(demoSearch, pageHost);
+const demoDatabase = isRestaurantDemoDatabase(demoSearch, pageHost);
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 
@@ -153,11 +154,21 @@ function renderPlatform() {
   }
 }
 
-if (demoMode) {
+const restaurantEntry = resolveRestaurantEntry({
+  search: demoSearch,
+  hostname: pageHost,
+  restaurantPilot: false,
+});
+if (restaurantEntry.surface === "restaurant") {
   renderRestaurant();
-} else if (waiterPos || serviceSim || serviceDb) {
+} else if (restaurantEntry.reason === "restaurant_closed") {
   readRestaurantPilot().then((flags) => {
-    if (flags.restaurantPilot) renderRestaurant();
+    const opened = resolveRestaurantEntry({
+      search: demoSearch,
+      hostname: pageHost,
+      restaurantPilot: flags.restaurantPilot === true,
+    });
+    if (opened.surface === "restaurant") renderRestaurant();
     else renderPlatform();
   });
 } else {

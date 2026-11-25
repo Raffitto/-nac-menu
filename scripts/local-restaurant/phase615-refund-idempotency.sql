@@ -12,7 +12,7 @@ create unique index if not exists restaurant_drawer_idempotency
 
 drop function if exists public.restaurant_record_drawer_entry(text, text, integer, text, uuid, text, text);
 
-create function public.restaurant_record_drawer_entry(
+create or replace function public.restaurant_record_drawer_entry(
   p_kind text,
   p_tender text,
   p_amount_minor integer,
@@ -79,6 +79,20 @@ begin
     if not found or payment.branch_id is distinct from branch then raise exception 'branch_forbidden'; end if;
     if payment.tenant_id is not null and payment.tenant_id is distinct from session_tenant then
       raise exception 'tenant_forbidden';
+    end if;
+    if request_key is not null then
+      select * into row
+      from public.restaurant_drawer_entries
+      where branch_id = branch and idempotency_key = request_key;
+      if found then
+        if row.kind is distinct from p_kind
+           or row.amount_minor is distinct from p_amount_minor
+           or row.payment_id is distinct from p_payment_id
+           or row.tender is distinct from p_tender then
+          raise exception 'idempotency_conflict';
+        end if;
+        return row;
+      end if;
     end if;
     select coalesce(sum(amount_minor), 0) into already
     from public.restaurant_drawer_entries where payment_id = payment.id and kind = 'refund';

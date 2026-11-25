@@ -140,7 +140,7 @@ export default function ServiceShell({
     order.items.map(() => ({ postsStock: false, writes: 0 }))
   ));
   const serviceRead = null;
-  const demoMode = typeof window !== "undefined" && isRestaurantDemo(window.location.search);
+  const demoMode = typeof window !== "undefined" && isRestaurantDemo(window.location.search, window.location.hostname);
   // Desk access Manager unlocks floor editing in local demo; production hosted auth stays grant-based.
   const canEditFloor = devSession?.audience === "service"
     ? false

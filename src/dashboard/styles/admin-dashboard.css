@@ -140,6 +140,15 @@ body {
   transition: padding 180ms ease;
 }
 
+.admin-restaurant-pane {
+  min-height: 0;
+  overflow: auto;
+}
+
+.admin-restaurant-pane .svc {
+  min-height: 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .admin-sidebar,
   .admin-content {
