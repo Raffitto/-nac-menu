@@ -35,6 +35,7 @@
     { "order": 30, "source": "scripts/local-restaurant/phase611-khobar-service-day.sql", "note": "Khobar business day starts at 06:00 Asia/Riyadh. Historical service dates are not rewritten. Other branches are not configured." },
     { "order": 31, "source": "scripts/local-restaurant/phase612-drawer-audit.sql", "note": "New drawer entries append one audit event. Existing drawer rows are not backfilled." },
     { "order": 32, "source": "scripts/local-restaurant/phase613-audit-attribution.sql", "note": "Audit writes require the signed-in actor and branch. Logout still revokes only the presented token hash." },
-    { "order": 33, "source": "scripts/local-restaurant/phase614-close-audit.sql", "note": "Session close records the cleaning hold. Historical closes are not backfilled." }
+    { "order": 33, "source": "scripts/local-restaurant/phase614-close-audit.sql", "note": "Session close records the cleaning hold. Historical closes are not backfilled." },
+    { "order": 34, "source": "scripts/local-restaurant/phase615-refund-idempotency.sql", "note": "Refund replay returns the original drawer row and does not add a second audit. Historical refunds are not backfilled." }
   ]
 }

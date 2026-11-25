@@ -43,11 +43,11 @@ test("the expediter shows a recorded course and can accept, prepare, ready, and 
   fireEvent.click(screen.getByRole("button", { name: "Expediter" }));
   expect(screen.getByText(/Olives/)).toHaveTextContent("Starter");
   expect(screen.getByText(/Brownie/)).not.toHaveTextContent("Dessert");
-  fireEvent.click(screen.getByRole("button", { name: "Accept Olives" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Accept, Olives, line / }));
   expect(devIntelligence).toHaveBeenCalledWith(expect.objectContaining({ action: "expediteItem", step: "accept", itemId: "line-1" }));
-  fireEvent.click(screen.getByRole("button", { name: "Prepare Olives" }));
-  fireEvent.click(screen.getByRole("button", { name: "Ready Olives" }));
-  fireEvent.click(screen.getByRole("button", { name: "Remake Olives" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Prepare, Olives, line / }));
+  fireEvent.click(screen.getByRole("button", { name: /^Ready, Olives, line / }));
+  fireEvent.click(screen.getByRole("button", { name: /^Remake, Olives, line / }));
   expect(await screen.findByText(/No charge was added/)).toBeInTheDocument();
   expect(devIntelligence).not.toHaveBeenCalledWith(expect.objectContaining({ step: "collect" }));
 });

@@ -15,6 +15,15 @@ export function unseenKitchenTickets(tickets = [], alertedIds = []) {
   return tickets.filter((ticket) => ticket?.status === "queued" && ticket.id && !seen.has(ticket.id));
 }
 
+export function unseenKitchenLines(items = [], alertedIds = []) {
+  const seen = new Set(alertedIds);
+  return items.filter((item) => item?.status === "queued" && item.id && !seen.has(`line:${item.id}`));
+}
+
+export function shouldPlayKitchenAlert({ soundOn = false, muted = false, unseenIds = [] } = {}) {
+  return soundOn === true && muted !== true && unseenIds.length > 0;
+}
+
 export function rememberTicketIds(storage, key, current, ids) {
   const next = [...new Set([...current, ...ids.filter(Boolean)])];
   storage?.setItem(key, JSON.stringify(next));

@@ -23,7 +23,7 @@ function at(value) {
 const AUDIT_DETAIL_KEYS = new Set([
   "table_id", "bill_id", "amount_minor", "method", "test_mode", "payment", "kind",
   "reverses_entry_id", "status", "round", "vat_minor", "paid_minor", "gross_minor",
-  "tax_treatment", "payment_captured", "resulting_state", "previous_state",
+  "tax_treatment", "payment_captured", "resulting_state", "previous_state", "session_id",
 ]);
 
 function event(row, boundary) {
@@ -157,7 +157,7 @@ export function projectEvidence(bundle = {}, branchId, boundary = null) {
   }
   for (const row of bundle.audits || []) {
     if (row.branch_id !== branchId || row.action === "guest_created") continue;
-    const detail = sanitizeAuditDetail(row.detail);
+    const money = auditMoney(row);
     events.push(event({
       recordKind: "audit",
       historicalTransition: true,
@@ -166,10 +166,11 @@ export function projectEvidence(bundle = {}, branchId, boundary = null) {
       tenantId: row.tenant_id,
       branchId: row.branch_id,
       employeeId: row.actor_email,
-      tableId: detail.table_id || null,
-      sessionId: String(row.action || "").startsWith("session_") ? row.entity_id : null,
+      tableId: money.detail.table_id || null,
+      sessionId: money.sessionId,
       occurredAt: row.created_at,
-      audit: { action: row.action, entityId: row.entity_id, detail },
+      financial: money.financial || undefined,
+      audit: { action: row.action, entityId: row.entity_id, detail: money.detail },
     }, boundary));
   }
   events.sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt)) || a.sourceId.localeCompare(b.sourceId));
@@ -197,8 +198,20 @@ const SELECTS = Object.freeze([
     left join restaurant_payments p on p.id = d.payment_id
     where d.branch_id = $1`],
   ["settings", `select value from restaurant_branch_settings where branch_id = $1 and key = 'service_day_boundary'`],
-  ["audits", `select id::text, branch_id, tenant_id, action, entity_id, actor_email, detail, created_at
-    from restaurant_audit_events where branch_id = $1`],
+  ["audits", `select a.id::text, a.branch_id, a.tenant_id, a.action, a.entity_id, a.actor_email, a.detail, a.created_at,
+      coalesce(pay_bill.session_id, drawer.session_id) as session_id,
+      coalesce(pay.bill_id, drawer.bill_id) as bill_id,
+      coalesce(pay.test_mode, linked_payment.test_mode) as test_mode,
+      coalesce(pay.amount_minor, drawer.amount_minor) as amount_minor,
+      coalesce(drawer.payment_id::text, pay.id::text) as payment_id
+    from restaurant_audit_events a
+    left join restaurant_payments pay
+      on a.action = 'simulated_payment' and pay.id::text = a.entity_id
+    left join restaurant_bills pay_bill on pay_bill.id = pay.bill_id
+    left join restaurant_drawer_entries drawer
+      on a.action in ('drawer_entry', 'drawer_reversed') and drawer.id::text = a.entity_id
+    left join restaurant_payments linked_payment on linked_payment.id = drawer.payment_id
+    where a.branch_id = $1`],
 ]);
 
 export function filterEvidence(events, query = {}) {
@@ -267,6 +280,55 @@ function clean(value) {
 function boundaryFromSetting(value) {
   if (!value || typeof value !== "object") return null;
   return normalizeServiceBoundary(value);
+}
+
+function parentBillId(billId) {
+  const text = billId == null ? "" : String(billId);
+  if (!text) return null;
+  const at = text.indexOf(":check:");
+  return at === -1 ? text : text.slice(0, at);
+}
+
+function integerAmount(...values) {
+  for (const value of values) {
+    if (Number.isInteger(value)) return value;
+  }
+  return null;
+}
+
+function auditMoney(row) {
+  const detail = sanitizeAuditDetail(row.detail);
+  const action = row.action;
+  const kind = detail.kind === "refund" || detail.kind === "reversal" ? detail.kind : null;
+  const amount = integerAmount(detail.amount_minor, row.amount_minor);
+  const paymentId = detail.payment || row.payment_id || (action === "simulated_payment" ? row.entity_id : null);
+  const billId = detail.bill_id || row.bill_id || null;
+  const sessionId = row.session_id || detail.session_id || (String(action || "").startsWith("session_") ? row.entity_id : null);
+  const simulated = action === "simulated_payment" || detail.test_mode === true || row.test_mode === true;
+  const financialAction = action === "simulated_payment" || action === "drawer_entry" || action === "drawer_reversed";
+  if (!financialAction || (!simulated && !kind)) return { detail, sessionId, financial: null };
+  const financial = action === "simulated_payment"
+    ? classifyFinancialEvent({ test_mode: true, amount_minor: amount, id: row.entity_id })
+    : classifyFinancialEvent({
+      kind: kind || undefined,
+      test_mode: false,
+      amount_minor: amount,
+      payment_id: paymentId,
+      id: row.entity_id,
+    });
+  financial.testMode = action === "simulated_payment" || simulated;
+  financial.recognizedRevenue = false;
+  if (financial.testMode === true && financial.source === "restaurant_operational") {
+    financial.source = "restaurant_simulated";
+    financial.foodics = false;
+  }
+  financial.amountMinor = amount;
+  financial.paymentId = paymentId || null;
+  financial.refundId = kind === "refund" ? row.entity_id : null;
+  financial.billId = billId;
+  financial.parentBillId = parentBillId(billId);
+  financial.sessionId = sessionId;
+  return { detail, sessionId, financial };
 }
 
 function sanitizeAuditDetail(detail) {

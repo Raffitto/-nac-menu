@@ -1589,8 +1589,8 @@ async function act(client, email, action, payload, branchId, role, session = nul
     if (!tender) throw new Error("tender_not_configured");
     const kind = action === "recordRefund" ? "refund" : body.kind;
     const row = (await client.query(
-      "select id, kind, amount_minor from restaurant_record_drawer_entry($1, $2, $3, $4, $5, $6, $7)",
-      [kind, tender, decimalToMinor(body.amount), body.reason, body.paymentId || null, body.sessionId || null, body.billId || null],
+      "select id, kind, amount_minor from restaurant_record_drawer_entry($1, $2, $3, $4, $5, $6, $7, $8)",
+      [kind, tender, decimalToMinor(body.amount), body.reason, body.paymentId || null, body.sessionId || null, body.billId || null, body.idempotencyKey || null],
     )).rows[0];
     return { ok: true, paymentCaptured: false, testMode: true, entry: row };
   }

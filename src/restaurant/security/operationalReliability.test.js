@@ -124,6 +124,114 @@ test("concurrent refunds cannot exceed the payment and the api role cannot edit 
   }
 });
 
+test("a repeated refund key returns the original row and a different key is a new refund", async () => {
+  const env = readLocalEnv();
+  const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  const left = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  const right = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  await admin.connect();
+  await left.connect();
+  await right.connect();
+  const marker = "synthetic-13-bill";
+  async function wipe() {
+    await admin.query("delete from restaurant_audit_events where entity_id in (select id::text from restaurant_drawer_entries where bill_id = $1)", [marker]);
+    await admin.query("delete from restaurant_incidents where entity_id in (select id::text from restaurant_drawer_entries where bill_id = $1) or reason = 'synthetic thirteen'", [marker]);
+    await admin.query("delete from restaurant_drawer_entries where bill_id = $1", [marker]);
+    await admin.query("delete from restaurant_payments where bill_id = $1", [marker]);
+    await admin.query("delete from restaurant_bills where id = $1", [marker]);
+    await admin.query("delete from restaurant_sessions where id = 'synthetic-13-session'");
+    await admin.query("delete from restaurant_tables where id = 'synthetic-13-table'");
+  }
+  async function refund(db, paymentId, amount, key) {
+    await db.query("begin");
+    await db.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    await db.query("select set_config('nac.branch', 'khobar', true)");
+    await db.query("select set_config('nac.tenant', 'nac-local', true)");
+    try {
+      const row = await db.query(
+        "select id from restaurant_record_drawer_entry('refund', 'cash', $1, 'synthetic thirteen', $2, 'synthetic-13-session', null, $3)",
+        [amount, paymentId, key],
+      );
+      await db.query("commit");
+      return { ok: true, id: row.rows[0].id };
+    } catch (error) {
+      await db.query("rollback");
+      return { ok: false, reason: error.message };
+    }
+  }
+  try {
+    await wipe();
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-13-table', 'khobar', '13')");
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-13-session', 'khobar', 'synthetic-13-table', 'open')");
+    await admin.query("insert into restaurant_bills (id, branch_id, session_id, status) values ($1, 'khobar', 'synthetic-13-session', 'open')", [marker]);
+    const payment = await admin.query(
+      `insert into restaurant_payments (branch_id, bill_id, method, amount_minor, actor_email, test_mode, idempotency_key, tenant_id)
+       values ('khobar', $1, 'cash', 500, 'cashier.khobar@nac.test', true, 'synthetic-13-pay', 'nac-local')
+       returning id`,
+      [marker],
+    );
+    const paymentId = payment.rows[0].id;
+    const first = await refund(admin, paymentId, 100, "refund-a");
+    const replay = await refund(admin, paymentId, 100, "refund-a");
+    expect(first.ok).toBe(true);
+    expect(replay.id).toBe(first.id);
+    const audits = await admin.query(
+      "select count(*)::int as n from restaurant_audit_events where action = 'drawer_entry' and entity_id = $1",
+      [first.id],
+    );
+    expect(audits.rows[0].n).toBe(1);
+    await admin.query("begin");
+    await admin.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('nac.tenant', 'nac-local', true)");
+    await admin.query(
+      "select restaurant_record_drawer_entry('refund', 'cash', 100, 'synthetic thirteen', $1, 'synthetic-13-session', null, 'refund-interrupted')",
+      [paymentId],
+    );
+    await admin.query("rollback");
+    const afterInterrupt = await refund(admin, paymentId, 100, "refund-interrupted");
+    expect(afterInterrupt.ok).toBe(true);
+    const second = await refund(admin, paymentId, 100, "refund-b");
+    expect(second.ok).toBe(true);
+    expect(second.id).not.toBe(first.id);
+    const conflict = await refund(admin, paymentId, 200, "refund-a");
+    expect(conflict.ok).toBe(false);
+    expect(conflict.reason).toMatch(/idempotency_conflict/);
+    const over = await refund(admin, paymentId, 400, "refund-over");
+    expect(over.ok).toBe(false);
+    expect(over.reason).toMatch(/refund_exceeds_payment/);
+    const raced = await Promise.all([
+      refund(left, paymentId, 100, "refund-race"),
+      refund(right, paymentId, 100, "refund-race"),
+    ]);
+    expect(raced.filter((row) => row.ok).map((row) => row.id)).toEqual([raced[0].id, raced[0].id]);
+    const totals = await admin.query(
+      "select count(*)::int as n, coalesce(sum(amount_minor), 0)::int as minor from restaurant_drawer_entries where payment_id = $1 and kind = 'refund'",
+      [paymentId],
+    );
+    expect(totals.rows[0]).toEqual({ n: 4, minor: 400 });
+    const raceAudits = await admin.query(
+      "select count(*)::int as n from restaurant_audit_events where action = 'drawer_entry' and entity_id = $1",
+      [raced[0].id],
+    );
+    expect(raceAudits.rows[0].n).toBe(1);
+    await admin.query("begin");
+    await admin.query("select set_config('request.jwt.claim.email', 'waiter.khobar@nac.test', true)");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('nac.tenant', 'nac-local', true)");
+    await expect(admin.query(
+      "select restaurant_record_drawer_entry('refund', 'cash', 100, 'synthetic thirteen', $1, null, null, 'refund-waiter')",
+      [paymentId],
+    )).rejects.toThrow(/role_forbidden/);
+    await admin.query("rollback");
+  } finally {
+    await wipe();
+    await admin.end();
+    await left.end();
+    await right.end();
+  }
+});
+
 test("a cash reversal is a new drawer row and does not change the original", async () => {
   const env = readLocalEnv();
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);

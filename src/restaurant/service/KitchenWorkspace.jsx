@@ -3,7 +3,8 @@ import { orderLineSummary, stationLabel } from "../waiter/posActions";
 import { devIntelligence } from "../devApi/client";
 import { prioritizeTicket } from "../pro/commercial";
 import { stationWorkload } from "../pro/phase3";
-import { KDS_STORAGE, playKitchenChime, readStoredIds, rememberTicketIds, unseenKitchenTickets } from "./kitchenAlerts";
+import { KDS_STORAGE, playKitchenChime, readStoredIds, rememberTicketIds, shouldPlayKitchenAlert, unseenKitchenLines, unseenKitchenTickets } from "./kitchenAlerts";
+import { kitchenLineControlName, kitchenLineToken } from "./kitchenLine";
 import {
   dedupeTickets,
   formatElapsed,
@@ -27,7 +28,7 @@ function viewCode(station) {
   return station || "";
 }
 
-function RouteControl({ item, stations, dispatch }) {
+function RouteControl({ item, stations, dispatch, tableLabel }) {
   const active = (stations || []).filter((station) => station.active !== false);
   const [stationId, setStationId] = useState("");
   return (
@@ -37,12 +38,12 @@ function RouteControl({ item, stations, dispatch }) {
       dispatch("routeItem", { itemId: item.id, stationId }, "Item routed. The saved price was not changed.");
     }}>
       <label>Destination
-        <select aria-label={`Destination for ${item.name}`} value={stationId} onChange={(event) => setStationId(event.target.value)}>
+        <select aria-label={kitchenLineControlName("Choose destination for", item, tableLabel)} value={stationId} onChange={(event) => setStationId(event.target.value)}>
           <option value="">Select a station</option>
           {active.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}
         </select>
       </label>
-      <button type="submit">Route item</button>
+      <button type="submit" aria-label={kitchenLineControlName("Route", item, tableLabel)}>Route item</button>
     </form>
   );
 }
@@ -93,10 +94,14 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
   const storage = typeof sessionStorage === "undefined" ? null : sessionStorage;
   const [alerted, setAlerted] = useState(() => readStoredIds(storage, KDS_STORAGE.alerted));
   const [acknowledged, setAcknowledged] = useState(() => readStoredIds(storage, KDS_STORAGE.acknowledged));
+  const queuedLines = (state.orders || []).flatMap((order) => (order.items || []).filter((item) => item.status === "queued"));
+  const freshLines = unseenKitchenLines(queuedLines, alerted);
   const fresh = unseenKitchenTickets(tickets, alerted);
-  const freshKey = fresh.map((ticket) => ticket.id).join("|");
+  const unseenIds = [...fresh.map((ticket) => ticket.id), ...freshLines.map((item) => `line:${item.id}`)];
+  const freshKey = unseenIds.join("|");
+  const unackedLines = queuedLines.filter((item) => !acknowledged.includes(`line:${item.id}`));
   useEffect(() => {
-    if (!soundOn || muted || !freshKey) return undefined;
+    if (!shouldPlayKitchenAlert({ soundOn, muted, unseenIds: freshKey ? freshKey.split("|") : [] })) return undefined;
     playKitchenChime(volume);
     setAlerted(rememberTicketIds(storage, KDS_STORAGE.alerted, alerted, freshKey.split("|")));
     return undefined;
@@ -139,8 +144,11 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
             <input aria-label="Kitchen alert volume" type="range" min="0" max="1" step="0.1" value={volume} onChange={(event) => setVolume(Number(event.target.value))} />
           </label>
           <button type="button" onClick={() => playKitchenChime(volume)}>Test sound</button>
-          <button type="button" onClick={() => setAcknowledged(rememberTicketIds(storage, KDS_STORAGE.acknowledged, acknowledged, tickets.filter((ticket) => ticket.status === "queued").map((ticket) => ticket.id)))}>
-            Acknowledge {tickets.filter((ticket) => ticket.status === "queued" && !acknowledged.includes(ticket.id)).length} new
+          <button type="button" onClick={() => setAcknowledged(rememberTicketIds(storage, KDS_STORAGE.acknowledged, acknowledged, [
+            ...tickets.filter((ticket) => ticket.status === "queued").map((ticket) => ticket.id),
+            ...queuedLines.map((item) => `line:${item.id}`),
+          ]))}>
+            Acknowledge {unackedLines.length} new
           </button>
         </div>
       </header>
@@ -168,13 +176,14 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                       {item.quantity} × {item.name}
                       {item.allergyAlert ? ` · Allergy: ${item.allergyAlert}` : ""}
                       {item.courseSource === "recorded" && item.course ? ` · ${item.course}` : ""}
-                      <button type="button" aria-label={`Accept ${item.name}`} onClick={() => expedite(item, "accept", "Accepted. The price was not changed.", "Accept was not applied.")}>Accept</button>
-                      <button type="button" aria-label={`Prepare ${item.name}`} onClick={() => expedite(item, "prepare", "Preparing. The price was not changed.", "Prepare was not applied.")}>Prepare</button>
-                      <button type="button" aria-label={`Ready ${item.name}`} onClick={() => expedite(item, "ready", "Ready. The price was not changed.", "Ready was not applied.")}>Ready</button>
-                      <button type="button" aria-label={`Collect ${item.name}`} onClick={() => expedite(item, "collect", "Collected. The bill was not changed.", "Collection was not applied. The item must be ready and not already collected.")}>Collected</button>
-                      <button type="button" aria-label={`Deliver ${item.name}`} onClick={() => expedite(item, "deliver", "Delivered and marked served. No new charge was added.", "Delivery was not applied. Collect the item first.")}>Delivered</button>
-                      <button type="button" aria-label={`Recall ${item.name}`} onClick={() => expedite(item, "recall", "Recalled to the queue. The price was not changed.", "Recall was not applied.")}>Recall</button>
-                      <button type="button" aria-label={`Remake ${item.name}`} onClick={async () => {
+                      <span>Line {kitchenLineToken(item.id)}</span>
+                      <button type="button" aria-label={kitchenLineControlName("Accept", item, ticket.stationName || "expediter")} onClick={() => expedite(item, "accept", "Accepted. The price was not changed.", "Accept was not applied.")}>Accept</button>
+                      <button type="button" aria-label={kitchenLineControlName("Prepare", item, ticket.stationName || "expediter")} onClick={() => expedite(item, "prepare", "Preparing. The price was not changed.", "Prepare was not applied.")}>Prepare</button>
+                      <button type="button" aria-label={kitchenLineControlName("Ready", item, ticket.stationName || "expediter")} onClick={() => expedite(item, "ready", "Ready. The price was not changed.", "Ready was not applied.")}>Ready</button>
+                      <button type="button" aria-label={kitchenLineControlName("Collect", item, ticket.stationName || "expediter")} onClick={() => expedite(item, "collect", "Collected. The bill was not changed.", "Collection was not applied. The item must be ready and not already collected.")}>Collected</button>
+                      <button type="button" aria-label={kitchenLineControlName("Deliver", item, ticket.stationName || "expediter")} onClick={() => expedite(item, "deliver", "Delivered and marked served. No new charge was added.", "Delivery was not applied. Collect the item first.")}>Delivered</button>
+                      <button type="button" aria-label={kitchenLineControlName("Recall", item, ticket.stationName || "expediter")} onClick={() => expedite(item, "recall", "Recalled to the queue. The price was not changed.", "Recall was not applied.")}>Recall</button>
+                      <button type="button" aria-label={kitchenLineControlName("Remake", item, ticket.stationName || "expediter")} onClick={async () => {
                         const reason = window.prompt("Why is this item being remade?");
                         if (!reason) return;
                         const result = await devIntelligence({ action: "expediteItem", step: "remake", itemId: item.id, reason });
@@ -195,11 +204,12 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
             {pending.length === 0 && <p>No items are pending routing.</p>}
             {pending.map(({ item, order }) => {
               const session = state.sessions.find((row) => row.id === order.sessionId) || null;
+              const tableLabel = session ? tableGroupLabel(state, session.tableId) : "unknown table";
               const summary = orderLineSummary(item);
               return (
-                <article key={item.id} className="svc-ticket" data-routing="unassigned">
+                <article key={item.id} className="svc-ticket" data-routing="unassigned" data-line={kitchenLineToken(item.id)} data-new={item.status === "queued" && !acknowledged.includes(`line:${item.id}`) ? "true" : "false"}>
                   <p className="svc-table-label">{session ? tableGroupLabel(state, session.tableId) : "Table unavailable"}</p>
-                  <p><span className="svc-status" data-status="queued">Pending Routing</span></p>
+                  <p><span className="svc-status" data-status="queued">Pending Routing</span> Line {kitchenLineToken(item.id)}</p>
                   <p>{item.quantity} × {item.name}</p>
                   <p>{submittedAgo(item.pricedAt, currentTime)}</p>
                   {summary.preparations.map((modifier) => <p key={modifier.id}>Preparation: {modifier.name}</p>)}
@@ -207,9 +217,10 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                   {summary.instructions ? <p>Special instructions: {summary.instructions}</p> : null}
                   {item.allergyAlert ? <p>Allergy: {item.allergyAlert}</p> : null}
                   <span className="svc-actions">
-                    <button type="button" aria-label={`Prepare ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
-                    <button type="button" aria-label={`Ready ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
-                    <button type="button" aria-label={`Served ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "served"], "Item served.")}>Mark served</button>
+                    <button type="button" aria-label={kitchenLineControlName("Prepare", item, tableLabel)} onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
+                    <button type="button" aria-label={kitchenLineControlName("Ready", item, tableLabel)} onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
+                    <button type="button" aria-label={kitchenLineControlName("Served", item, tableLabel)} onClick={() => dispatch("setItemStatus", [item.id, "served"], "Item served.")}>Mark served</button>
+                    <button type="button" aria-label={kitchenLineControlName("Acknowledge", item, tableLabel)} onClick={() => setAcknowledged(rememberTicketIds(storage, KDS_STORAGE.acknowledged, acknowledged, [`line:${item.id}`]))}>Acknowledge line</button>
                   </span>
                   <button type="button" onClick={async () => {
                     const reason = window.prompt("Why is this item being remade?");
@@ -217,7 +228,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                     const result = await devIntelligence({ action: "requestRemake", itemId: item.id, reason });
                     setRemakeMessage(result?.ok ? "Remake recorded. No charge was added." : "Remake was not recorded.");
                   }}>Request remake</button>
-                  {canRoute && <RouteControl item={item} stations={state.stations || []} dispatch={dispatch} />}
+                  {canRoute && <RouteControl item={item} stations={state.stations || []} dispatch={dispatch} tableLabel={tableLabel} />}
                 </article>
               );
             })}
@@ -261,8 +272,9 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                     {items.length === 0 && <p>Waiting for items.</p>}
                     <ul className="svc-lines">
                       {items.filter((item) => item.routing === "unassigned" ? false : (!item.station || viewCode(item.station) === viewCode(ticket.station))).map((item) => (
-                        <li key={item.id}>
+                        <li key={item.id} data-line={kitchenLineToken(item.id)} data-new={item.status === "queued" && !acknowledged.includes(`line:${item.id}`) ? "true" : "false"}>
                           <span>{item.quantity ? `${item.quantity} × ` : ""}{item.name}</span>
+                          <span>Line {kitchenLineToken(item.id)}</span>
                           <span className="svc-status" data-status={item.status}>{statusLabel(item.status)}</span>
                           <span>{item.stationName || stationLabel(item.station)}</span>
                           <span>{submittedAgo(item.pricedAt, currentTime)}</span>
@@ -282,9 +294,10 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
                             <details>
                               <summary>Item controls</summary>
                               <span className="svc-actions">
-                                <button type="button" aria-label={`Prepare ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
-                                <button type="button" aria-label={`Ready ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
-                                <button type="button" aria-label={`Cancel ${item.name} on ${session ? tableGroupLabel(state, session.tableId) : "unknown table"}`} onClick={() => dispatch("setItemStatus", [item.id, "cancelled"], "Item cancellation requested.")}>Cancel item</button>
+                                <button type="button" aria-label={kitchenLineControlName("Prepare", item, session ? tableGroupLabel(state, session.tableId) : "unknown table")} onClick={() => dispatch("setItemStatus", [item.id, "preparing"], "Item is preparing.")}>Prepare item</button>
+                                <button type="button" aria-label={kitchenLineControlName("Ready", item, session ? tableGroupLabel(state, session.tableId) : "unknown table")} onClick={() => dispatch("setItemStatus", [item.id, "ready"], "Item is ready.")}>Item ready</button>
+                                <button type="button" aria-label={kitchenLineControlName("Cancel", item, session ? tableGroupLabel(state, session.tableId) : "unknown table")} onClick={() => dispatch("setItemStatus", [item.id, "cancelled"], "Item cancellation requested.")}>Cancel item</button>
+                                <button type="button" aria-label={kitchenLineControlName("Acknowledge", item, session ? tableGroupLabel(state, session.tableId) : "unknown table")} onClick={() => setAcknowledged(rememberTicketIds(storage, KDS_STORAGE.acknowledged, acknowledged, [`line:${item.id}`]))}>Acknowledge line</button>
                               </span>
                             </details>
                           )}

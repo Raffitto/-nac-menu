@@ -52,6 +52,75 @@ test("events keep source identity and do not treat simulated payments as revenue
   expect(JSON.stringify(audits)).not.toMatch(/Hidden/);
 });
 
+test("simulated payment and refund audits keep test mode and minor units", () => {
+  const events = projectEvidence({
+    payments: [{ id: "pay-1", branch_id: "khobar", tenant_id: "nac-local", amount_minor: 1350, test_mode: true, session_id: "sess-1", created_at: "2026-11-22T16:10:00.000Z" }],
+    drawer: [{ id: "draw-1", branch_id: "khobar", tenant_id: "nac-local", kind: "refund", amount_minor: 100, test_mode: true, payment_id: "pay-1", session_id: "sess-1", created_at: "2026-11-22T16:12:00.000Z" }],
+    audits: [
+      {
+        id: "a-pay",
+        branch_id: "khobar",
+        tenant_id: "nac-local",
+        action: "simulated_payment",
+        entity_id: "pay-1",
+        detail: { bill_id: "bill:sess-1:check:1", amount_minor: 1350, method: "cash", test_mode: true, payment_captured: false },
+        session_id: "sess-1",
+        test_mode: true,
+        amount_minor: 1350,
+        bill_id: "bill:sess-1:check:1",
+        created_at: "2026-11-22T16:10:01.000Z",
+      },
+      {
+        id: "a-ref",
+        branch_id: "khobar",
+        tenant_id: "nac-local",
+        action: "drawer_entry",
+        entity_id: "draw-1",
+        detail: { kind: "refund", amount_minor: 100, method: "cash", bill_id: "bill:sess-1:check:1", payment: "pay-1", test_mode: true, resulting_state: "refund" },
+        session_id: "sess-1",
+        test_mode: true,
+        amount_minor: 100,
+        bill_id: "bill:sess-1:check:1",
+        payment_id: "pay-1",
+        created_at: "2026-11-22T16:12:01.000Z",
+      },
+    ],
+  }, "khobar");
+  const payment = events.find((row) => row.recordKind === "snapshot" && row.eventType === "payment");
+  const refund = events.find((row) => row.recordKind === "snapshot" && row.eventType === "refund");
+  const paymentAudit = events.find((row) => row.recordKind === "audit" && row.eventType === "simulated_payment");
+  const refundAudit = events.find((row) => row.recordKind === "audit" && row.eventType === "drawer_entry");
+  expect(payment.financial).toMatchObject({ source: "restaurant_simulated", testMode: true, recognizedRevenue: false, amountMinor: 1350 });
+  expect(paymentAudit.financial).toMatchObject({
+    source: "restaurant_simulated",
+    testMode: true,
+    recognizedRevenue: false,
+    amountMinor: 1350,
+    paymentId: "pay-1",
+    billId: "bill:sess-1:check:1",
+    parentBillId: "bill:sess-1",
+    sessionId: "sess-1",
+  });
+  expect(paymentAudit).toMatchObject({
+    historicalTransition: true,
+    branchId: "khobar",
+    tenantId: "nac-local",
+    sessionId: "sess-1",
+    sourceId: "audit:a-pay",
+  });
+  expect(refund.financial).toMatchObject({ source: "refund", testMode: true, recognizedRevenue: false, amountMinor: 100 });
+  expect(refundAudit.financial).toMatchObject({
+    source: "refund",
+    testMode: true,
+    recognizedRevenue: false,
+    amountMinor: 100,
+    paymentId: "pay-1",
+    refundId: "draw-1",
+    parentBillId: "bill:sess-1",
+  });
+  expect(JSON.stringify([payment, refund, paymentAudit, refundAudit])).not.toMatch(/restaurant_operational/);
+});
+
 test("the reader issues only select statements", async () => {
   const seen = [];
   const result = await readRestaurantEvidence(async (sql) => {

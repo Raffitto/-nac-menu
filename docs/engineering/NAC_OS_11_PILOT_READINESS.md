@@ -46,6 +46,6 @@ Verified with two signed-in browser tabs plus the local API, on Concurrent Twelv
 
 Not retested in this run: mute, volume, test sound, refresh-without-rechime, reconnection, offline send, and a waiter Send click overlapping the kitchen click. Identical Olives buttons still share one accessible name. Refunds that stay under the payment cap are not idempotent; only the cap plus the payment row lock stops an over-refund. Concurrent Twelve remains open and unpaid on `nac_accept_m12`. Do not treat it as a settled visit.
 
-Payment and refund snapshots say `testMode: true`, `recognizedRevenue: false`, and `source: restaurant_simulated`. The matching audit envelopes still default `testMode` to false, `amountMinor` to null, and `source` to `restaurant_operational`. The audit detail keeps `test_mode: true` and the amount. Read the snapshot, or the audit detail, before treating an audit envelope as the money record.
+Payment and refund snapshots say `testMode: true`, `recognizedRevenue: false`, and `source: restaurant_simulated`. Simulated payment audits use that same classification and keep the amount in halalas. Refund audits keep `source: refund`, `testMode: true`, the payment id, and the drawer id. A repeated refund request key returns the original drawer row and does not add a second audit. Kitchen lines show a short line token so two identical dishes have different controls.
 
 Devices: the checks above used desktop browser contexts sized as the staff UI, not a physical iPad, phone, or cashier tablet. No staff pilot is authorized.

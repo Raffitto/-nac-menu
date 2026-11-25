@@ -333,7 +333,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                   const checkIds = new Set(checks.map((check) => check.id));
                   const payment = state.payments.find((row) => row.billId === bill.id)
                     || state.payments.find((row) => checkIds.has(row.billId));
-                  dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId: payment?.id || null, sessionId: selected.id, billId: payment?.billId || bill.id }, "Refund recorded. The original payment remains.");
+                  dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId: payment?.id || null, sessionId: selected.id, billId: payment?.billId || bill.id, idempotencyKey: payment?.id ? `refund:${payment.id}:100` : null }, "Refund recorded. The original payment remains.");
                 }}>
                   Simulated partial refund
                 </button>
