@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
 import {
   shellNavItems,
@@ -134,6 +136,9 @@ describe("NAC OS Restaurant navigation", () => {
     expect(adminViewFromLocation()).toBe("overview");
     expect(adminViewFromLocation("overview", { restaurantSection: true })).toBe("restaurant");
     window.history.replaceState({}, "", "/");
+    const admin = fs.readFileSync(path.resolve("src/dashboard/AdminDashboard.jsx"), "utf8");
+    expect(admin).not.toContain('href="/?restaurant-db=1"');
+    expect(admin).not.toContain("RestaurantPilotLink");
   });
 });
 

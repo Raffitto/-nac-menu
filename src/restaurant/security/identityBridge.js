@@ -22,7 +22,7 @@ export function signManagementJwt({
   now = Date.now(),
   aal = "aal1",
 } = {}) {
-  const header = encode(JSON.stringify({ alg: "HS256", typ: "JWT", kid }));
+  const header = encode(JSON.stringify(kid ? { alg: "HS256", typ: "JWT", kid } : { alg: "HS256", typ: "JWT" }));
   const issued = Math.floor(now / 1000);
   const payload = encode(JSON.stringify({
     sub: subject,
@@ -50,9 +50,8 @@ export function verifyManagementJwt(token, { keys = [], issuer, audience = MANAG
     return { ok: false, reason: "malformed" };
   }
   if (header.alg !== "HS256") return { ok: false, reason: "algorithm_rejected" };
-  const candidates = header.kid
-    ? keys.filter((item) => item.kid === header.kid)
-    : keys;
+  if (!header.kid) return { ok: false, reason: "key_id_required" };
+  const candidates = keys.filter((item) => item.kid === header.kid);
   if (!candidates.length) return { ok: false, reason: "unknown_key" };
   const data = `${parts[0]}.${parts[1]}`;
   const signed = candidates.some((item) => {

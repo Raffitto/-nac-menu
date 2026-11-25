@@ -28,7 +28,7 @@ export function resolveRestaurantEntry({ search = "", hostname = "", restaurantP
   if (isRestaurantDemo(search, hostname)) {
     return { surface: "restaurant", reason: "local_demo", database: isRestaurantDemoDatabase(search, hostname) };
   }
-  if (restaurantPilot === true && (database || waiter || sim)) {
+  if (restaurantPilot === true && isRestaurantLoopback(hostname) && (database || waiter || sim)) {
     return { surface: "restaurant", reason: "pilot", database };
   }
   return { surface: "platform", reason: "restaurant_closed", database: false };

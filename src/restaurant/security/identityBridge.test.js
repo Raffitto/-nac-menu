@@ -33,6 +33,7 @@ test("forged, expired, wrong-audience and retired keys are rejected", () => {
   expect(verifyManagementJwt(token({ issuer: "https://evil.example/auth" }), { keys, issuer: LOCAL_MANAGEMENT_ISSUER, now }).reason).toBe("issuer_rejected");
   expect(verifyManagementJwt(token({ kid: "retired", secret: "previous-test-secret" }), { keys: [keys[0]], issuer: LOCAL_MANAGEMENT_ISSUER, now }).reason).toBe("unknown_key");
   expect(verifyManagementJwt(token({ kid: "local-0", secret: "previous-test-secret" }), { keys, issuer: LOCAL_MANAGEMENT_ISSUER, now }).ok).toBe(true);
+  expect(verifyManagementJwt(token({ kid: "" }), { keys, issuer: LOCAL_MANAGEMENT_ISSUER, now }).reason).toBe("key_id_required");
 });
 
 test("restaurant capabilities stay on the grant role", () => {

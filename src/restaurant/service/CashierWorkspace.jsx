@@ -22,6 +22,12 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const rounds = sessionBills.filter((row) => !row.partId || String(row.partId).startsWith("round:"));
   const bill = rounds.find((row) => !row.finalizedAt) || rounds[rounds.length - 1] || null;
   const checks = sessionBills.filter((row) => row.partId && !String(row.partId).startsWith("round:"));
+  const paymentIdForRefund = () => {
+    const checkIds = new Set(checks.map((check) => check.id));
+    const payment = (state.payments || []).find((row) => row.billId === bill?.id)
+      || (state.payments || []).find((row) => checkIds.has(row.billId));
+    return payment?.id || "";
+  };
   const history = selected ? (state.adjustments || []).filter((row) => row.sessionId === selected.id) : [];
   const paid = bill ? paidToward(state.payments, bill.id) : 0;
   const totalKnown = Number.isFinite(bill?.total);
@@ -329,11 +335,11 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             )}
             {state.developmentDatabase && bill && (
               <div className="svc-actions">
-                <button type="button" onClick={() => {
-                  const checkIds = new Set(checks.map((check) => check.id));
-                  const payment = state.payments.find((row) => row.billId === bill.id)
-                    || state.payments.find((row) => checkIds.has(row.billId));
-                  dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId: payment?.id || null, sessionId: selected.id, billId: payment?.billId || bill.id, idempotencyKey: payment?.id ? `refund:${payment.id}:100` : null }, "Refund recorded. The original payment remains.");
+                <button type="button" disabled={!paymentIdForRefund()} onClick={() => {
+                  const paymentId = paymentIdForRefund();
+                  if (!paymentId) return;
+                  const payment = state.payments.find((row) => row.id === paymentId);
+                  dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId, sessionId: selected.id, billId: payment?.billId || bill.id, idempotencyKey: `refund:${paymentId}:100` }, "Refund recorded. The original payment remains.");
                 }}>
                   Simulated partial refund
                 </button>
