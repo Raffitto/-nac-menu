@@ -68,6 +68,7 @@ export default function ServiceShell({
   storage = null,
   liveClock = process.env.NODE_ENV !== "test",
   databaseMode = false,
+  platformAuth = false,
 }) {
   const [branchId, setBranchId] = useState("khobar");
   const [restaurant, setRestaurant] = useState(() => {
@@ -76,7 +77,7 @@ export default function ServiceShell({
     const loaded = active ? loadServiceSnapshot(active, "khobar", { menu }) : null;
     return loaded?.ok ? loaded.restaurant : openSimulatedService("khobar", { menu }).restaurant;
   });
-  const hostedAuth = usesHostedRestaurantAuth();
+  const hostedAuth = usesHostedRestaurantAuth() || platformAuth;
   const demoAccess = databaseMode && !hostedAuth && localDemoBrowser();
   const [role, setRole] = useState(() => (demoAccess ? "manager" : "host"));
   const [workspace, setWorkspace] = useState(() => defaultWorkspace(demoAccess ? "manager" : "host"));
@@ -263,6 +264,8 @@ export default function ServiceShell({
       if (demoAccess) {
         const label = ROLES.find((row) => row.id === data.role)?.label || data.role;
         setBanner(`${label} session is active.`);
+      } else if (hostedAuth) {
+        setBanner("Signed in with the NAC OS session.");
       }
       if (data.state.branchId) setBranchId(data.state.branchId);
     });

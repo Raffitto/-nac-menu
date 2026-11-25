@@ -66,7 +66,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: "127.0.0.1",
-      port: 4196,
+      port: Number(process.env.PORT) || 4196,
       strictPort: true,
     },
   };

@@ -26,6 +26,7 @@ import { coveredBalance, departureDecision } from "../../src/restaurant/service/
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
 import { grantRoleForService, serviceActionAllowed } from "../../src/restaurant/security/servicePermissions.js";
+import { LOCAL_MANAGEMENT_ISSUER, MANAGEMENT_AUDIENCE, signManagementJwt, verifyManagementJwt } from "../../src/restaurant/security/identityBridge.js";
 import {
   acknowledge,
   changeTask,
@@ -2216,6 +2217,52 @@ export async function handleNodeRequest(req, res) {
       send(res, 200, result);
       return;
     }
+    if (url.pathname === "/management/session" && req.method === "POST") {
+      if (!demoSessionRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "management_login_local_only" });
+        return;
+      }
+      const secret = process.env.LOCAL_JWT_SECRET || "";
+      if (!secret) {
+        send(res, 403, { ok: false, reason: "management_verifier_not_configured" });
+        return;
+      }
+      const decision = decideManagementLogin({
+        passwordAccepted: body.password === devPassword,
+        mfaCode: body.mfaCode,
+        mfaSecret: process.env.LOCAL_MANAGEMENT_MFA_SECRET || "",
+        email: body.email,
+        branchId: body.branchId,
+      });
+      if (!decision.ok) {
+        send(res, 401, { ok: false, reason: decision.reason });
+        return;
+      }
+      const email = String(body.email || "").trim().toLowerCase();
+      const grants = (await appPool.query(STAFF_GRANT_LOOKUP_SQL, [email, null])).rows;
+      const selected = selectStaffGrant(grants, body.branchId);
+      if (!selected.ok) {
+        send(res, 403, { ok: false, reason: selected.reason || "branch_forbidden" });
+        return;
+      }
+      const accessToken = signManagementJwt({
+        email,
+        secret,
+        kid: "local-1",
+        issuer: LOCAL_MANAGEMENT_ISSUER,
+        audience: MANAGEMENT_AUDIENCE,
+        aal: "aal2",
+      });
+      send(res, 200, {
+        ok: true,
+        access_token: accessToken,
+        expires_at: Math.floor(Date.now() / 1000) + 900,
+        token_type: "bearer",
+        user: { email, id: email },
+        branchId: selected.branchId,
+      });
+      return;
+    }
     if (url.pathname === "/management/login" && req.method === "POST") {
       if (!demoSessionRequestAllowed(req)) {
         send(res, 403, { ok: false, reason: "management_login_local_only" });
@@ -2560,6 +2607,42 @@ export async function handleNodeRequest(req, res) {
   }
 }
 
+function managementKeyRing() {
+  const keys = [];
+  if (process.env.LOCAL_JWT_SECRET) keys.push({ kid: "local-1", secret: process.env.LOCAL_JWT_SECRET, issuer: LOCAL_MANAGEMENT_ISSUER });
+  if (process.env.LOCAL_JWT_SECRET_PREVIOUS) keys.push({ kid: "local-0", secret: process.env.LOCAL_JWT_SECRET_PREVIOUS, issuer: LOCAL_MANAGEMENT_ISSUER });
+  const supabaseUrl = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  if (process.env.SUPABASE_JWT_SECRET && supabaseUrl) {
+    keys.push({ kid: "supabase", secret: process.env.SUPABASE_JWT_SECRET, issuer: `${supabaseUrl}/auth/v1` });
+  }
+  return keys;
+}
+
+async function loadManagementJwt(token, headers) {
+  const keys = managementKeyRing();
+  const issuers = [...new Set(keys.map((item) => item.issuer))];
+  let verified = { ok: false, reason: "management_verifier_not_configured" };
+  for (const issuer of issuers) {
+    verified = verifyManagementJwt(token, {
+      keys: keys.filter((item) => item.issuer === issuer),
+      issuer,
+      audience: MANAGEMENT_AUDIENCE,
+    });
+    if (verified.ok) break;
+  }
+  if (!verified.ok) return null;
+  const grants = (await appPool.query(STAFF_GRANT_LOOKUP_SQL, [verified.email, null])).rows;
+  const selected = selectStaffGrant(grants, headers["x-nac-branch"]);
+  if (!selected.ok) return { error: selected.reason };
+  return {
+    email: verified.email,
+    role: selected.role,
+    branchId: selected.branchId,
+    audience: "management",
+    mfaVerified: verified.mfaVerified === true,
+  };
+}
+
 async function loadSupabaseSession(token, headers) {
   const user = await verifySupabaseAccessToken(token);
   if (!user?.email) return null;
@@ -2570,6 +2653,7 @@ async function loadSupabaseSession(token, headers) {
 }
 
 async function loadSession(token, headers = {}) {
+  if (token && String(token).split(".").length === 3) return loadManagementJwt(token, headers);
   if (process.env.RESTAURANT_AUTH_MODE === "supabase") return loadSupabaseSession(token, headers);
   if (!token) return null;
   const tokenHash = hashToken(token);

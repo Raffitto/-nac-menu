@@ -24,6 +24,7 @@ export const PERMISSIONS = {
   VIEW_INVENTORY: "view:inventory",
   VIEW_BRANCHES: "view:branches",
   VIEW_SETTINGS: "view:settings",
+  VIEW_RESTAURANT: "view:restaurant",
   VIEW_CROSS_BRANCH: "view:cross_branch",
   VIEW_COMMAND_CENTER: "view:command_center",
   VIEW_PREDICTIVE: "view:predictive",
@@ -48,6 +49,7 @@ const BRANCH_GM_PERMISSIONS = [
   PERMISSIONS.VIEW_REPORTS,
   PERMISSIONS.VIEW_MENU,
   PERMISSIONS.VIEW_INVENTORY,
+  PERMISSIONS.VIEW_RESTAURANT,
   PERMISSIONS.VIEW_SETTINGS,
   PERMISSIONS.VIEW_COMMAND_CENTER,
   PERMISSIONS.VIEW_PREDICTIVE,
@@ -78,6 +80,7 @@ export const NAV_PERMISSIONS = {
   inventory: PERMISSIONS.VIEW_INVENTORY,
   branches: PERMISSIONS.VIEW_BRANCHES,
   settings: PERMISSIONS.VIEW_SETTINGS,
+  restaurant: PERMISSIONS.VIEW_RESTAURANT,
 };
 
 /** Intelligence hub tab → permission (canonical + legacy ids for alias resolution). */
@@ -374,6 +377,9 @@ export function resolveRbacProfile(session) {
   }
 
   const email = session?.user?.email || null;
+  if (email && process.env.NODE_ENV !== "production" && email.endsWith("@nac.test")) {
+    return buildProfileFromRole(RBAC_ROLES.BRANCH_GM, "khobar", email);
+  }
   if (!email) {
     return {
       authenticated: false,

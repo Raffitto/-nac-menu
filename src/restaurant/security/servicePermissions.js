@@ -38,6 +38,8 @@ const FLOOR_ACTIONS = Object.freeze([
 
 const ROLE_AREAS = Object.freeze({
   waiter: ["floor", "orders"],
+  host: ["floor", "orders"],
+  food_runner: ["floor", "orders"],
   runner: ["floor", "orders"],
   reception: ["floor", "orders"],
   kitchen: ["kitchen"],
@@ -47,6 +49,7 @@ const ROLE_AREAS = Object.freeze({
   cashier: ["payments", "orders"],
   supervisor: ["floor", "orders", "kitchen", "bar", "payments"],
   manager: ["floor", "orders", "kitchen", "bar", "payments"],
+  administrator: ["floor", "orders", "kitchen", "bar", "payments"],
 });
 
 function areaFor(action) {

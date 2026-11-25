@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { readPersistedAuthSession } from "../../lib/platformAuth";
 import { restaurantApiBase, usesHostedRestaurantAuth } from "./endpoint";
 
 const KEY = "nac-dev-restaurant-token";
@@ -18,7 +19,14 @@ export function setRestaurantBranch(branchId) {
   sessionStorage.setItem(BRANCH_KEY, branchId || "");
 }
 
+function managementAccessToken() {
+  const token = readPersistedAuthSession()?.access_token || "";
+  return token.includes(".") ? token : "";
+}
+
 async function authorizationHeader() {
+  const management = managementAccessToken();
+  if (management) return `Bearer ${management}`;
   if (usesHostedRestaurantAuth()) {
     const token = supabase ? (await supabase.auth.getSession()).data?.session?.access_token : "";
     return token ? `Bearer ${token}` : "";

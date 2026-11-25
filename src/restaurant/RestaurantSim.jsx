@@ -21,7 +21,7 @@ export function orderingMenuForBranch(branchId) {
   }));
 }
 
-export default function RestaurantSim({ databaseMode = false }) {
+export default function RestaurantSim({ databaseMode = false, platformAuth = false }) {
   const menu = useMemo(() => orderingMenuForBranch("khobar"), []);
   const catalogue = useMemo(
     () => (menu || []).map((row) => ({
@@ -44,6 +44,7 @@ export default function RestaurantSim({ databaseMode = false }) {
   return (
     <ServiceShell
       databaseMode={databaseMode}
+      platformAuth={platformAuth}
       menu={menu}
       catalogue={catalogue}
       menuForBranch={orderingMenuForBranch}

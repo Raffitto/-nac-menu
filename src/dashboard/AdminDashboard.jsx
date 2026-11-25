@@ -142,7 +142,7 @@ export default function AdminDashboard(props) {
         </>
       );
     }
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured() && !(session?.access_token?.includes(".") && restaurantAdminSectionEnabled())) {
       return (
         <>
           <NacAnalyticsSignIn
@@ -224,7 +224,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const restaurantSection = restaurantAdminSectionEnabled();
   const visibleNav = useMemo(
     () => shellNavItems({ restaurantSection }).filter((item) => (
-      item.id === "restaurant" ? restaurantSection && canAccessNav("overview") : canAccessNav(item.id)
+      item.id === "restaurant" ? restaurantSection && canAccessNav("restaurant") : canAccessNav(item.id)
     )),
     [canAccessNav, restaurantSection],
   );
@@ -232,7 +232,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   useEffect(() => {
     if (!visibleNav.length) return;
     const allowed = adminView === "restaurant"
-      ? restaurantSection && canAccessNav("overview")
+      ? restaurantSection && canAccessNav("restaurant")
       : canAccessNav(adminView);
     if (!allowed) {
       setAdminView(visibleNav[0].id);
@@ -577,8 +577,8 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
         {adminView === "restaurant" && restaurantSection ? (
           <div className="admin-active-pane admin-restaurant-pane" data-testid="pane-restaurant">
             <Suspense fallback={<ViewFallback label="Opening Restaurant…" />}>
-              {canAccessNav("overview") ? (
-                <RestaurantSim databaseMode={restaurantSection} />
+              {canAccessNav("restaurant") ? (
+                <RestaurantSim databaseMode={restaurantSection} platformAuth />
               ) : (
                 <AccessDeniedPanel message="Restaurant service is not enabled for your NAC OS role." />
               )}

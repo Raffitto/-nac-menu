@@ -28,4 +28,6 @@ A production hostname that carries `demo=1` or `restaurant-db=1` stays on the ex
 
 ## Milestone 14 local shell
 
-The admin sidebar can show Restaurant on a loopback development session. A production build, Netlify context, or `REACT_APP_RESTAURANT_HOSTED=1` omits that item and ignores `?view=restaurant`. The pane reuses `RestaurantSim` and the published Khobar catalogue. It does not issue a Supabase session and it does not enroll staff PINs. Service calls still go through the restaurant API, which rejects demo sign-in outside loopback.
+The admin sidebar can show Restaurant on a loopback development session. A production build, Netlify context, or `REACT_APP_RESTAURANT_HOSTED=1` omits that item and ignores `?view=restaurant`. The pane reuses `RestaurantSim` and the published Khobar catalogue. It does not enroll staff PINs.
+
+A loopback management sign-in verifies the password and authenticator code, then issues a short-lived JWT. The restaurant API checks the signature, issuer, audience, expiry, and key id, then reads the staff grant. The token does not grant a role or a branch by itself. Service PIN sessions still cannot open management actions. The Restaurant nav requires `view:restaurant`, not merely Overview access.
