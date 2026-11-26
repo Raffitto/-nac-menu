@@ -39,6 +39,7 @@
     { "order": 34, "source": "scripts/local-restaurant/phase615-refund-idempotency.sql", "note": "Refund replay returns the original drawer row and does not add a second audit. Historical refunds are not backfilled." },
     { "order": 35, "source": "scripts/local-restaurant/phase616-closed-session-order.sql", "note": "Closed dining sessions reject new items. Refund tender must match the simulated payment. Not applied to production." },
     { "order": 36, "source": "scripts/local-restaurant/phase617-integrity.sql", "note": "PIN lockout, grant revocation, payment identity, and local RLS. Not applied to production. Work migrations are not in this database." },
-    { "order": 37, "source": "scripts/local-restaurant/phase618-service-reliability.sql", "note": "Service-date holds, verified seat caps, and host-only reservation edits. Not applied to production." }
+    { "order": 37, "source": "scripts/local-restaurant/phase618-service-reliability.sql", "note": "Service-date holds, verified seat caps, and host-only reservation edits. Not applied to production." },
+    { "order": 38, "source": "scripts/local-restaurant/phase619-api-allowlist.sql", "note": "The restaurant API role keeps an explicit restaurant allowlist. Other roles are not changed. Not applied to production." }
   ]
 }

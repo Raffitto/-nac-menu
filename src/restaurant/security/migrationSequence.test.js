@@ -12,10 +12,19 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(37);
+  expect(order.steps).toHaveLength(38);
   expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(order.steps[35].source).toContain("phase617-integrity.sql");
   expect(order.steps[36].source).toContain("phase618-service-reliability.sql");
+  expect(order.steps[37].source).toContain("phase619-api-allowlist.sql");
+  const devAccess = fs.readFileSync(
+    process.env.LOCAL_RESTAURANT_MIGRATIONS
+      ? `${process.env.LOCAL_RESTAURANT_MIGRATIONS}/20261109211000_restaurant_dev_access.sql`
+      : "/Users/raffiazarian/Desktop/nac-reservations-persistence/supabase/migrations/20261109211000_restaurant_dev_access.sql",
+    "utf8",
+  );
+  expect(devAccess).not.toContain("grant select on all tables in schema public");
+  expect(devAccess).not.toContain("grant execute on all functions in schema public");
   expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase615-refund-idempotency.sql"), "utf8")).toContain("idempotency_conflict");
   expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase613-audit-attribution.sql"), "utf8")).toContain("sign_in_required");
   expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase614-close-audit.sql"), "utf8")).toContain("resulting_state");

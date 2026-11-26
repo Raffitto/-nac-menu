@@ -73,7 +73,7 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (order.steps.length !== 37) throw new Error(`expected 37 steps, found ${order.steps.length}`);
+  if (order.steps.length !== 38) throw new Error(`expected 38 steps, found ${order.steps.length}`);
   for (const step of order.steps) {
     if (step.order === 1) continue;
     console.log(`step ${step.order} ${path.basename(step.source)}`);
@@ -104,6 +104,22 @@ psql("postgres", `drop database if exists ${database}`);
   if (!grant.includes("service_grant_forbidden")) throw new Error("service grant function is stale");
   const passkeys = query(database, "select relrowsecurity::text from pg_class where relname = 'restaurant_passkeys'");
   if (passkeys !== "true") throw new Error("passkey RLS is off");
+  const scope = query(database, "select has_table_privilege('nac_restaurant_api', 'public.menu_staff_scope', 'select')");
+  const menuFn = query(database, "select has_function_privilege('nac_restaurant_api', 'public.nac_menu_staff_branch()', 'execute')");
+  const businessDate = query(database, "select has_function_privilege('nac_restaurant_api', 'public.restaurant_business_date(text)', 'execute')");
+  if (scope !== "f") throw new Error(`api role can read menu staff scope (${scope})`);
+  if (menuFn !== "f") throw new Error(`api role can execute a menu helper (${menuFn})`);
+  if (businessDate !== "t") throw new Error(`api role lost the restaurant business date (${businessDate})`);
+  const anon = query(database, "select count(*) from pg_roles where rolname = 'anon'");
+  if (anon === "1") {
+    const anonExec = query(database, "select has_function_privilege('anon', 'public.restaurant_record_simulated_payment(text,text,integer,text)', 'execute')");
+    if (anonExec !== "f") throw new Error(`anon can execute a restaurant payment (${anonExec})`);
+  }
+  const authenticated = query(database, "select count(*) from pg_roles where rolname = 'authenticated'");
+  if (authenticated === "1") {
+    const authExec = query(database, "select has_function_privilege('authenticated', 'public.restaurant_record_simulated_payment(text,text,integer,text)', 'execute')");
+    if (authExec !== "f") throw new Error(`authenticated can execute a restaurant payment (${authExec})`);
+  }
   console.log("replay-ok");
 } finally {
   if (!keepDatabase) psql("postgres", `drop database if exists ${database} with (force)`);

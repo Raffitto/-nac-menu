@@ -71,3 +71,11 @@ Full Jest: 406 suites, 2950 passed, 1 todo. Optimized build `local-1795718809173
 Isolated staging is not ready. A staff pilot is not ready. Production is not approved.
 
 The blocker for a combined migration rehearsal is Work M14 itself: the commit and `NAC_OS_M14_LOCAL_CHECKPOINT_EXCHANGE.md` need to be readable in this environment before either order can be run.
+
+## Security correction — API allowlist
+
+`20261109211000_restaurant_dev_access.sql` granted `nac_restaurant_api` select on every existing public table and execute on every existing public function. That is why a Work-first rehearsal saw more non-restaurant objects than a Cursor-first rehearsal. Those two statements are removed. No default privilege grants future objects to this role.
+
+`scripts/local-restaurant/phase619-api-allowlist.sql` revokes every public table, sequence, and function privilege from `nac_restaurant_api` only, then grants the restaurant allowlist plus `nac_auth_email()` and `nac_normalize_branch_id(text)`. The three `nac_menu_*` helpers stay executable by every existing role other than the restaurant API. Anonymous and authenticated roles do not receive restaurant payment execute. Management grants on unrelated objects are not revoked.
+
+Disposable replay `nac_accept_m175c` printed `replay-ok` and was dropped. Work M15 files were not available, so combined Cursor/Work ordering remains unverified. Full Jest: 407 suites, 2951 passed, 1 todo. Build `local-1795722553334`.
