@@ -12,7 +12,8 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(34);
+  expect(order.steps).toHaveLength(35);
+  expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase615-refund-idempotency.sql"), "utf8")).toContain("idempotency_conflict");
   expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase613-audit-attribution.sql"), "utf8")).toContain("sign_in_required");
   expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase614-close-audit.sql"), "utf8")).toContain("resulting_state");

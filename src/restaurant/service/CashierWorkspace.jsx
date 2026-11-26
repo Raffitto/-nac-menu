@@ -338,8 +338,10 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 <button type="button" disabled={!paymentIdForRefund()} onClick={() => {
                   const paymentId = paymentIdForRefund();
                   if (!paymentId) return;
-                  const payment = state.payments.find((row) => row.id === paymentId);
-                  dispatch("recordRefund", { tender: "cash", amount: "1.00", reason: "Simulated partial refund", paymentId, sessionId: selected.id, billId: payment?.billId || bill.id, idempotencyKey: `refund:${paymentId}:100` }, "Refund recorded. The original payment remains.");
+                  const payment = (state.payments || []).find((row) => row.id === paymentId);
+                  const tender = payment?.tender === "card" ? "card" : payment?.tender === "transfer" ? "guest_digital" : "cash";
+                  const attempt = ((state.drawer || []).filter((row) => row.payment_id === paymentId && row.kind === "refund").length) + 1;
+                  dispatch("recordRefund", { tender, amount: "1.00", reason: "Simulated partial refund", paymentId, sessionId: selected.id, billId: payment?.billId || bill.id, idempotencyKey: `refund:${paymentId}:100:${attempt}` }, "Refund recorded. The original payment remains.");
                 }}>
                   Simulated partial refund
                 </button>

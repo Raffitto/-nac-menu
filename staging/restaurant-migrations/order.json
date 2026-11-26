@@ -36,6 +36,7 @@
     { "order": 31, "source": "scripts/local-restaurant/phase612-drawer-audit.sql", "note": "New drawer entries append one audit event. Existing drawer rows are not backfilled." },
     { "order": 32, "source": "scripts/local-restaurant/phase613-audit-attribution.sql", "note": "Audit writes require the signed-in actor and branch. Logout still revokes only the presented token hash." },
     { "order": 33, "source": "scripts/local-restaurant/phase614-close-audit.sql", "note": "Session close records the cleaning hold. Historical closes are not backfilled." },
-    { "order": 34, "source": "scripts/local-restaurant/phase615-refund-idempotency.sql", "note": "Refund replay returns the original drawer row and does not add a second audit. Historical refunds are not backfilled." }
+    { "order": 34, "source": "scripts/local-restaurant/phase615-refund-idempotency.sql", "note": "Refund replay returns the original drawer row and does not add a second audit. Historical refunds are not backfilled." },
+    { "order": 35, "source": "scripts/local-restaurant/phase616-closed-session-order.sql", "note": "Closed dining sessions reject new items. Refund tender must match the simulated payment. Not applied to production." }
   ]
 }

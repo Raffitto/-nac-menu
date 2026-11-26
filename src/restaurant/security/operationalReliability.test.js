@@ -294,3 +294,128 @@ test("a cash reversal is a new drawer row and does not change the original", asy
     await admin.end();
   }
 });
+
+test("a card payment cannot be refunded as cash", async () => {
+  const env = readLocalEnv();
+  const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  await admin.connect();
+  try {
+    await admin.query("begin");
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-37-table', 'khobar', '37')");
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-37-session', 'khobar', 'synthetic-37-table', 'open')");
+    await admin.query("insert into restaurant_bills (id, branch_id, session_id, status) values ('synthetic-37-bill', 'khobar', 'synthetic-37-session', 'open')");
+    const payment = await admin.query(
+      `insert into restaurant_payments (branch_id, bill_id, method, amount_minor, actor_email, test_mode, idempotency_key, tenant_id)
+       values ('khobar', 'synthetic-37-bill', 'card', 1600, 'cashier.khobar@nac.test', true, 'synthetic-37-pay', 'nac-local')
+       returning id`,
+    );
+    await admin.query("commit");
+    await admin.query("begin");
+    await admin.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('nac.tenant', 'nac-local', true)");
+    await expect(admin.query(
+      "select restaurant_record_drawer_entry('refund', 'cash', 100, 'wrong tender', $1, 'synthetic-37-session', null, 'refund-wrong-tender')",
+      [payment.rows[0].id],
+    )).rejects.toThrow(/tender_mismatch/);
+    await admin.query("rollback");
+    await admin.query("begin");
+    await admin.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('nac.tenant', 'nac-local', true)");
+    await admin.query(
+      "select restaurant_record_drawer_entry('refund', 'card', 100, 'matching tender', $1, 'synthetic-37-session', null, 'refund-card-1')",
+      [payment.rows[0].id],
+    );
+    await admin.query(
+      "select restaurant_record_drawer_entry('refund', 'card', 100, 'second partial', $1, 'synthetic-37-session', null, 'refund-card-2')",
+      [payment.rows[0].id],
+    );
+    await admin.query("commit");
+    const rows = await admin.query(
+      "select count(*)::int as n, coalesce(sum(amount_minor), 0)::int as minor from restaurant_drawer_entries where payment_id = $1 and kind = 'refund'",
+      [payment.rows[0].id],
+    );
+    expect(rows.rows[0]).toEqual({ n: 2, minor: 200 });
+  } finally {
+    await admin.query("rollback").catch(() => {});
+    await admin.query("delete from restaurant_audit_events where entity_id in (select id::text from restaurant_drawer_entries where bill_id = 'synthetic-37-bill')");
+    await admin.query("delete from restaurant_incidents where entity_id in (select id::text from restaurant_drawer_entries where bill_id = 'synthetic-37-bill')");
+    await admin.query("delete from restaurant_drawer_entries where bill_id = 'synthetic-37-bill'");
+    await admin.query("delete from restaurant_payments where bill_id = 'synthetic-37-bill'");
+    await admin.query("delete from restaurant_bills where id = 'synthetic-37-bill'");
+    await admin.query("delete from restaurant_sessions where id = 'synthetic-37-session'");
+    await admin.query("delete from restaurant_tables where id = 'synthetic-37-table'");
+    await admin.end();
+  }
+});
+
+test("fifty orders cannot be accepted after the dining session closes", async () => {
+  const env = readLocalEnv();
+  const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+  await admin.connect();
+  const workers = [];
+  let closer;
+  const marker = "synthetic-35";
+  async function withStaff(db, run, email = "waiter.khobar@nac.test") {
+    await db.query("begin");
+    await db.query("select set_config('request.jwt.claim.email', $1, true)", [email]);
+    await db.query("select set_config('nac.branch', 'khobar', true)");
+    await db.query("select set_config('nac.tenant', 'nac-local', true)");
+    try {
+      const value = await run();
+      await db.query("commit");
+      return value;
+    } catch (error) {
+      await db.query("rollback");
+      return error.message;
+    }
+  }
+  try {
+    await admin.query("begin");
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ($1, 'khobar', '35')", [`${marker}-table`]);
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ($1, 'khobar', $2, 'open')", [`${marker}-session`, `${marker}-table`]);
+    await admin.query("insert into restaurant_orders (id, session_id, branch_id, status) values ($1, $2, 'khobar', 'open')", [`${marker}-order`, `${marker}-session`]);
+    await admin.query("insert into restaurant_bills (id, branch_id, session_id, status) values ($1, 'khobar', $2, 'open')", [`${marker}-bill`, `${marker}-session`]);
+    await admin.query("commit");
+    for (let i = 0; i < 50; i += 1) {
+      const db = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+      db.connectionTimeoutMillis = 8000;
+      workers.push(db);
+    }
+    await Promise.all(workers.map((db) => db.connect()));
+    closer = client(env, "postgres", env.LOCAL_DB_PASSWORD);
+    await closer.connect();
+    const raced = await Promise.all([
+      ...workers.map((db, index) => withStaff(db, () => db.query(
+        `select id from restaurant_submit_priced_item($1, 'olives', 'Olives', 1, null, null, $2, 1600, '[]'::jsonb, 1600, 1600, 'SAR', 0, null)`,
+        [`${marker}-order`, `${marker}-key-${index}`],
+      ).then(() => "ordered"))),
+      withStaff(closer, () => closer.query("select restaurant_close_unpaid($1)", [`${marker}-session`]).then(() => "closed"), "cashier.khobar@nac.test"),
+    ]);
+    const ordered = raced.filter((row) => row === "ordered").length;
+    const rejected = raced.filter((row) => String(row).includes("session_not_open")).length;
+    const items = await admin.query("select count(*)::int as n from restaurant_order_items where order_id = $1", [`${marker}-order`]);
+    const session = await admin.query("select status from restaurant_sessions where id = $1", [`${marker}-session`]);
+    expect(session.rows[0].status).toBe("closed");
+    expect(items.rows[0].n).toBe(ordered);
+    expect(ordered + rejected).toBe(50);
+    expect(raced).toContain("closed");
+    const late = await withStaff(closer, () => closer.query(
+      `select id from restaurant_submit_priced_item($1, 'olives', 'Olives', 1, null, null, 'late', 1600, '[]'::jsonb, 1600, 1600, 'SAR', 0, null)`,
+      [`${marker}-order`],
+    ));
+    expect(String(late)).toMatch(/session_not_open/);
+    expect((await admin.query("select count(*)::int as n from restaurant_order_items where order_id = $1", [`${marker}-order`])).rows[0].n).toBe(ordered);
+  } finally {
+    await Promise.all(workers.map((db) => db.end().catch(() => {})));
+    if (closer) await closer.end().catch(() => {});
+    await admin.query("delete from restaurant_audit_events where entity_id in (select id::text from restaurant_order_items where order_id = $1) or entity_id = $2", [`${marker}-order`, `${marker}-session`]).catch(() => {});
+    await admin.query("delete from restaurant_order_items where order_id = $1", [`${marker}-order`]);
+    await admin.query("delete from restaurant_bills where id = $1", [`${marker}-bill`]);
+    await admin.query("delete from restaurant_orders where id = $1", [`${marker}-order`]);
+    await admin.query("delete from restaurant_sessions where id = $1", [`${marker}-session`]);
+    await admin.query("delete from restaurant_tables where id = $1", [`${marker}-table`]);
+    await admin.end();
+  }
+});

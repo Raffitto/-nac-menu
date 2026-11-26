@@ -73,7 +73,7 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (order.steps.length !== 34) throw new Error(`expected 34 steps, found ${order.steps.length}`);
+  if (order.steps.length !== 35) throw new Error(`expected 35 steps, found ${order.steps.length}`);
   for (const step of order.steps) {
     if (step.order === 1) continue;
     console.log(`step ${step.order} ${path.basename(step.source)}`);

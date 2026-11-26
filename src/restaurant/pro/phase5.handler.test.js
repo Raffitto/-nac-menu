@@ -233,6 +233,7 @@ test("phase 5 service handler rolls back and does not add a charge", async () =>
     expect(paymentsAfter).toBe(paymentsBefore);
 
     await client.query("select set_config('request.jwt.claim.email', 'waiter.khobar@nac.test', true)");
+    await client.query("set local session_replication_role = replica");
     await client.query(
       `insert into restaurant_sessions (id, branch_id, reservation_id, table_id, status)
        values ($1, 'khobar', $2, $3, 'closed')`,
@@ -248,6 +249,7 @@ test("phase 5 service handler rolls back and does not add a charge", async () =>
         1600, '[]'::jsonb, 1600, 1600, 'SAR', null, $2)`,
       [priorOrderId, kitchen.id],
     );
+    await client.query("set local session_replication_role = origin");
     const prior = await handlePhase5Service(client, manager, {
       action: "repeatPreviousVisit",
       sessionId,
