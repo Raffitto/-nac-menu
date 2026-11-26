@@ -60,6 +60,7 @@ begin
     and g.revoked_at is null
     and g.role in ('cashier', 'manager', 'administrator');
   if financial_roles = 0 then raise exception 'role_forbidden'; end if;
+  if request_key is null then raise exception 'idempotency_key_required'; end if;
   if request_key is not null then
     select * into row
     from public.restaurant_drawer_entries

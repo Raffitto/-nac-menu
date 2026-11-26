@@ -20,7 +20,7 @@ async function attempt(admin, email, branch, tenant) {
   if (tenant) await admin.query("select set_config('nac.tenant', $1, true)", [tenant]);
   try {
     await admin.query(
-      "select restaurant_record_drawer_entry('cash_in', 'cash', 100, 'synthetic-71', null, null, null)",
+      "select restaurant_record_drawer_entry('cash_in', 'cash', 100, 'synthetic-71', null, null, null, 'synthetic-71-key')",
     );
     await admin.query("rollback");
     return "ok";

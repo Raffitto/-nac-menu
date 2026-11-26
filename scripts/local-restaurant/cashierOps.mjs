@@ -60,13 +60,13 @@ try {
   if (kept.line_minor !== 5000 || kept.status === "cancelled") fail("complimentary rewrote the line");
   await client.query("select restaurant_record_simulated_payment($1, 'cash', 3000, 'ops-pay')", [first.id]);
   const payment = (await client.query("select id, amount_minor from restaurant_payments where bill_id = $1", [first.id])).rows[0];
-  await client.query("select restaurant_record_drawer_entry('refund', 'cash', 1000, 'Partial refund', $1, 'session-ops-check', $2)", [payment.id, first.id]);
+  await client.query("select restaurant_record_drawer_entry('refund', 'cash', 1000, 'Partial refund', $1, 'session-ops-check', $2, 'ops-refund')", [payment.id, first.id]);
   const still = (await client.query("select amount_minor from restaurant_payments where id = $1", [payment.id])).rows[0].amount_minor;
   if (still !== 3000) fail("refund deleted the payment");
   let tooMuch = false;
   await client.query("savepoint refund");
   try {
-    await client.query("select restaurant_record_drawer_entry('refund', 'cash', 3000, 'Too much', $1, null, null)", [payment.id]);
+    await client.query("select restaurant_record_drawer_entry('refund', 'cash', 3000, 'Too much', $1, null, null, 'ops-refund-over')", [payment.id]);
   } catch (error) {
     tooMuch = /refund_exceeds_payment/.test(error.message);
     await client.query("rollback to savepoint refund");

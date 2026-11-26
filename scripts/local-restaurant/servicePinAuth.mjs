@@ -4,7 +4,6 @@ import {
   auditAuthEvent,
   hashPin,
   managementLoginDecision,
-  nextPinFailure,
   pinMatches,
   SERVICE_SESSION_MS,
   assertServiceRole,
@@ -29,14 +28,19 @@ export async function enrollServicePin(query, { employeeId, branchId, role, pin 
   assertServiceRole(role);
   const grantRole = grantRoleForService(role);
   if (!grantRole) throw new Error("role_forbidden");
-  await query("select public.restaurant_ensure_service_grant($1, $2, $3)", [employeeId, branchId, grantRole]);
+  const existing = (await query(
+    "select revoked_at from restaurant_service_pins where employee_id = $1 and branch_id = $2",
+    [employeeId, branchId],
+  )).rows[0];
+  if (existing?.revoked_at) throw new Error("pin_revoked");
   const stored = hashPin(pin);
   await query(
     `insert into restaurant_service_pins (employee_id, branch_id, role, pin_hash, pin_salt, tenant_id)
      values ($1, $2, $3, $4, $5, (select tenant_id from restaurant_branch_tenants where branch_id = $2))
      on conflict (employee_id) do update
        set pin_hash = excluded.pin_hash, pin_salt = excluded.pin_salt, tenant_id = excluded.tenant_id,
-           failed_attempts = 0, locked_until = null, revoked_at = null`,
+           failed_attempts = 0, locked_until = null
+       where restaurant_service_pins.revoked_at is null`,
     [employeeId, branchId, role, stored.hash, stored.salt],
   );
   return { ok: true, audit: auditAuthEvent({ event: "pin_enrolled", employeeId, branchId }) };
@@ -58,15 +62,15 @@ export async function loginWithServicePin(query, { employeeId, pin, branchId, de
     return { ok: false, reason: "pin_locked", audit: auditAuthEvent({ event: "pin_locked", employeeId, branchId }) };
   }
   if (!pinMatches(pin, { hash: row.pin_hash, salt: row.pin_salt })) {
-    const failure = nextPinFailure({ failedAttempts: row.failed_attempts, lockedUntil: row.locked_until }, now.getTime());
-    await query(
-      "update restaurant_service_pins set failed_attempts = $2, locked_until = $3 where employee_id = $1",
-      [employeeId, failure.failedAttempts, failure.lockedUntil],
-    );
+    const failure = (await query(
+      "select failed_attempts, locked_until, locked from restaurant_record_pin_failure($1, $2, $3)",
+      [employeeId, branchId, now.toISOString()],
+    )).rows[0];
+    const locked = failure?.locked === true;
     return {
       ok: false,
-      reason: failure.locked ? "pin_locked" : "pin_rejected",
-      audit: auditAuthEvent({ event: failure.locked ? "pin_locked" : "pin_rejected", employeeId, branchId }),
+      reason: locked ? "pin_locked" : "pin_rejected",
+      audit: auditAuthEvent({ event: locked ? "pin_locked" : "pin_rejected", employeeId, branchId }),
     };
   }
   await query(

@@ -90,8 +90,8 @@ test("concurrent refunds cannot exceed the payment and the api role cannot edit 
       await db.query("select set_config('nac.tenant', 'nac-local', true)");
       try {
         await db.query(
-          "select restaurant_record_drawer_entry('refund', 'cash', 1000, 'synthetic race', $1, null, null)",
-          [paymentId],
+          "select restaurant_record_drawer_entry('refund', 'cash', 1000, 'synthetic race', $1, null, null, $2)",
+          [paymentId, db === left ? "race-left" : "race-right"],
         );
         await db.query("commit");
         return "ok";

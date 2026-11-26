@@ -22,5 +22,14 @@ export async function verifySupabaseAccessToken(token, fetchImpl = fetch) {
   const body = await response.json();
   const email = String(body?.email || "").trim().toLowerCase();
   if (!email) return null;
-  return { email, id: body.id || "" };
+  let aal = body?.aal || body?.app_metadata?.aal || null;
+  if (!aal) {
+    try {
+      const payload = JSON.parse(Buffer.from(String(token).split(".")[1], "base64url").toString("utf8"));
+      aal = payload?.aal || null;
+    } catch {
+      aal = null;
+    }
+  }
+  return { email, id: body.id || "", aal: aal === "aal2" ? "aal2" : null };
 }

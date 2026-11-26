@@ -22,11 +22,9 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const rounds = sessionBills.filter((row) => !row.partId || String(row.partId).startsWith("round:"));
   const bill = rounds.find((row) => !row.finalizedAt) || rounds[rounds.length - 1] || null;
   const checks = sessionBills.filter((row) => row.partId && !String(row.partId).startsWith("round:"));
-  const paymentIdForRefund = () => {
-    const checkIds = new Set(checks.map((check) => check.id));
-    const payment = (state.payments || []).find((row) => row.billId === bill?.id)
-      || (state.payments || []).find((row) => checkIds.has(row.billId));
-    return payment?.id || "";
+  const roundPayments = () => {
+    const prefix = bill?.id ? `${bill.id}:check:` : "";
+    return (state.payments || []).filter((row) => row.billId === bill?.id || (prefix && String(row.billId || "").startsWith(prefix)));
   };
   const history = selected ? (state.adjustments || []).filter((row) => row.sessionId === selected.id) : [];
   const paid = bill ? paidToward(state.payments, bill.id) : 0;
@@ -50,7 +48,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     const result = dispatch(
       state.developmentDatabase ? "recordSimulatedPayment" : "pay",
       state.developmentDatabase
-        ? { billId: bill.id, sessionId: selected.id, amount, tender: tender.id, idempotencyKey: `${tender.id}:${amount}:${bill.id}:${paid}` }
+        ? { billId: bill.id, sessionId: selected.id, amount, tender: tender.id, idempotencyKey: `${tender.id}:${bill.id}:${amount}:${crypto.randomUUID()}` }
         : [selected.id, paymentCall(amount, tender.id)],
       state.developmentDatabase
         ? `${tender.name} recorded in TEST MODE. No payment was captured.`
@@ -142,29 +140,29 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             {Number.isInteger(bill?.vatMinor) && <p>Taxable {(bill.taxableMinor / 100).toFixed(2)} SAR · VAT {(bill.vatMinor / 100).toFixed(2)} SAR · TEST MODE snapshot.</p>}
             {checks.length > 0 && (
               <ul className="svc-lines">
-                {checks.map((check, index) => {
-                  const tender = index % 2 === 0 ? "cash" : "card";
-                  return (
+                {checks.map((check, index) => (
                     <li key={check.id}>
                       <span>Unpaid check {index + 1}</span>
                       <span>{money(check.outstanding)}</span>
                       <span>Open. No payment captured.</span>
-                      <button
-                        type="button"
-                        disabled={!Number.isFinite(check.outstanding) || check.outstanding <= 0}
-                        onClick={() => dispatch("recordSimulatedPayment", {
-                          billId: check.id,
-                          sessionId: selected.id,
-                          amount: check.outstanding,
-                          tender,
-                          idempotencyKey: `${tender}:${check.id}`,
-                        }, `${tender === "cash" ? "Cash" : "Card"} recorded on check ${index + 1}. TEST MODE. No payment was captured.`)}
-                      >
-                        {tender === "cash" ? "Record simulated cash" : "Record simulated card"}
-                      </button>
+                      {["cash", "card"].map((tender) => (
+                        <button
+                          key={tender}
+                          type="button"
+                          disabled={!Number.isFinite(check.outstanding) || check.outstanding <= 0}
+                          onClick={() => dispatch("recordSimulatedPayment", {
+                            billId: check.id,
+                            sessionId: selected.id,
+                            amount: check.outstanding,
+                            tender,
+                            idempotencyKey: `${tender}:${check.id}:${crypto.randomUUID()}`,
+                          }, `${tender === "cash" ? "Cash" : "Card"} recorded on check ${index + 1}. TEST MODE. No payment was captured.`)}
+                        >
+                          {tender === "cash" ? "Record simulated cash" : "Record simulated card"}
+                        </button>
+                      ))}
                     </li>
-                  );
-                })}
+                ))}
               </ul>
             )}
             {history.length > 0 && (
@@ -335,20 +333,19 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             )}
             {state.developmentDatabase && bill && (
               <div className="svc-actions">
-                <button type="button" disabled={!paymentIdForRefund()} onClick={() => {
-                  const paymentId = paymentIdForRefund();
-                  if (!paymentId) return;
-                  const payment = (state.payments || []).find((row) => row.id === paymentId);
-                  const tender = payment?.tender === "card" ? "card" : payment?.tender === "transfer" ? "guest_digital" : "cash";
-                  const attempt = ((state.drawer || []).filter((row) => row.payment_id === paymentId && row.kind === "refund").length) + 1;
-                  dispatch("recordRefund", { tender, amount: "1.00", reason: "Simulated partial refund", paymentId, sessionId: selected.id, billId: payment?.billId || bill.id, idempotencyKey: `refund:${paymentId}:100:${attempt}` }, "Refund recorded. The original payment remains.");
-                }}>
-                  Simulated partial refund
-                </button>
-                <button type="button" onClick={() => dispatch("recordDrawer", { kind: "cash_out", tender: "cash", amount: "1.00", reason: "Authorized cash removal", sessionId: selected.id }, "Cash removal recorded. Revenue was not changed.")}>
+                {roundPayments().map((payment) => (
+                  <button key={payment.id} type="button" onClick={() => {
+                    const tender = payment?.tender === "card" ? "card" : payment?.tender === "transfer" ? "guest_digital" : "cash";
+                    const attempt = ((state.drawer || []).filter((row) => row.payment_id === payment.id && row.kind === "refund").length) + 1;
+                    dispatch("recordRefund", { tender, amount: "1.00", reason: "Simulated partial refund", paymentId: payment.id, sessionId: selected.id, billId: payment.billId || bill.id, idempotencyKey: `refund:${payment.id}:100:${attempt}` }, "Refund recorded. The original payment remains.");
+                  }}>
+                    Simulated partial refund {money(payment.amount)}
+                  </button>
+                ))}
+                <button type="button" onClick={() => dispatch("recordDrawer", { kind: "cash_out", tender: "cash", amount: "1.00", reason: "Authorized cash removal", sessionId: selected.id, idempotencyKey: `cash-out:${selected.id}:${crypto.randomUUID()}` }, "Cash removal recorded. Revenue was not changed.")}>
                   Remove cash
                 </button>
-                <button type="button" onClick={() => dispatch("recordDrawer", { kind: "correction_in", tender: "cash", amount: "1.00", reason: "Payment correction", sessionId: selected.id, billId: bill.id }, "Correction recorded. The original payment remains.")}>
+                <button type="button" onClick={() => dispatch("recordDrawer", { kind: "correction_in", tender: "cash", amount: "1.00", reason: "Payment correction", sessionId: selected.id, billId: bill.id, idempotencyKey: `correction:${bill.id}:${crypto.randomUUID()}` }, "Correction recorded. The original payment remains.")}>
                   Correct cash in
                 </button>
               </div>

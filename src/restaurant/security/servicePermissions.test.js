@@ -23,12 +23,13 @@ test("a service PIN uses its own grant role and not a shared demo mailbox", () =
   const enroll = fs.readFileSync("scripts/local-restaurant/servicePinAuth.mjs", "utf8");
   expect(server).not.toContain("serviceGrantEmail");
   expect(server).not.toContain("@nac.test");
-  expect(enroll).toContain("restaurant_ensure_service_grant");
+  expect(enroll).not.toContain("restaurant_ensure_service_grant");
+  expect(enroll).toContain("pin_revoked");
   expect(enroll).toContain("restaurant_branch_tenants");
   expect(enroll).not.toContain("tenantId");
 });
 
-test("a PIN employee receives a grant in their own name", async () => {
+test("PIN enrollment does not create a management grant", async () => {
   const file = path.resolve("scripts/local-restaurant/.env");
   const env = {};
   fs.readFileSync(file, "utf8").split("\n").forEach((line) => {
@@ -49,12 +50,14 @@ test("a PIN employee receives a grant in their own name", async () => {
   try {
     await api.query("begin");
     await api.query("select set_config('request.jwt.claim.email', 'manager.khobar@nac.test', true)");
-    await api.query("select public.restaurant_ensure_service_grant('synthetic-own-grant', 'khobar', 'waiter')");
+    await api.query("savepoint grant_insert");
+    await expect(api.query("select public.restaurant_ensure_service_grant('synthetic-own-grant', 'khobar', 'waiter')")).rejects.toThrow(/service_grant_forbidden/);
+    await api.query("rollback to savepoint grant_insert");
     await api.query("select set_config('request.jwt.claim.email', 'synthetic-own-grant', true)");
     const row = (await api.query(
       "select lower(email) as email, role from restaurant_staff_grants where lower(email) = 'synthetic-own-grant'",
     )).rows[0];
-    expect(row).toEqual({ email: "synthetic-own-grant", role: "waiter" });
+    expect(row).toBeUndefined();
     await api.query("rollback");
   } finally {
     await api.query("rollback").catch(() => {});

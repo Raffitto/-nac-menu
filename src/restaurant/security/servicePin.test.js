@@ -10,7 +10,14 @@ import { managementLoginDecision, totpCode } from "./servicePin";
 function memoryDb() {
   const tables = { devices: [], pins: [], sessions: [], audit: [] };
   const query = async (sql, params = []) => {
-    if (sql.includes("restaurant_ensure_service_grant")) return { rows: [], rowCount: 1 };
+    if (sql.includes("restaurant_record_pin_failure")) {
+      const row = tables.pins.find((item) => item.employee_id === params[0] && item.branch_id === params[1] && !item.revoked_at);
+      if (!row) return { rows: [], rowCount: 0 };
+      if (row.locked_until && new Date(row.locked_until).getTime() > new Date(params[2]).getTime()) return { rows: [], rowCount: 0 };
+      row.failed_attempts += 1;
+      row.locked_until = row.failed_attempts >= 5 ? new Date(new Date(params[2]).getTime() + 15 * 60 * 1000).toISOString() : null;
+      return { rows: [{ failed_attempts: row.failed_attempts, locked_until: row.locked_until, locked: row.failed_attempts >= 5 }], rowCount: 1 };
+    }
     if (sql.includes("restaurant_lookup_service_device")) {
       const device = tables.devices.find((row) => row.secret_hash === params[0] && !row.revoked_at);
       return { rows: device ? [{ branch_id: device.branch_id }] : [] };
@@ -94,6 +101,12 @@ test("a service PIN cannot become a management session", async () => {
   expect(session.audience).toBe("service");
   expect(session.mfaVerified).toBe(false);
   expect(managementGate(session).reason).toBe("management_session_required");
+  const revokedPin = accepted.tables.pins[0];
+  revokedPin.revoked_at = new Date().toISOString();
+  await expect(enrollServicePin(accepted.query, {
+    employeeId: revokedPin.employee_id, branchId: "khobar", role: "waiter", pin: "135790",
+  })).rejects.toThrow(/pin_revoked/);
+  expect(accepted.tables.pins[0].revoked_at).toBeTruthy();
   const revoked = await revokeServiceSession(accepted.query, session.token);
   expect(revoked.ok).toBe(true);
   const again = await revokeServiceSession(accepted.query, session.token);

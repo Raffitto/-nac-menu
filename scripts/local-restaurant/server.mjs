@@ -394,7 +394,8 @@ async function branchPilotEnabled(branchId) {
   try {
     if (localDemoBypass()) return true;
     const row = (await appPool.query(
-      "select restaurant_pilot_enabled from restaurant_owner_settings where branch_id = $1",
+      `with cfg as (select set_config('nac.branch', $1, true))
+       select restaurant_pilot_enabled from restaurant_owner_settings, cfg where branch_id = $1`,
       [branchId],
     )).rows[0];
     return row?.restaurant_pilot_enabled === true;
@@ -406,7 +407,8 @@ async function branchPilotEnabled(branchId) {
 async function ownerSwitches(branchId) {
   try {
     const row = (await appPool.query(
-      "select guest_ordering_enabled, guest_payments_enabled from restaurant_owner_settings where branch_id = $1",
+      `with cfg as (select set_config('nac.branch', $1, true))
+       select guest_ordering_enabled, guest_payments_enabled from restaurant_owner_settings, cfg where branch_id = $1`,
       [branchId],
     )).rows[0];
     return {
@@ -757,7 +759,10 @@ function sessionMinor(sessionId) {
      from restaurant_adjustments where branch_id = $1 order by created_at`,
     [branchId],
   )).rows;
-  const version = (await client.query("select count(*)::int as revision from restaurant_audit_events")).rows[0].revision;
+  const version = (await client.query(
+    "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
+    [branchId],
+  )).rows[0].revision;
   const canContact = (await client.query("select public.restaurant_can($1, 'guest_contact') as ok", [branchId])).rows[0].ok;
   const joinedByTable = new Map(joined.filter((row) => row.relationship === "joined").map((row) => [row.table_id, row.session_id]));
   const primaryBySession = new Map(joined.filter((row) => row.relationship === "primary").map((row) => [row.session_id, row.table_id]));
@@ -1048,27 +1053,56 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
 }
 
 const MANAGEMENT_REASON = new Set(["setOwnerControls", "setRestaurantPilot", "resetDemo", "saveLayout"]);
+const PRIVILEGED_WRITES = new Set([
+  ...MANAGEMENT_REASON,
+  "discountBill",
+  "voidItem",
+  "approveDiscount",
+  "cancelOrder",
+  "complimentaryItem",
+]);
 
 async function act(client, email, action, payload, branchId, role, session = null) {
+  let grant;
   if (session?.audience === "service") {
     if (!serviceActionAllowed(session.role, action)) throw new Error(MANAGEMENT_REASON.has(action) ? "management_session_required" : "role_forbidden");
     email = session.email;
     role = grantRoleForService(session.role);
     if (!email || !role) throw new Error("role_forbidden");
+    const pin = (await client.query(
+      "select role from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
+      [email, branchId],
+    )).rows[0];
+    if (!pin) throw new Error("pin_revoked");
+    if (PRIVILEGED_WRITES.has(action)) {
+      const live = (await client.query(
+        `select role from restaurant_staff_grants
+         where lower(email) = lower($1) and branch_id = $2 and revoked_at is null
+           and role in ('manager', 'administrator')`,
+        [email, branchId],
+      )).rows[0];
+      if (!live) throw new Error("grant_revoked");
+    }
+    grant = { branch_id: branchId, role };
+  } else {
+    if (session?.audience === "management" && PRIVILEGED_WRITES.has(action) && session.mfaVerified !== true) {
+      throw new Error("mfa_required");
+    }
+    const rows = (await client.query(
+      `select role, branch_id from restaurant_staff_grants
+       where lower(email) = lower($1) and branch_id <> '*'
+         and ($2::text is null or lower(branch_id) = lower($2))
+         and ($3::text is null or role = $3)
+         and revoked_at is null`,
+      [email, branchId || null, role || null],
+    )).rows;
+    const branches = [...new Set(rows.map((row) => row.branch_id))];
+    if (branches.length !== 1) throw new Error("branch_forbidden");
+    const matches = rows.filter((row) => row.branch_id === branches[0]);
+    if (!role && matches.length !== 1) throw new Error("branch_forbidden");
+    grant = role ? matches.find((row) => row.role === role) : matches[0];
+    if (!grant) throw new Error("branch_forbidden");
   }
-  const rows = (await client.query(
-    `select role, branch_id from restaurant_staff_grants
-     where lower(email) = lower($1) and branch_id <> '*'
-       and ($2::text is null or lower(branch_id) = lower($2))
-       and ($3::text is null or role = $3)`,
-    [email, branchId || null, role || null],
-  )).rows;
-  const branches = [...new Set(rows.map((row) => row.branch_id))];
-  if (branches.length !== 1) throw new Error("branch_forbidden");
-  const matches = rows.filter((row) => row.branch_id === branches[0]);
-  if (!role && matches.length !== 1) throw new Error("branch_forbidden");
-  const grant = role ? matches.find((row) => row.role === role) : matches[0];
-  if (!grant) throw new Error("branch_forbidden");
   if (action === "reserve") {
     const body = payload || {};
     const phone = body.phone ? String(body.phone).trim() : "";
@@ -2116,7 +2150,7 @@ export async function handleNodeRequest(req, res) {
       let guestPayments = false;
       try {
         const rows = (await appPool.query(
-          "select restaurant_pilot_enabled, guest_ordering_enabled, guest_payments_enabled from restaurant_owner_settings",
+          "select restaurant_pilot_enabled, guest_ordering_enabled, guest_payments_enabled from restaurant_owner_switch_summary()",
         )).rows;
         restaurantPilot = rows.some((row) => row.restaurant_pilot_enabled === true);
         guestOrdering = rows.some((row) => row.guest_ordering_enabled === true);
@@ -2369,6 +2403,12 @@ export async function handleNodeRequest(req, res) {
       send(res, 403, { ok: false, reason: "pilot_disabled", paymentCaptured: false });
       return;
     }
+    if ((url.pathname === "/passkey/register/options" || url.pathname === "/passkey/register/verify") && req.method === "POST") {
+      if (session.audience !== "management" || session.mfaVerified !== true) {
+        send(res, 403, { ok: false, reason: "management_session_required" });
+        return;
+      }
+    }
     if (url.pathname === "/passkey/register/options" && req.method === "POST") {
       const credentials = (await appPool.query(
         "select credential_id from restaurant_passkeys where lower(email) = lower($1) and revoked_at is null",
@@ -2475,7 +2515,7 @@ export async function handleNodeRequest(req, res) {
       const known = revisionParam == null || revisionParam === "" ? NaN : Number(revisionParam);
       if (Number.isInteger(known)) {
         const current = await withStaff(session.email, session.branchId, async (client) => (
-          (await client.query("select count(*)::int as revision from restaurant_audit_events")).rows[0].revision
+          (await client.query("select count(*)::int as revision from restaurant_audit_events where branch_id = $1", [session.branchId])).rows[0].revision
         ), { notify: false });
         if (current === known) {
           res.usageKind = "unchanged";
@@ -2563,7 +2603,10 @@ export async function handleNodeRequest(req, res) {
     }
     if (url.pathname === "/act" && req.method === "POST") {
       const result = await withStaff(session.email, session.branchId, async (client) => {
-        const current = (await client.query("select count(*)::int as revision from restaurant_audit_events")).rows[0].revision;
+        const current = (await client.query(
+          "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
+          [session.branchId],
+        )).rows[0].revision;
         if (body.expectedRevision != null && Number(body.expectedRevision) !== current && body.action !== "pay") {
           return { ok: false, reason: "service_conflict" };
         }
@@ -2649,11 +2692,21 @@ async function loadSupabaseSession(token, headers) {
   const grants = (await appPool.query(STAFF_GRANT_LOOKUP_SQL, [user.email, null])).rows;
   const selected = selectStaffGrant(grants, headers["x-nac-branch"]);
   if (!selected.ok) return { error: selected.reason };
-  return { email: user.email, role: selected.role, branchId: selected.branchId };
+  return {
+    email: user.email,
+    role: selected.role,
+    branchId: selected.branchId,
+    audience: "management",
+    mfaVerified: user.aal === "aal2",
+  };
 }
 
 async function loadSession(token, headers = {}) {
-  if (token && String(token).split(".").length === 3) return loadManagementJwt(token, headers);
+  if (token && String(token).split(".").length === 3) {
+    const managed = await loadManagementJwt(token, headers);
+    if (managed) return managed;
+    return loadSupabaseSession(token, headers);
+  }
   if (process.env.RESTAURANT_AUTH_MODE === "supabase") return loadSupabaseSession(token, headers);
   if (!token) return null;
   const tokenHash = hashToken(token);

@@ -35,11 +35,11 @@ try {
     [bill.id],
   )).rows[0];
   await client.query(
-    "select restaurant_record_drawer_entry('refund', 'cash', 15000, 'Simulated cash refund', $1, null, $2)",
+    "select restaurant_record_drawer_entry('refund', 'cash', 15000, 'Simulated cash refund', $1, null, $2, 'example-refund')",
     [payment.id, bill.id],
   );
   await client.query(
-    "select restaurant_record_drawer_entry('cash_out', 'cash', 30000, 'Authorized cash removal', null, null, null)",
+    "select restaurant_record_drawer_entry('cash_out', 'cash', 30000, 'Authorized cash removal', null, null, null, 'example-cash-out')",
   );
   const closed = (await client.query(
     "select expected_cash_minor, counted_cash_minor, variance_minor, detail from restaurant_close_shift($1, 249000, 'Counted in the isolated example')",
