@@ -125,6 +125,9 @@ describe("NAC OS Restaurant navigation", () => {
     expect(restaurantAdminSectionEnabled({ nodeEnv: "development", netlify: "true", hostname: "127.0.0.1" })).toBe(false);
     expect(restaurantAdminSectionEnabled({ nodeEnv: "development", hosted: "1", hostname: "127.0.0.1" })).toBe(false);
     expect(restaurantAdminSectionEnabled({ nodeEnv: "development", hostname: "127.0.0.1" })).toBe(true);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "production", staging: "1", hostname: "staging.nac.example" })).toBe(true);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "production", staging: "1", hostname: "nac-os.netlify.app" })).toBe(false);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "production", staging: "1", hostname: "nacmenu.netlify.app" })).toBe(false);
     expect(shellNavItems().map((item) => item.id)).not.toContain("restaurant");
     const local = shellNavItems({ restaurantSection: true }).map((item) => item.id);
     expect(local).toContain("restaurant");

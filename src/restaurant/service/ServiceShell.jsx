@@ -20,6 +20,7 @@ import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
+import { nacStagingEnabled, STAGING_LABEL } from "../stagingMode";
 import ManagementEvidence from "../workspace/ManagementEvidence";
 import RunnerWorkspace from "../workspace/RunnerWorkspace";
 import { defaultWorkspace, workspaceGroups, workspacesForSession } from "../workspace/navigation";
@@ -536,6 +537,7 @@ export default function ServiceShell({
   return (
     <div className="svc svc-live" data-testid="restaurant-sim" data-branch={branchId} data-revision={revision} data-role={role}>
       <header className="svc-header">
+        {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
         <div className="svc-brand">
           <p className="svc-kicker">NAC</p>
           <h1>{branch ? branch.label : "Branch unavailable"}</h1>

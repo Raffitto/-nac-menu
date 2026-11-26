@@ -32,6 +32,7 @@ import AdminBootShell from "./components/AdminBootShell";
 import NacActionPresenter from "./components/NacActionPresenter";
 import { isScrollableView, OVERVIEW_TABS, adminViewFromLocation, shellNavItems, syncAdminViewLocation } from "./navigation";
 import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
+import { nacStagingEnabled, STAGING_LABEL } from "../restaurant/stagingMode";
 import { isUnifiedOverviewEnabled } from "./config/unifiedOverview";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
 import HubTabs from "./components/HubTabs";
@@ -433,6 +434,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
       style={scrollable && !intelligenceFullscreen ? { overflow: "auto", minHeight: "100vh" } : undefined}
     >
       <RbacBranchConstraint activeView={adminView} />
+      {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — this build cannot write to production.</p>}
       <div className="admin-bg-glow" />
 
       {!intelligenceFullscreen ? (

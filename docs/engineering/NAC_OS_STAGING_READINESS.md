@@ -1,0 +1,76 @@
+# NAC OS staging readiness
+
+Local candidate only. Nothing was deployed, pushed, or applied to hosted Supabase. Production data, Foodics, and live notifications were not touched.
+
+## 1. Checkpoint
+
+Branch `feature/nac-os-17-repair`. Combined acceptance remains `ef93d32c`. This readiness commit follows it.
+
+Full Jest: 409 suites, 2953 passed, 1 todo. Build `local-1795724314078`.
+
+## 2. What already runs locally
+
+| Surface | Local state | Staging configuration |
+| --- | --- | --- |
+| Guest menu | Production site `nacmenu.netlify.app` | Leave that site unchanged. Staging uses a separate site. |
+| Admin dashboard, Ask NAC, Inventory | Production site `nac-os.netlify.app` | Same build, staging environment variables only. |
+| Restaurant reservations, floor, waiter, kitchen, cashier | Local API on loopback, simulated payments | Opens in the admin shell only when `REACT_APP_NAC_STAGING=1` and the hostname is not a production site. |
+| Supabase auth | Production project `zeyhvjuraqnlbdycgrme` | A separate project is required. Do not reuse the production URL. |
+| Restaurant database | Local PostgreSQL, role `nac_restaurant_api` | Disposable PostgreSQL 17. Not a schema inside the production database. |
+| Foodics | Import only | No write credentials on staging. |
+| Notifications | Not sent by the restaurant pilot | Leave guest ordering, guest payments, and pilot flags off. |
+
+`netlify.toml` does not set `REACT_APP_NAC_STAGING`. Production deploys of `main` stay closed to the restaurant section. The banner `STAGING / TEST MODE` appears only when the staging flag is set and the host is not `nac-os.netlify.app`, `nacos.netlify.app`, `nacmenu.netlify.app`, or `nac-khobar-reviews.netlify.app`.
+
+## 3. Proposed architecture and cost
+
+Use the existing repository. Add one private Netlify site and one empty Supabase project. Do not add a schema on the production database.
+
+| Resource | Estimate | Approval |
+| --- | --- | --- |
+| Netlify site on the current Pro team | $0 plan change. A production deploy of that site costs 15 credits. Branch deploys cost 0. Auto recharge is on, so crossing 3,000 credits buys 1,500 more for $10. | Owner must create the site and set its env. |
+| Supabase project | Not verified for this organization. If the org is Pro, a second Micro project is about $10 per month. If the org is Free and has a free slot, it can be $0 until paused. | Owner must confirm the plan before any project is created. |
+| Foodics, payments, SMS, email | $0 if those credentials are absent | Do not add them. |
+
+No new infrastructure was purchased.
+
+## 4. Database procedure
+
+`scripts/local-restaurant/staging-database.mjs` refuses `nac_journey`, `postgres`, `nac_reservations_dev`, and any Supabase, Neon, or RDS URL. It requires PostgreSQL 17.
+
+On an empty disposable database:
+
+1. Apply `scripts/local-restaurant/baseline-helpers.sql`.
+2. Apply the restaurant baseline migrations, then `staging/restaurant-migrations/order.json`, skipping step 1.
+3. Apply the 13 reviewed Work SQL files from the verified M14/M15 handoff. Synthetic rows only.
+4. Apply `scripts/local-restaurant/phase619-api-allowlist.sql` last.
+5. Confirm `nac_restaurant_api` has no select on non-restaurant tables and no execute on unrelated security-definer functions.
+6. Leave `restaurant_owner_settings` empty.
+
+The 19 hosted-only and 19 Work-folder-only migration versions recorded by Work M15 are not rewritten. The hosted schema-only DDL, including function bodies, is still unavailable, so this procedure is the local candidate, not a certified copy of production. Hosted `menu_items.price` is text. The synthetic prerequisite that uses numeric is not a production change. The 34 hosted PUBLIC security-definer functions stay unchanged until a reviewed staging database exists and the owner approves a grant change.
+
+Both PostgreSQL 17.11 orders at `ef93d32c` finished with zero non-restaurant tables and zero unrelated security-definer functions for the API role. `authenticated` kept Inventory select and Ask NAC execute.
+
+## 5. Integration test
+
+`src/restaurant/security/stagingJourney.test.js` runs one rolled-back visit on the local database: reservation, table assignment, seating, waiter item with guest allergy `sesame`, kitchen route through served, simulated card payment, cash-refund rejection, card refund, finalize, close, and rejection of a later item. PIN lockout, revoked staff, MFA, split tender, and cross-branch checks remain in the existing security suites, which passed with the full Jest run.
+
+## 6. Remaining blockers
+
+- No sanitized hosted schema-only dump, so staging cannot yet be proven identical to production.
+- The 19/19 migration-history divergence is recorded and unresolved. Hosted history must not be rewritten.
+- Guest-menu grants are not in the 13-file Work package. Hosted `menu_items` already has RLS. Do not replace it with the synthetic table.
+- The 34 PUBLIC security-definer functions are flagged, not modified.
+- Supabase organization plan and free-project slots are not verified.
+- Staging Supabase Auth users do not exist. Do not copy production users.
+
+## 7. Actions that need owner approval
+
+1. Confirm whether the Supabase organization can hold another project at $0 or at about $10 per month.
+2. Create the empty Supabase project and the private Netlify site.
+3. Set only the variables in `staging/env.staging.example` on that site. Never set them on `nac-os` or `nacmenu`.
+4. Approve the first staging deploy. That is a separate release from this commit.
+
+## 8. Next step
+
+Review this candidate. If the cost is acceptable, create the empty project and private site, then ask for the single staging deploy. Do not start a staff pilot from that deploy until the synthetic journey has been repeated there.

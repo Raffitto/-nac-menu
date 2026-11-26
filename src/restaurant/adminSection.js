@@ -1,4 +1,5 @@
 import { isRestaurantLoopback } from "./demoMode";
+import { isProductionHost } from "./stagingMode";
 
 /**
  * Local admin-shell entry for Restaurant OS.
@@ -10,8 +11,11 @@ export function restaurantAdminSectionEnabled({
   netlify = process.env.NETLIFY,
   context = process.env.CONTEXT,
   hosted = process.env.REACT_APP_RESTAURANT_HOSTED,
+  staging = process.env.REACT_APP_NAC_STAGING,
   hostname = typeof window !== "undefined" ? window.location.hostname : "",
 } = {}) {
+  if (isProductionHost(hostname)) return false;
+  if (staging === "1") return true;
   if (nodeEnv === "production") return false;
   if (netlify === "true") return false;
   if (context === "production" || context === "deploy-preview" || context === "branch-deploy") return false;
