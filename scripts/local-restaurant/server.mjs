@@ -620,6 +620,7 @@ async function snapshot(client, branchId) {
      from restaurant_tables t
      left join restaurant_sessions s on s.table_id = t.id and s.status = 'open'
      left join restaurant_reservations r on r.table_id = t.id and r.status in ('booked','arrived','seated')
+       and (r.status = 'seated' or r.service_date is null or r.service_date <= public.restaurant_business_date(t.branch_id))
      where t.branch_id = $1`,
     [branchId],
   )).rows;
@@ -1128,8 +1129,9 @@ async function act(client, email, action, payload, branchId, role, session = nul
       `select id from restaurant_reservations
        where guest_id = $1 and branch_id = $2 and status in ('booked', 'arrived')
          and table_id is null and party_size = $3
+         and service_date is not distinct from $4::date
        order by created_at desc limit 1`,
-      [guest.id, grant.branch_id, Number(body.partySize || 2)],
+      [guest.id, grant.branch_id, Number(body.partySize || 2), body.date || null],
     )).rows[0];
     if (waiting) {
       return {
@@ -1261,7 +1263,17 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const noteText = [item?.instructions, drafts.instruction].filter(Boolean).join(". ");
     const note = noteText ? noteText.slice(0, 140) : null;
     const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
-    const allergy = allergyNames.length ? allergyNames.join(", ") : null;
+    const guestAllergy = (await client.query(
+      `select nullif(trim(g.allergies), '') as allergies
+       from restaurant_sessions s
+       join restaurant_reservations r on r.id = s.reservation_id
+       join restaurant_guests g on g.id = r.guest_id
+       where s.id = $1`,
+      [sessionId],
+    )).rows[0]?.allergies || "";
+    const allergyParts = [...allergyNames];
+    if (guestAllergy && !allergyParts.some((name) => name.toLowerCase() === guestAllergy.toLowerCase())) allergyParts.push(guestAllergy);
+    const allergy = allergyParts.length ? allergyParts.join(", ") : null;
     const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";
     const saved = await submitPricedItem(client, {
       orderId: order.id,

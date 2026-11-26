@@ -60,8 +60,11 @@ function areaFor(action) {
   return "orders";
 }
 
+const HOST_ONLY = new Set(["transferTable", "combineTables", "updateReservation", "cancelReservation"]);
+
 export function serviceActionAllowed(role, action) {
   if (MANAGEMENT_ACTIONS.includes(action)) return false;
+  if (HOST_ONLY.has(action) && !["host", "reception", "supervisor", "manager", "administrator"].includes(role)) return false;
   const areas = ROLE_AREAS[role];
   if (!areas) return false;
   const area = areaFor(action);

@@ -71,6 +71,10 @@ test("service PIN roles cannot open management or another station's money", () =
   expect(serviceActionAllowed("manager", "seatParty")).toBe(true);
   expect(serviceActionAllowed("waiter", "recordSimulatedPayment")).toBe(false);
   expect(serviceActionAllowed("waiter", "seatParty")).toBe(true);
+  expect(serviceActionAllowed("waiter", "transferTable")).toBe(false);
+  expect(serviceActionAllowed("waiter", "updateReservation")).toBe(false);
+  expect(serviceActionAllowed("host", "transferTable")).toBe(true);
+  expect(serviceActionAllowed("manager", "updateReservation")).toBe(true);
   expect(serviceActionAllowed("kitchen", "setKitchenStatus")).toBe(true);
   expect(serviceActionAllowed("kitchen", "recordRefund")).toBe(false);
   expect(serviceActionAllowed("bar", "setItemStatus")).toBe(true);
