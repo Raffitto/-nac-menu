@@ -78,4 +78,23 @@ The blocker for a combined migration rehearsal is Work M14 itself: the commit an
 
 `scripts/local-restaurant/phase619-api-allowlist.sql` revokes every public table, sequence, and function privilege from `nac_restaurant_api` only, then grants the restaurant allowlist plus `nac_auth_email()` and `nac_normalize_branch_id(text)`. The three `nac_menu_*` helpers stay executable by every existing role other than the restaurant API. Anonymous and authenticated roles do not receive restaurant payment execute. Management grants on unrelated objects are not revoked.
 
-Disposable replay `nac_accept_m175c` printed `replay-ok` and was dropped. Work M15 files were not available, so combined Cursor/Work ordering remains unverified. Full Jest: 407 suites, 2951 passed, 1 todo. Build `local-1795722553334`.
+Disposable replay `nac_accept_m175c` printed `replay-ok` and was dropped.
+
+## Combined acceptance
+
+Archive `NAC_OS_WORK_M14_M15_CURSOR_HANDOFF_20261126_R3.zip` matches SHA-256 `5f1f98a51fae90298546f710a7aad024547e5de7c0cc028ab783af3d74da45e3`. All 36 files in `MANIFEST.sha256` match. Work M14 is `6454bb7b5e3169de29d8d38ede1caf9b881aec6a`. Work M15 is `b7bdfe985888fe09a68885483372a87cfbf8803a`. The SQL source inside the archive is `ba32e6b18974ba7659cae6c030d908dce61ac794`.
+
+Both orders were applied on disposable PostgreSQL 17.11. `phase619-api-allowlist.sql` ran last in each order.
+
+| Order | SQL | API non-restaurant tables | API unrelated security-definer functions |
+| --- | --- | --- | --- |
+| Cursor then Work | 73 files, no error | 0 | 0 |
+| Work then Cursor | 73 files, no error | 0 | 0 |
+
+`authenticated` can still select `inventory_movements` and execute `ask_nac_vault_is_admin()`. Anonymous and authenticated roles cannot execute `restaurant_record_simulated_payment`. Replaying the old blanket grant on the Work-first database exposed 60 non-restaurant tables; running the allowlist again returned that count to 0 and left the Inventory and Ask NAC grants in place.
+
+On both databases, one synthetic visit passed reservation, seating, waiter item with guest allergy `sesame`, kitchen route through served, card payment, cash-refund rejection (`tender_mismatch`), two card refunds, paid close, closed-session rejection (`session_not_open`), PIN lock at five failures, revoked-PIN session lookup, and waiter reservation edit (`role_forbidden`).
+
+The handoff’s 13 Work files do not include the full guest-menu grant set, so `authenticated` select on `menu_items` is false in both orders. That is the same result on both sides, not an order-specific failure. A hosted guest-menu schema was not part of this package.
+
+Full Jest: 407 suites, 2951 passed, 1 todo. Build `local-1795723800437`. Staging candidate is this local checkpoint only. It was not deployed.

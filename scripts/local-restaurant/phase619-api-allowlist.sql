@@ -163,3 +163,32 @@ grant update (
 grant update (duration_minutes, guest_id, service_time, source) on public.restaurant_reservations to nac_restaurant_api;
 grant update (verified_seats) on public.restaurant_tables to nac_restaurant_api;
 grant update (priority) on public.restaurant_waitlist to nac_restaurant_api;
+
+-- Public execute would otherwise include the restaurant API role.
+-- Re-grant every existing role except that one, so Inventory, Ask NAC,
+-- management and guest-menu callers keep the functions.
+do $definers$
+declare
+  fn regprocedure;
+  role_name text;
+begin
+  for fn in
+    select p.oid::regprocedure
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.prosecdef
+      and p.proname not like 'restaurant_%'
+      and p.proname not in ('nac_auth_email', 'nac_normalize_branch_id')
+      and has_function_privilege('nac_restaurant_api', p.oid, 'execute')
+  loop
+    execute format('revoke all on function %s from public', fn);
+    for role_name in
+      select rolname from pg_roles
+      where rolname <> 'nac_restaurant_api' and rolname not like 'pg_%'
+    loop
+      execute format('grant execute on function %s to %I', fn, role_name);
+    end loop;
+  end loop;
+end
+$definers$;
