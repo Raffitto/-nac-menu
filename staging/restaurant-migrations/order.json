@@ -40,6 +40,7 @@
     { "order": 35, "source": "scripts/local-restaurant/phase616-closed-session-order.sql", "note": "Closed dining sessions reject new items. Refund tender must match the simulated payment. Not applied to production." },
     { "order": 36, "source": "scripts/local-restaurant/phase617-integrity.sql", "note": "PIN lockout, grant revocation, payment identity, and local RLS. Not applied to production. Work migrations are not in this database." },
     { "order": 37, "source": "scripts/local-restaurant/phase618-service-reliability.sql", "note": "Service-date holds, verified seat caps, and host-only reservation edits. Not applied to production." },
-    { "order": 38, "source": "scripts/local-restaurant/phase619-api-allowlist.sql", "note": "The restaurant API role keeps an explicit restaurant allowlist. Other roles are not changed. Not applied to production." }
+    { "order": 38, "source": "scripts/local-restaurant/phase620-staging-consumption.sql", "note": "Staging kitchen consumption ledger. Disabled unless nac.consumption is staging. Not applied to production." },
+    { "order": 39, "source": "scripts/local-restaurant/phase619-api-allowlist.sql", "note": "The restaurant API role keeps an explicit restaurant allowlist. Other roles are not changed. Not applied to production." }
   ]
 }

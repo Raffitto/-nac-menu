@@ -43,7 +43,7 @@ On an empty disposable database:
 1. Apply `scripts/local-restaurant/baseline-helpers.sql`.
 2. Apply the restaurant baseline migrations, then `staging/restaurant-migrations/order.json`, skipping step 1.
 3. Apply the 13 reviewed Work SQL files from the verified M14/M15 handoff. Synthetic rows only.
-4. Apply `scripts/local-restaurant/phase619-api-allowlist.sql` last.
+4. Apply `scripts/local-restaurant/phase620-staging-consumption.sql`, then `scripts/local-restaurant/phase619-api-allowlist.sql` last.
 5. Confirm `nac_restaurant_api` has no select on non-restaurant tables and no execute on unrelated security-definer functions.
 6. Leave `restaurant_owner_settings` empty.
 
@@ -71,6 +71,10 @@ Both PostgreSQL 17.11 orders at `ef93d32c` finished with zero non-restaurant tab
 3. Set only the variables in `staging/env.staging.example` on that site. Never set them on `nac-os` or `nacmenu`.
 4. Approve the first staging deploy. That is a separate release from this commit.
 
-## 8. Next step
+## 8. Recipe consumption
 
-Review this candidate. If the cost is acceptable, create the empty project and private site, then ask for the single staging deploy. Do not start a staff pilot from that deploy until the synthetic journey has been repeated there.
+Kitchen acceptance can post ingredient movements only when the server has both `NAC_STAGING=1` and `RESTAURANT_CONSUMPTION=staging`. Production does not set those. The recipe must be an approved snapshot for that catalogue item. A missing or unapproved recipe is reported as `recipe_not_approved` and posts nothing. A repeated accept uses the same idempotency key. A cancellation writes a reversal. A financial refund does not restore stock. Nested preparations that are not approved stop the post. The local proof is `src/restaurant/inventory/kitchenConsumption.test.js`. Full Jest after this change: 410 suites, 2957 passed, 1 todo.
+
+## 9. Next step
+
+Review this candidate. Do not create a paid Supabase project and do not deploy `nac-os-staging` until the owner approves the cost and the first staging deploy. Do not start a staff pilot from that deploy.

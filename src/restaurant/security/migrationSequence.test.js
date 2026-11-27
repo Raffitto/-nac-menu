@@ -12,11 +12,12 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(38);
+  expect(order.steps).toHaveLength(39);
   expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(order.steps[35].source).toContain("phase617-integrity.sql");
   expect(order.steps[36].source).toContain("phase618-service-reliability.sql");
-  expect(order.steps[37].source).toContain("phase619-api-allowlist.sql");
+  expect(order.steps[37].source).toContain("phase620-staging-consumption.sql");
+  expect(order.steps[38].source).toContain("phase619-api-allowlist.sql");
   const devAccess = fs.readFileSync(
     process.env.LOCAL_RESTAURANT_MIGRATIONS
       ? `${process.env.LOCAL_RESTAURANT_MIGRATIONS}/20261109211000_restaurant_dev_access.sql`

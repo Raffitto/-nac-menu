@@ -21,7 +21,7 @@ import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/published
 import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
-import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
+import { consumptionEnabled, planKitchenConsumption } from "../../src/restaurant/inventory/kitchenConsumption.js";
 import { coveredBalance, departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
@@ -1053,6 +1053,53 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   };
 }
 
+async function postKitchenConsumption(client, itemId, status, branchId) {
+  if (!consumptionEnabled()) return { post: false, reason: "consumption_disabled" };
+  const fire = status === "accepted" || status === "preparing" || status === "cancelled";
+  if (!fire) return { post: false, reason: "trigger_not_reached" };
+  await client.query("select set_config('nac.consumption', 'staging', true)");
+  let recipe = null;
+  let priorKeys = [];
+  try {
+    const item = (await client.query(
+      "select id, catalogue_item_id, quantity, modifier_ids from restaurant_order_items where id = $1 and branch_id = $2",
+      [itemId, branchId],
+    )).rows[0];
+    if (!item) return { post: false, reason: "item_not_found" };
+    const snap = (await client.query(
+      `select document from restaurant_recipe_snapshots
+       where branch_id = $1 and catalogue_item_id = $2 and approved = true
+       order by version_id desc limit 1`,
+      [branchId, item.catalogue_item_id],
+    )).rows[0];
+    recipe = snap?.document || null;
+    priorKeys = (await client.query(
+      "select distinct idempotency_key from restaurant_consumption_movements where order_item_id = $1",
+      [itemId],
+    )).rows.map((row) => row.idempotency_key);
+    const plan = planKitchenConsumption({
+      item: {
+        id: item.id,
+        catalogueItemId: item.catalogue_item_id,
+        quantity: item.quantity,
+        modifierIds: Array.isArray(item.modifier_ids) ? item.modifier_ids : [],
+      },
+      recipe,
+      priorKeys,
+      triggerStatus: status,
+    });
+    if (!plan.post) return plan;
+    const posted = await client.query(
+      "select ingredient_id, quantity, kind from restaurant_post_consumption($1, $2, $3, $4, $5, $6::jsonb)",
+      [item.id, recipe.versionId, plan.kind, plan.reason, plan.idempotencyKey, JSON.stringify(plan.movements)],
+    );
+    return { ...plan, posted: posted.rowCount };
+  } catch (error) {
+    if (error?.code === "42P01" || error?.code === "42883") return { post: false, reason: "consumption_disabled" };
+    throw error;
+  }
+}
+
 const MANAGEMENT_REASON = new Set(["setOwnerControls", "setRestaurantPilot", "resetDemo", "saveLayout"]);
 const PRIVILEGED_WRITES = new Set([
   ...MANAGEMENT_REASON,
@@ -1366,7 +1413,8 @@ async function act(client, email, action, payload, branchId, role, session = nul
     await client.query("select restaurant_set_item_status($1, $2)", [itemId, status]);
     const order = (await client.query("select order_id from restaurant_order_items where id = $1", [itemId])).rows[0];
     if (order?.order_id) await recordItemTransitions(client, order.order_id, null, email, itemId);
-    return { ok: true };
+    const consumption = await postKitchenConsumption(client, itemId, status, grant.branch_id);
+    return { ok: true, consumption };
   }
   if (action === "changeItemCourse") {
     const course = recordedCourse(payload?.course);

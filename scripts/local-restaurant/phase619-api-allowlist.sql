@@ -151,6 +151,8 @@ grant select, insert, update on public.restaurant_turnover to nac_restaurant_api
 grant select, insert, update on public.restaurant_turnover_settings to nac_restaurant_api;
 grant select, insert, update, delete on public.restaurant_waiter_drafts to nac_restaurant_api;
 grant select on public.restaurant_waitlist to nac_restaurant_api;
+grant select, insert on public.restaurant_consumption_movements to nac_restaurant_api;
+grant select, insert on public.restaurant_recipe_snapshots to nac_restaurant_api;
 
 grant update (
   allergies, anniversary, birthday, communication, dietary, management_notes,
