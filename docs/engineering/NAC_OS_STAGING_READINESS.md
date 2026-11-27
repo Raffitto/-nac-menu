@@ -73,7 +73,7 @@ Both PostgreSQL 17.11 orders at `ef93d32c` finished with zero non-restaurant tab
 
 ## 8. Recipe consumption
 
-Kitchen acceptance can post ingredient movements only when the server has both `NAC_STAGING=1` and `RESTAURANT_CONSUMPTION=staging`. Production does not set those. The recipe must be an approved snapshot for that catalogue item. A missing or unapproved recipe is reported as `recipe_not_approved` and posts nothing. A repeated accept uses the same idempotency key. A cancellation writes a reversal. A financial refund does not restore stock. Nested preparations that are not approved stop the post. The local proof is `src/restaurant/inventory/kitchenConsumption.test.js`. Full Jest after this change: 410 suites, 2957 passed, 1 todo.
+Kitchen acceptance can post ingredient movements only when the server has both `NAC_STAGING=1` and `RESTAURANT_CONSUMPTION=staging`. Production does not set those. The recipe must be an approved snapshot for that catalogue item. A missing or unapproved recipe is reported as `recipe_not_approved` and posts nothing. A repeated accept uses the same idempotency key and does not change `restaurant_staging_stock` again. A cancellation writes a reversal against an existing opening balance. A missing opening balance records the movement and does not invent a zero. A financial refund does not restore stock. Nested preparations that are not approved stop the post. The local proof is `src/restaurant/inventory/kitchenConsumption.test.js`: two portions of the synthetic olives recipe deduct 0.2 kg olives and 0.04 kg cheese, food cost 280 halalas, and a 1.000 kg opening balance becomes 0.800 kg once. Full Jest after this change: 410 suites, 2958 passed, 1 todo. Build `local-1795808954832`.
 
 ## 9. Next step
 

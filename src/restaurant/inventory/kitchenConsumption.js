@@ -30,12 +30,17 @@ function walk(recipe, portions, book, seen, movements) {
     }
     const quantity = lineQuantity(line, portions);
     const existing = movements.find((row) => row.ingredientId === line.ingredientId && row.unit === line.unit);
-    if (existing) existing.quantity = addDecimal(existing.quantity, quantity);
-    else movements.push({
+    if (existing) {
+      existing.quantity = addDecimal(existing.quantity, quantity);
+      if (existing.unitCostMinor == null || line.unitCostMinor == null || existing.unitCostMinor !== line.unitCostMinor) {
+        existing.unitCostMinor = null;
+      }
+    } else movements.push({
       ingredientId: line.ingredientId,
       name: line.name || line.ingredientId,
       quantity,
       unit: line.unit,
+      unitCostMinor: line.unitCostMinor ?? null,
     });
   }
   for (const prep of recipe.preparations || []) {
@@ -73,12 +78,17 @@ export function planKitchenConsumption({
   if (cancel) {
     if (!priorKeys.includes(consumeKey)) return { post: false, reason: "nothing_consumed", movements: [] };
     if (priorKeys.includes(reverseKey)) return { post: false, reason: "already_reversed", movements: [], idempotencyKey: reverseKey };
-    return { post: true, kind: "reversal", reason: "cancelled", idempotencyKey: reverseKey, movements };
+    return { post: true, kind: "reversal", reason: "cancelled", idempotencyKey: reverseKey, movements, foodCostMinor: foodCost(movements) };
   }
   if (priorKeys.includes(consumeKey)) {
     return { post: false, reason: "already_consumed", movements: [], idempotencyKey: consumeKey };
   }
-  return { post: true, kind: "consume", reason: CONSUMPTION_TRIGGER, idempotencyKey: consumeKey, movements };
+  return { post: true, kind: "consume", reason: CONSUMPTION_TRIGGER, idempotencyKey: consumeKey, movements, foodCostMinor: foodCost(movements) };
+}
+
+function foodCost(movements) {
+  if (movements.some((row) => row.unitCostMinor == null)) return null;
+  return movements.reduce((total, row) => total + Math.round(Number(row.quantity) * Number(row.unitCostMinor)), 0);
 }
 
 export function financialRefundRestoresStock() {

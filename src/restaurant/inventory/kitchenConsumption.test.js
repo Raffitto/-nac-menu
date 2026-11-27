@@ -8,8 +8,8 @@ const recipe = {
   versionId: "olive-v1",
   approved: true,
   lines: [
-    { ingredientId: "ing-olive", name: "Olives", quantity: "0.080", unit: "kg", yieldPercent: 80 },
-    { ingredientId: "ing-cheese", name: "Cheese", quantity: "0.020", unit: "kg", modifierId: "extra-cheese" },
+    { ingredientId: "ing-olive", name: "Olives", quantity: "0.080", unit: "kg", yieldPercent: 80, unitCostMinor: 1000 },
+    { ingredientId: "ing-cheese", name: "Cheese", quantity: "0.020", unit: "kg", modifierId: "extra-cheese", unitCostMinor: 2000 },
   ],
   preparations: [],
 };
@@ -30,7 +30,7 @@ test("staging consumption stays off unless staging is explicit", () => {
 test("kitchen acceptance uses the approved recipe and a retry does not deduct again", () => {
   const item = { id: "item-1", catalogueItemId: "dish-olives", quantity: 2, modifierIds: ["extra-cheese"] };
   const first = planKitchenConsumption({ item, recipe, triggerStatus: "accepted" });
-  expect(first.post).toBe(true);
+  expect(first.foodCostMinor).toBe(280);
   expect(first.movements).toEqual(expect.arrayContaining([
     expect.objectContaining({ ingredientId: "ing-olive", quantity: "0.2", unit: "kg" }),
     expect.objectContaining({ ingredientId: "ing-cheese", quantity: "0.04", unit: "kg" }),
@@ -103,6 +103,54 @@ test("the ledger refuses a refund restoration and a second post", async () => {
     )).rejects.toThrow(/refund_does_not_restore_stock/);
     await admin.query("rollback");
   } finally {
+    await admin.end();
+  }
+});
+
+test("opening stock changes once and a repeated post does not deduct again", async () => {
+  const env = {};
+  fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
+    const eq = trimmed.indexOf("=");
+    env[trimmed.slice(0, eq)] = trimmed.slice(eq + 1);
+  });
+  const admin = new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user: "postgres",
+    password: env.LOCAL_DB_PASSWORD,
+    connectionTimeoutMillis: 2000,
+  });
+  await admin.connect();
+  try {
+    await admin.query("begin");
+    const item = (await admin.query("select id, branch_id from restaurant_order_items limit 1")).rows[0];
+    await admin.query("select set_config('nac.consumption', 'staging', true)");
+    await admin.query("select set_config('nac.branch', $1, true)", [item.branch_id]);
+    await admin.query(
+      "insert into restaurant_staging_stock (branch_id, ingredient_id, unit, quantity) values ($1, 'ing-proof', 'kg', 1.000)",
+      [item.branch_id],
+    );
+    const lines = JSON.stringify([{ ingredientId: "ing-proof", quantity: "0.200", unit: "kg" }]);
+    const post = "select * from restaurant_post_consumption($1, 'proof-v1', $2, $3, $4, $5::jsonb)";
+    await admin.query(post, [item.id, "consume", "kitchen_accepted", "proof-key", lines]);
+    await admin.query(post, [item.id, "consume", "kitchen_accepted", "proof-key", lines]);
+    const held = (await admin.query(
+      "select quantity::text from restaurant_staging_stock where branch_id = $1 and ingredient_id = 'ing-proof'",
+      [item.branch_id],
+    )).rows[0].quantity;
+    expect(held).toBe("0.800");
+    await admin.query(post, [item.id, "reversal", "cancelled", "proof-reverse", lines]);
+    const restored = (await admin.query(
+      "select quantity::text from restaurant_staging_stock where branch_id = $1 and ingredient_id = 'ing-proof'",
+      [item.branch_id],
+    )).rows[0].quantity;
+    expect(restored).toBe("1.000");
+    await admin.query("rollback");
+  } finally {
+    await admin.query("rollback").catch(() => {});
     await admin.end();
   }
 });

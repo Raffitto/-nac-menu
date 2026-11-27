@@ -1053,6 +1053,23 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   };
 }
 
+async function loadApprovedPreparations(client, branchId, recipe, book, seen) {
+  if (!recipe?.versionId || seen.has(recipe.versionId)) return;
+  seen.add(recipe.versionId);
+  for (const prep of recipe.preparations || []) {
+    if (!prep.recipeVersionId || book[prep.recipeVersionId]) continue;
+    const child = (await client.query(
+      `select document from restaurant_recipe_snapshots
+       where branch_id = $1 and version_id = $2 and approved = true
+       limit 1`,
+      [branchId, prep.recipeVersionId],
+    )).rows[0]?.document;
+    if (!child) continue;
+    book[prep.recipeVersionId] = child;
+    await loadApprovedPreparations(client, branchId, child, book, seen);
+  }
+}
+
 async function postKitchenConsumption(client, itemId, status, branchId) {
   if (!consumptionEnabled()) return { post: false, reason: "consumption_disabled" };
   const fire = status === "accepted" || status === "preparing" || status === "cancelled";
@@ -1073,6 +1090,8 @@ async function postKitchenConsumption(client, itemId, status, branchId) {
       [branchId, item.catalogue_item_id],
     )).rows[0];
     recipe = snap?.document || null;
+    const recipeBook = {};
+    await loadApprovedPreparations(client, branchId, recipe, recipeBook, new Set());
     priorKeys = (await client.query(
       "select distinct idempotency_key from restaurant_consumption_movements where order_item_id = $1",
       [itemId],
@@ -1085,6 +1104,7 @@ async function postKitchenConsumption(client, itemId, status, branchId) {
         modifierIds: Array.isArray(item.modifier_ids) ? item.modifier_ids : [],
       },
       recipe,
+      recipeBook,
       priorKeys,
       triggerStatus: status,
     });
