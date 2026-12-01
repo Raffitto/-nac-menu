@@ -4,8 +4,8 @@ import { normalizeWorkspaceRole } from "./navigation";
 import { guestName, statusLabel, tableGroupLabel } from "../service/serviceShared";
 
 function waitingRunnerHandoff(item) {
-  const label = String(item?.preparation?.label || "");
-  return label === "Waiting for runner handoff" || item?.preparation?.needsHandoff === true;
+  // Snapshot must emit this label only after Kitchen completes (see preparationLabelWithHandoff).
+  return String(item?.preparation?.label || "") === "Waiting for runner handoff";
 }
 
 export default function RunnerWorkspace({ restaurant, role, dispatch }) {

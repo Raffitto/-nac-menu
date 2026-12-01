@@ -10,6 +10,14 @@ export function affogatoRequiresRunnerHandoff(stages = []) {
   return Boolean(kitchen && bar);
 }
 
+/** True only after Kitchen completes and before runner confirms the physical pass. */
+export function affogatoNeedsRunnerHandoff(stages = [], handoff = null) {
+  if (!affogatoRequiresRunnerHandoff(stages)) return false;
+  const kitchen = stages.find((stage) => (stage.station || stage.station_code) === "kitchen");
+  if ((kitchen?.status || "waiting") !== "complete") return false;
+  return handoff?.confirmed !== true;
+}
+
 export function canAdvanceAffogatoStage({
   stages = [],
   nextStation,
