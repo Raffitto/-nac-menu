@@ -1,5 +1,5 @@
 import { verifySupabaseAccessToken } from "../../scripts/local-restaurant/hostedAuth.mjs";
-import { handleRecipeReviewRequest, loadVaultAccess, readAuthoritativeEvidence } from "../../src/inventory/review/recipeReviewApi.js";
+import { defaultReadEvidence, handleRecipeReviewRequest, loadVaultAccess } from "../../src/inventory/review/recipeReviewApi.js";
 
 function setting(name) {
   const env = globalThis.Netlify?.env;
@@ -16,7 +16,7 @@ export default async function recipeReview(request) {
     supabaseUrl,
     verifyToken: (token) => verifySupabaseAccessToken(token),
     loadAccess: (token) => loadVaultAccess(token, supabaseUrl, anonKey),
-    readEvidence: () => readAuthoritativeEvidence(),
+    readEvidence: () => defaultReadEvidence(),
   });
   return Response.json(result.body, { status: result.status, headers: result.headers });
 }

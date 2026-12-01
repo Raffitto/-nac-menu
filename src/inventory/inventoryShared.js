@@ -11,6 +11,8 @@ export const INVENTORY_TABS = Object.freeze([
   { id: "food-bible", label: "Food Bible" },
   { id: "truth", label: "Truth" },
   { id: "recipe-review", label: "Recipe review" },
+  { id: "ingredient-verification", label: "Ingredient verification" },
+  { id: "recipe-versions", label: "Recipe versions" },
 ]);
 
 export function inventoryBranchFromLocation(defaultBranch = "khobar") {

@@ -2,31 +2,17 @@
  * Read-only Khobar recipe review. The caller supplies a server-verified
  * session and staff record. Requested roles and branches are ignored.
  */
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { buildRecipeReviewDocument, canReviewRecipeEvidence } from "./recipeReview";
+import { buildRecipeReviewDocument, canReviewRecipeEvidence } from "./recipeReview.js";
+import {
+  EVIDENCE_SHA256,
+  SHARED_EVIDENCE_ROOT,
+  loadEvidencePackage,
+  readAuthoritativeEvidence,
+} from "./evidencePackage.js";
 
-export const SHARED_EVIDENCE_ROOT = "/Users/raffiazarian/Documents/NAC-OS-SHARED";
+export { EVIDENCE_SHA256, SHARED_EVIDENCE_ROOT, readAuthoritativeEvidence };
+
 export const PRODUCTION_PROJECT_REF = "zeyhvjuraqnlbdycgrme";
-
-export const EVIDENCE_SHA256 = Object.freeze({
-  phase2Manifest: "4413c8b9e3dc6a026a14907a3ecec074c4e4db3ae61271d12656c60b7ee8bacf",
-  productMaster: "1cbceef9324c9a67d45a8762104747f4df56e25e1d9afcae5dcd4cdd21f81ac7",
-  catalogueMappings: "a9c8ee4ed19c90a400de4eeb3a742939fd2b48bdd33dc7667b0ab4a9c16d5033",
-  lineCompleteness: "2108278321a06652313fdecc55ad64f71f1dc7633ffeef3328164374f078679f",
-});
-
-function sha256(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
-function readJsonl(path) {
-  return readFileSync(path, "utf8")
-    .split("\n")
-    .filter((line) => line.trim())
-    .map((line) => JSON.parse(line));
-}
 
 export async function loadVaultAccess(token, supabaseUrl, anonKey, fetchImpl = fetch) {
   const headers = {
@@ -50,28 +36,6 @@ export async function loadVaultAccess(token, supabaseUrl, anonKey, fetchImpl = f
   return {
     role: typeof role === "string" ? role : null,
     branchIds: allowed === true ? ["khobar"] : [],
-  };
-}
-
-export function readAuthoritativeEvidence(root = process.env.NAC_RECIPE_EVIDENCE_ROOT || SHARED_EVIDENCE_ROOT) {
-  const phase2 = join(root, "recipes/integration/recipe-evidence-phase2-2026-11-30");
-  const master = join(root, "recipes/master/recipe-recovery-2026-11-29/artifacts/recipe-recovery-2026-11-29");
-  const manifest = join(phase2, "manifest.json");
-  const products = join(master, "product-master.jsonl");
-  const placements = join(master, "verified-catalogue-mappings.jsonl");
-  const lines = join(phase2, "line-completeness.jsonl");
-  if (![manifest, products, placements, lines].every((path) => existsSync(path))) {
-    return { ok: false, reason: "evidence_unavailable" };
-  }
-  if (sha256(manifest) !== EVIDENCE_SHA256.phase2Manifest) return { ok: false, reason: "evidence_integrity" };
-  if (sha256(products) !== EVIDENCE_SHA256.productMaster) return { ok: false, reason: "evidence_integrity" };
-  if (sha256(placements) !== EVIDENCE_SHA256.catalogueMappings) return { ok: false, reason: "evidence_integrity" };
-  if (sha256(lines) !== EVIDENCE_SHA256.lineCompleteness) return { ok: false, reason: "evidence_integrity" };
-  return {
-    ok: true,
-    products: readJsonl(products),
-    placements: readJsonl(placements),
-    lines: readJsonl(lines),
   };
 }
 
@@ -120,7 +84,7 @@ export async function handleRecipeReviewRequest(request, {
   if (!evidence?.ok) {
     return reply(503, { ok: false, reason: evidence?.reason || "evidence_unavailable" });
   }
-  const document = buildRecipeReviewDocument(evidence);
+  const document = evidence.document || buildRecipeReviewDocument(evidence);
   return reply(200, {
     ok: true,
     operational: false,
@@ -128,5 +92,10 @@ export async function handleRecipeReviewRequest(request, {
     counts: document.counts,
     reviewable: document.reviewable,
     blocked: document.blocked,
+    evidenceMode: evidence.mode || "shared_hub_masters",
   });
+}
+
+export function defaultReadEvidence() {
+  return loadEvidencePackage();
 }

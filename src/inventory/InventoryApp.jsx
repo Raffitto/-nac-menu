@@ -9,6 +9,9 @@ import IngredientMasterView from "./IngredientMasterView";
 import FoodBibleView from "./FoodBibleView";
 import InventoryTruthView from "./InventoryTruthView";
 import RecipeReviewWorkspace from "./review/RecipeReviewWorkspace";
+import IngredientVerificationWorkspace from "./review/IngredientVerificationWorkspace";
+import RecipeVersionWorkspace from "./review/RecipeVersionWorkspace";
+import { fetchInventoryStaffAccess } from "../lib/inventoryApi";
 import {
   INVENTORY_BRANCHES,
   INVENTORY_TABS,
@@ -24,6 +27,22 @@ export default function InventoryApp({ embedded = false }) {
   const { session, checked, issue } = usePlatformSession();
   const [branchId, setBranchId] = useState(inventoryBranchFromLocation);
   const [activeTab, setActiveTab] = useState(inventoryTabFromLocation);
+  const [staffAccess, setStaffAccess] = useState(null);
+
+  useEffect(() => {
+    if (activeTab !== "ingredient-verification" && activeTab !== "recipe-versions") return undefined;
+    let active = true;
+    fetchInventoryStaffAccess()
+      .then((result) => {
+        if (active) setStaffAccess(result);
+      })
+      .catch(() => {
+        if (active) setStaffAccess({ vaultRole: null, branchIds: [] });
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   useEffect(() => {
     if (embedded) return;
@@ -105,6 +124,18 @@ export default function InventoryApp({ embedded = false }) {
         <InventoryTruthView branchId={branchId} />
       ) : activeTab === "recipe-review" ? (
         <RecipeReviewWorkspace branchId={branchId} />
+      ) : activeTab === "ingredient-verification" ? (
+        <IngredientVerificationWorkspace
+          branchId={branchId}
+          role={staffAccess?.vaultRole}
+          branchIds={staffAccess?.branchIds || []}
+        />
+      ) : activeTab === "recipe-versions" ? (
+        <RecipeVersionWorkspace
+          branchId={branchId}
+          role={staffAccess?.vaultRole}
+          branchIds={staffAccess?.branchIds || []}
+        />
       ) : (
         <FoodBibleView
           branchId={branchId}

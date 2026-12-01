@@ -1,0 +1,26 @@
+{
+  "contract": "nac_recipe_evidence_package_v1",
+  "createdOn": "2026-12-02",
+  "classification": "PRIVATE_EVIDENCE_NOT_APPROVED",
+  "sourceRoot": "/Users/raffiazarian/Documents/NAC-OS-SHARED",
+  "sourceSha256": {
+    "phase2/manifest.json": "4413c8b9e3dc6a026a14907a3ecec074c4e4db3ae61271d12656c60b7ee8bacf",
+    "master/product-master.jsonl": "1cbceef9324c9a67d45a8762104747f4df56e25e1d9afcae5dcd4cdd21f81ac7",
+    "master/ingredient-master.jsonl": "19612f666a8685875136364a94e711a0ff4afcd8e10ff649fdf09da23ce4574a",
+    "master/verified-catalogue-mappings.jsonl": "a9c8ee4ed19c90a400de4eeb3a742939fd2b48bdd33dc7667b0ab4a9c16d5033",
+    "phase2/line-completeness.jsonl": "2108278321a06652313fdecc55ad64f71f1dc7633ffeef3328164374f078679f"
+  },
+  "packageSha256": {
+    "khobar-recipe-review.json": "8cc7b22638fee683f045390adc60b535c5d69da30eac6bb812114e5b8c08cc47",
+    "ingredient-proposals.json": "3a418262472b0be3e4d4c7bb2bb3e7f1e6c9d8023c9095fb92f0dfc9472e3d70",
+    "exception-queue.json": "309e80d336e755f78bf119faf9fbd5be546021aeba0a4a949f7b1789acfaa574",
+    "phase2-manifest.json": "4413c8b9e3dc6a026a14907a3ecec074c4e4db3ae61271d12656c60b7ee8bacf"
+  },
+  "counts": {
+    "catalogueRecipes": 97,
+    "reviewable": 74,
+    "blocked": 23,
+    "ingredientProposals": 917,
+    "exceptionGroups": 6
+  }
+}
