@@ -8,6 +8,7 @@ import ManagerReceivingView from "./ManagerReceivingView";
 import IngredientMasterView from "./IngredientMasterView";
 import FoodBibleView from "./FoodBibleView";
 import InventoryTruthView from "./InventoryTruthView";
+import RecipeReviewWorkspace from "./review/RecipeReviewWorkspace";
 import {
   INVENTORY_BRANCHES,
   INVENTORY_TABS,
@@ -102,6 +103,8 @@ export default function InventoryApp({ embedded = false }) {
         <IngredientMasterView branchId={branchId} />
       ) : activeTab === "truth" ? (
         <InventoryTruthView branchId={branchId} />
+      ) : activeTab === "recipe-review" ? (
+        <RecipeReviewWorkspace branchId={branchId} />
       ) : (
         <FoodBibleView
           branchId={branchId}
