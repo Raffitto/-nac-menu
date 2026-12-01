@@ -1,79 +1,164 @@
-import React, { useMemo, useState } from "react";
-import { applyManagerIngredientDecision } from "./ingredientProposals";
-import { createIngredientRegistry } from "./ingredientRegistry";
+import React, { useEffect, useMemo, useState } from "react";
+import { decideIngredientProposal, loadIngredientProposals } from "./proposalClient";
 
 export default function IngredientVerificationWorkspace({
-  proposalsDocument = null,
-  role = null,
   branchId = "khobar",
-  branchIds = [],
+  loadProposals = loadIngredientProposals,
+  decideProposal = decideIngredientProposal,
 }) {
   const [query, setQuery] = useState("");
-  const [registry] = useState(() => createIngredientRegistry());
-  const [audit, setAudit] = useState([]);
-  const [rows, setRows] = useState(proposalsDocument?.proposals || []);
+  const [confidence, setConfidence] = useState("");
+  const [status, setStatus] = useState("proposed");
+  const [payload, setPayload] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const authorized = ["ceo", "super_admin", "ops_manager", "branch_manager", "cost_controller"].includes(role)
-    && branchId === "khobar"
-    && branchIds.includes("khobar");
-
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return rows;
-    return rows.filter((row) => [row.name, row.sku, row.identity].join(" ").toLowerCase().includes(needle));
-  }, [query, rows]);
-
-  if (!authorized) {
-    return <p className="inv-empty">Ingredient verification is limited to Khobar managers.</p>;
+  async function refresh(nextStatus = status) {
+    setBusy(true);
+    const result = await loadProposals({ status: nextStatus, query, confidence });
+    setPayload(result);
+    setBusy(false);
+    setSelected(new Set());
   }
 
-  function decide(proposal, action) {
-    const result = applyManagerIngredientDecision({
-      registry,
-      proposal,
-      decision: {
+  useEffect(() => {
+    refresh("proposed");
+    // Initial load only; later refreshes are explicit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const rows = payload?.ok ? payload.rows || [] : [];
+  const visible = useMemo(() => rows, [rows]);
+
+  if (payload && !payload.ok) {
+    const text = payload.reason === "manager_required"
+      ? "Ingredient verification is limited to managers."
+      : payload.reason === "branch_isolated"
+        ? "Khobar ingredient proposals stay inside the Khobar branch."
+        : payload.reason === "session_missing"
+          ? "Sign in is required before proposals can be shown."
+          : "Ingredient proposals are not available.";
+    return <p className="inv-empty">{text}</p>;
+  }
+
+  if (!payload) return <p className="inv-empty">Loading ingredient proposals.</p>;
+
+  async function decide(action, proposalIds, confirmAmbiguous = false) {
+    setBusy(true);
+    let last = null;
+    if (proposalIds.length > 1) {
+      last = await decideProposal({
+        action: "bulk",
+        decision: action,
+        proposalIds,
+        confirmAmbiguous,
+      });
+    } else {
+      last = await decideProposal({
         action,
-        nacIngredientId: action === "verify" ? crypto.randomUUID() : null,
-        confirmAmbiguous: true,
-        note: action,
-      },
-      actor: { role, email: "manager@local" },
-    });
-    if (!result.ok) {
-      setMessage(result.reason);
+        proposalId: proposalIds[0],
+        confirmAmbiguous,
+      });
+    }
+    setBusy(false);
+    if (!last?.ok) {
+      setMessage(last?.reason || "decision_failed");
       return;
     }
-    setAudit((current) => [...result.audit, ...current]);
-    setRows((current) => current.filter((row) => row.proposalId !== proposal.proposalId));
-    setMessage(action === "verify" ? `Verified ${result.record.humanCode}` : `Rejected ${proposal.identity}`);
+    setMessage(action === "verify" ? "Verified identities remain inactive." : "Rejected proposals recorded.");
+    await refresh(status);
   }
 
   return (
     <section aria-label="Ingredient verification" data-testid="ingredient-verification-workspace">
       <h2>Ingredient verification</h2>
-      <p>Proposals stay inactive until a manager verifies a typed Foodics identity. SKU alone does not merge records.</p>
-      <label>
-        Search
-        <input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search ingredient proposals" />
-      </label>
+      <p>All 917 packaged proposals stay inactive until a manager verifies a typed Foodics identity. Bulk verify skips ambiguous SKUs unless confirmed.</p>
+      <p>
+        Proposed {payload.counts?.proposed ?? "—"}. Ambiguous {payload.counts?.ambiguous ?? "—"}.
+        Verified {payload.counts?.verified ?? "—"}. Rejected {payload.counts?.rejected ?? "—"}.
+      </p>
+      <div>
+        <label>
+          Search
+          <input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search ingredient proposals" />
+        </label>
+        <label>
+          Confidence
+          <select value={confidence} onChange={(event) => setConfidence(event.target.value)} aria-label="Filter confidence">
+            <option value="">All</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </label>
+        <label>
+          Queue
+          <select
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value);
+              refresh(event.target.value);
+            }}
+            aria-label="Proposal queue"
+          >
+            <option value="proposed">Proposed</option>
+            <option value="ambiguous">Ambiguous</option>
+            <option value="verified">Verified</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </label>
+        <button type="button" disabled={busy} onClick={() => refresh(status)}>Refresh</button>
+      </div>
       {message ? <p>{message}</p> : null}
-      <p>{visible.length} proposals. {proposalsDocument?.ambiguousQueue?.length || 0} ambiguous identities remain queued.</p>
+      {status === "proposed" || status === "ambiguous" ? (
+        <div>
+          <button
+            type="button"
+            disabled={busy || selected.size === 0}
+            onClick={() => decide("verify", [...selected], status === "ambiguous")}
+          >
+            Verify selected
+          </button>
+          <button type="button" disabled={busy || selected.size === 0} onClick={() => decide("reject", [...selected])}>
+            Reject selected
+          </button>
+        </div>
+      ) : null}
       <ul>
         {visible.map((proposal) => (
           <li key={proposal.proposalId}>
+            {(status === "proposed" || status === "ambiguous") ? (
+              <input
+                type="checkbox"
+                checked={selected.has(proposal.proposalId)}
+                aria-label={`Select ${proposal.name || proposal.identity}`}
+                onChange={(event) => {
+                  const next = new Set(selected);
+                  if (event.target.checked) next.add(proposal.proposalId);
+                  else next.delete(proposal.proposalId);
+                  setSelected(next);
+                }}
+              />
+            ) : null}
             <strong>{proposal.name || proposal.identity}</strong>
             <span> {proposal.identity}</span>
-            <span> usage {proposal.usageCount}</span>
+            <span> usage {proposal.usageCount ?? "—"}</span>
             <span> confidence {proposal.confidence}</span>
-            <button type="button" onClick={() => decide(proposal, "verify")}>Verify identity</button>
-            <button type="button" onClick={() => decide(proposal, "reject")}>Reject</button>
+            {proposal.humanCode ? <span> {proposal.humanCode}</span> : null}
+            {proposal.ambiguousSku ? <span> ambiguous SKU</span> : null}
+            {(status === "proposed" || status === "ambiguous") ? (
+              <>
+                <button type="button" disabled={busy} onClick={() => decide("verify", [proposal.proposalId], proposal.ambiguousSku === true)}>Verify identity</button>
+                <button type="button" disabled={busy} onClick={() => decide("reject", [proposal.proposalId])}>Reject</button>
+              </>
+            ) : null}
           </li>
         ))}
       </ul>
       <h3>Audit history</h3>
       <ul>
-        {audit.map((entry, index) => (
+        {(payload.audit || []).slice(0, 20).map((entry, index) => (
           <li key={`${entry.at}-${index}`}>{entry.action} {entry.identity} {entry.humanCode || ""}</li>
         ))}
       </ul>

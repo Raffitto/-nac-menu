@@ -1,28 +1,70 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { loadRecipeReview } from "./recipeReviewClient";
+import { loadIngredientProposals } from "./proposalClient";
 import { evaluateDraftApprovalReadiness, proposeRecipeDraftVersion } from "./recipeDraftVersion";
-import { calculateRecipeEvidenceCost, foodCostPercentage } from "./costIntelligence";
+import { calculateRecipeEvidenceCost, classifyEvidenceCost, foodCostPercentage } from "./costIntelligence";
 
 export default function RecipeVersionWorkspace({
-  document = null,
-  mappings = {},
-  role = null,
-  branchIds = [],
   branchId = "khobar",
+  loadReview = loadRecipeReview,
+  loadMappings = loadIngredientProposals,
 }) {
+  const [document, setDocument] = useState(null);
+  const [mappings, setMappings] = useState({});
+  const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [draft, setDraft] = useState(null);
+  const [effectiveFrom, setEffectiveFrom] = useState("");
   const [message, setMessage] = useState("");
 
-  if (!document) return <p className="inv-empty">Load recipe evidence before drafting a version.</p>;
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      loadReview(),
+      loadMappings({ status: "verified" }),
+    ]).then(([review, verified]) => {
+      if (!active) return;
+      if (!review.ok) {
+        setError(review.reason || "forbidden");
+        return;
+      }
+      setDocument(review.document);
+      const map = {};
+      for (const row of verified.ok ? verified.rows || [] : []) {
+        const identity = row.identity || `${row.recordType}:${row.nativeFoodicsId}`;
+        map[identity] = { nacIngredientId: row.id, humanCode: row.humanCode };
+      }
+      setMappings(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadReview, loadMappings]);
+
+  if (error) {
+    const text = error === "manager_required"
+      ? "Recipe versions are limited to managers."
+      : error === "branch_isolated"
+        ? "Khobar recipe evidence stays inside the Khobar branch."
+        : "Recipe evidence is not available.";
+    return <p className="inv-empty">{text}</p>;
+  }
+  if (!document) return <p className="inv-empty">Loading recipe evidence.</p>;
+
   const recipes = [...(document.reviewable || []), ...(document.blocked || [])];
   const selected = recipes.find((recipe) => recipe.productIdentity === selectedId) || null;
 
   function draftSelected() {
     if (!selected) return;
+    const lineMappings = {};
+    for (const line of selected.lines || []) {
+      if (mappings[line.ingredientIdentity]) lineMappings[line.ingredientIdentity] = mappings[line.ingredientIdentity];
+    }
     const result = proposeRecipeDraftVersion({
       recipe: selected,
-      mappings,
-      actor: { role, email: "manager@local" },
+      mappings: lineMappings,
+      actor: { role: "branch_manager", email: "manager@local" },
+      effectiveFrom: effectiveFrom || null,
     });
     if (!result.ok) {
       setMessage(result.reason);
@@ -36,21 +78,35 @@ export default function RecipeVersionWorkspace({
   const approval = draft
     ? evaluateDraftApprovalReadiness({
       draft,
-      role,
-      branchIds,
+      role: "branch_manager",
+      branchIds: ["khobar"],
       branchId,
-      explicitApproval: null,
+      explicitApproval: effectiveFrom
+        ? { confirmed: true, role: "branch_manager", effectiveFrom }
+        : null,
     })
     : null;
+
+  const costByIngredient = {};
+  for (const line of selected?.lines || []) {
+    costByIngredient[line.ingredientIdentity] = {
+      sourceLineCost: line.historicalCostEvidence
+        ? { status: "SOURCE_OBSERVED_NOT_APPROVED_COST", observedIngredientCost: null, currency: null }
+        : null,
+      approvedCurrentCost: line.approvedCost || null,
+    };
+  }
   const cost = selected
-    ? calculateRecipeEvidenceCost({ lines: selected.lines, costByIngredient: {} })
+    ? calculateRecipeEvidenceCost({ lines: selected.lines, costByIngredient })
     : null;
+  const pct = foodCostPercentage({ foodCost: cost?.operationalFoodCost, sellPrice: selected?.sellPrice ?? null });
 
   return (
     <section aria-label="Recipe version management" data-testid="recipe-version-workspace">
       <h2>Recipe versions</h2>
-      <p>Recovered recipes remain unapproved. A draft never posts consumption.</p>
-      <p>{document.counts?.reviewable || 0} reviewable. {document.counts?.blocked || 0} blocked.</p>
+      <p>Recovered recipes remain unapproved. Historical costs are not approved current costs. Drafts never post consumption.</p>
+      <p>{document.counts?.reviewable || 0} reviewable. {document.counts?.blocked || 0} blocked. Verified mappings {Object.keys(mappings).length}.</p>
+      <h3>Reviewable evidence</h3>
       <ul>
         {(document.reviewable || []).map((recipe) => (
           <li key={recipe.productIdentity}>
@@ -71,9 +127,46 @@ export default function RecipeVersionWorkspace({
       {selected ? (
         <article>
           <h3>{selected.productName}</h3>
-          <p>Approval status: unapproved. Effective version: missing.</p>
-          <p>Missing costs: {cost?.missingCosts}. Operational food cost: {cost?.operationalFoodCost ?? "unavailable"}.</p>
-          <p>Food cost percentage: {foodCostPercentage({ foodCost: cost?.operationalFoodCost, sellPrice: null }) ?? "unavailable"}.</p>
+          <p>Approval status: unapproved. Nested blockers: {selected.nestedBlockers?.length || 0}.</p>
+          <table>
+            <caption>Lines and mappings</caption>
+            <thead>
+              <tr>
+                <th>Ingredient</th>
+                <th>Qty</th>
+                <th>Unit</th>
+                <th>Mapping</th>
+                <th>Cost class</th>
+              </tr>
+            </thead>
+            <tbody>
+              {selected.lines.map((line) => {
+                const mapped = mappings[line.ingredientIdentity];
+                const classified = classifyEvidenceCost({
+                  sourceLineCost: line.historicalCostEvidence
+                    ? { status: "SOURCE_OBSERVED_NOT_APPROVED_COST", observedIngredientCost: "n/a" }
+                    : null,
+                });
+                return (
+                  <tr key={line.observationKey}>
+                    <td>{line.ingredientIdentity}</td>
+                    <td>{line.quantity ?? "Missing"}</td>
+                    <td>{line.unit ?? "Missing"}</td>
+                    <td>{mapped ? `${mapped.humanCode} inactive` : "unresolved"}</td>
+                    <td>{classified.class}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p>Missing costs: {cost?.missingCosts}. Historical-only lines: {cost?.historicalEstimateOnly ? "yes" : "no"}.</p>
+          <p>Operational food cost: {cost?.operationalFoodCost ?? "unavailable"} (historical prices are not approved current costs).</p>
+          <p>Food cost percentage: {pct ?? "unavailable"}.</p>
+          <p>Audit: recovered evidence remains unapproved; no inventory consumption from this workspace.</p>
+          <label>
+            Explicit effective date
+            <input type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} aria-label="Explicit effective date" />
+          </label>
           <button type="button" onClick={draftSelected}>Propose draft version</button>
         </article>
       ) : null}
@@ -82,7 +175,8 @@ export default function RecipeVersionWorkspace({
         <article>
           <h3>Draft {draft.draftId}</h3>
           <p>Readiness: {draft.readiness}. Blockers: {draft.blockers.join(", ") || "none"}.</p>
-          <p>Approval permitted: {String(approval?.permitted)}. Consumption eligible: {String(approval?.consumptionEligible)}.</p>
+          <p>Approval permitted: {String(approval?.permitted)}. Executed: {String(approval?.executed)}. Consumption eligible: {String(approval?.consumptionEligible)}.</p>
+          <p>Compare: draft effectiveFrom {draft.effectiveFrom || "unset"} vs recovered evidence (no invented historical date).</p>
         </article>
       ) : null}
     </section>

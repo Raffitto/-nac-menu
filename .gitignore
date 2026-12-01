@@ -45,3 +45,6 @@ tmp-vault-verify/prod-executive-after-contrast.*
 
 # Local menu exports (not part of repo source)
 menu-selling-prices.csv
+
+# Non-production recipe proposal / handoff runtime state
+staging/recipe-evidence/state/

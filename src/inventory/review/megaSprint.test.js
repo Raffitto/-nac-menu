@@ -103,7 +103,7 @@ test("end-to-end readiness: proposal → verify → draft → reject unapproved 
   const handoff = recordAffogatoHandoff({ orderItemId: "item-2", role: "runner" });
   expect(handoff.ok).toBe(true);
   expect(preparationLabelWithHandoff(stages, handoff.handoff)).toBe("Ready for Bar");
-  expect(canAdvanceAffogatoStage({ stages, nextStation: "bar", role: "runner", handoffConfirmed: true }).ok).toBe(true);
+  expect(canAdvanceAffogatoStage({ stages, nextStation: "bar", role: "barista", handoffConfirmed: true }).ok).toBe(true);
 
   const cost = classifyEvidenceCost({
     sourceLineCost: { status: "SOURCE_OBSERVED_NOT_APPROVED_COST", observedIngredientCost: "1.5", currency: null },

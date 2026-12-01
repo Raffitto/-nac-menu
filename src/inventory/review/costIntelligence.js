@@ -91,3 +91,54 @@ export function foodCostPercentage({ foodCost, sellPrice } = {}) {
   if (foodCost == null || sellPrice == null || Number(sellPrice) <= 0) return null;
   return (Number(foodCost) / Number(sellPrice)) * 100;
 }
+
+/**
+ * Nested preparation costs stay historical unless every child carries an approved current cost.
+ */
+export function nestedPreparationCost({ childCosts = [], branchId = "khobar" } = {}) {
+  if (branchId !== "khobar") {
+    return {
+      branchId,
+      operationalFoodCost: null,
+      historicalEstimateOnly: false,
+      missingCosts: childCosts.length,
+      reason: "branch_isolated",
+      provenance: "none",
+    };
+  }
+  let missing = 0;
+  let historical = 0;
+  let approved = 0;
+  let approvedTotal = 0;
+  let historicalTotal = 0;
+  for (const child of childCosts) {
+    const classified = classifyEvidenceCost(child);
+    if (classified.class === "missing" || classified.value == null) {
+      missing += 1;
+      continue;
+    }
+    const amount = Number(classified.value);
+    if (!Number.isFinite(amount)) {
+      missing += 1;
+      continue;
+    }
+    if (classified.usableForOperationalFoodCost) {
+      approved += 1;
+      approvedTotal += amount;
+    } else {
+      historical += 1;
+      historicalTotal += amount;
+    }
+  }
+  return {
+    branchId,
+    operationalFoodCost: missing === 0 && historical === 0 && approved === childCosts.length ? approvedTotal : null,
+    historicalEstimate: historical > 0 ? historicalTotal : null,
+    historicalEstimateOnly: historical > 0,
+    missingCosts: missing,
+    approvedLineCosts: approved,
+    foodCostPercentage: null,
+    provenance: approved > 0 && historical === 0 && missing === 0 ? "approved_current" : historical > 0 ? "historical_evidence" : "missing",
+    confidence: approved > 0 && historical === 0 && missing === 0 ? "approved" : historical > 0 ? "historical" : "none",
+  };
+}

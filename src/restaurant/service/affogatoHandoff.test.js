@@ -11,4 +11,5 @@ test("Bar cannot start Affogato before a runner handoff", () => {
   const handoff = recordAffogatoHandoff({ orderItemId: "1", role: "runner" });
   expect(handoff.handoff.confirmed).toBe(true);
   expect(preparationLabelWithHandoff(stages, handoff.handoff)).toBe("Ready for Bar");
+  expect(canAdvanceAffogatoStage({ stages, nextStation: "bar", role: "barista", handoffConfirmed: true }).ok).toBe(true);
 });

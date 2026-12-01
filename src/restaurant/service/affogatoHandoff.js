@@ -20,9 +20,8 @@ export function canAdvanceAffogatoStage({
     return { ok: true, reason: null };
   }
   if (nextStation !== "bar") return { ok: true, reason: null };
-  if (handoffConfirmed === true && ["runner", "manager", "administrator", "supervisor"].includes(role)) {
-    return { ok: true, reason: null };
-  }
+  // Station role is enforced by the server. This gate only blocks premature Bar work.
+  if (handoffConfirmed === true) return { ok: true, reason: null };
   return { ok: false, reason: "runner_handoff_required" };
 }
 
