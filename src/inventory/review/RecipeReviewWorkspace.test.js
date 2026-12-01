@@ -61,6 +61,22 @@ test("a Riyadh manager does not receive the Khobar evidence", async () => {
   expect(screen.queryByRole("button", { name: "Olives" })).not.toBeInTheDocument();
 });
 
+test("the workspace renders the server review and does not send a role", async () => {
+  const loadReview = jest.fn(async () => ({ ok: true, document }));
+  render(<RecipeReviewWorkspace branchId="riyadh" loadReview={loadReview} />);
+  expect(await screen.findByRole("button", { name: "Olives" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Eggs" })).toBeInTheDocument();
+  expect(screen.getByText("Missing unit, Missing effective version, Missing NAC ingredient")).toBeInTheDocument();
+  expect(loadReview).toHaveBeenCalledWith();
+});
+
+test("the review service can refuse a waiter", async () => {
+  const loadReview = jest.fn(async () => ({ ok: false, reason: "manager_required" }));
+  render(<RecipeReviewWorkspace branchId="khobar" loadReview={loadReview} />);
+  expect(await screen.findByText("Recipe review is limited to managers.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Olives" })).not.toBeInTheDocument();
+});
+
 test("the recovered Khobar index stays review-only", () => {
   expect(reviewDocument.counts).toEqual({ catalogueRecipes: 97, reviewable: 74, blocked: 23 });
   expect(reviewDocument.approvedForConsumption).toBe(false);

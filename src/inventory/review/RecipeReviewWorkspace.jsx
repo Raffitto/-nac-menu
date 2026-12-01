@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { fetchInventoryStaffAccess } from "../../lib/inventoryApi";
+import { loadRecipeReview } from "./recipeReviewClient";
 import { presentRecipeReview } from "./recipeReview";
 
 const REASON_LABELS = {
@@ -13,10 +14,12 @@ function reasonText(reasons = []) {
   return reasons.map((reason) => REASON_LABELS[reason] || reason).join(", ");
 }
 
-export default function RecipeReviewWorkspace({ branchId, document = null }) {
-  const [access, setAccess] = useState(null);
+export default function RecipeReviewWorkspace({ branchId, document = null, loadReview = loadRecipeReview }) {
+  const [access, setAccess] = useState(document ? null : { skipped: true });
+  const [remote, setRemote] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   useEffect(() => {
+    if (!document) return undefined;
     let active = true;
     fetchInventoryStaffAccess()
       .then((result) => {
@@ -28,29 +31,53 @@ export default function RecipeReviewWorkspace({ branchId, document = null }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [document]);
 
-  if (!access) return <p className="inv-empty">Checking manager access.</p>;
-  const view = presentRecipeReview({
-    document,
-    role: access.vaultRole,
-    branchIds: access.branchIds || [],
-    branchId,
-  });
+  useEffect(() => {
+    if (document) return undefined;
+    let active = true;
+    loadReview()
+      .then((result) => {
+        if (active) setRemote(result);
+      })
+      .catch(() => {
+        if (active) setRemote({ ok: false, reason: "forbidden" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [document, loadReview]);
+
+  const source = document || remote?.document || null;
+  if (!document && !remote) return <p className="inv-empty">Checking manager access.</p>;
+  if (!document && remote && !remote.ok) {
+    const message = remote.reason === "manager_required"
+      ? "Recipe review is limited to managers."
+      : remote.reason === "branch_isolated"
+        ? "Khobar recipe evidence stays inside the Khobar branch."
+        : remote.reason === "session_missing"
+          ? "Sign in is required before recipe evidence can be shown."
+          : "Recipe evidence is not available from the review service.";
+    return <p className="inv-empty">{message}</p>;
+  }
+  if (document && !access) return <p className="inv-empty">Checking manager access.</p>;
+  const view = document
+    ? presentRecipeReview({
+      document,
+      role: access.vaultRole,
+      branchIds: access.branchIds || [],
+      branchId,
+    })
+    : {
+      authorized: true,
+      reviewable: source.reviewable || [],
+      blocked: source.blocked || [],
+    };
   if (!view.authorized) {
     const message = view.reason === "manager_required"
       ? "Recipe review is limited to managers."
       : "Khobar recipe evidence stays inside the Khobar branch.";
     return <p className="inv-empty">{message}</p>;
-  }
-  if (!document) {
-    return (
-      <section aria-label="Recipe evidence review" data-testid="recipe-review-workspace">
-        <h2>Recipe evidence review</h2>
-        <p>74 Khobar recipes are reviewable evidence and 23 are blocked. Reviewable does not mean approved.</p>
-        <p>Line-level recipe evidence stays outside the client bundle until an authorized review service returns it.</p>
-      </section>
-    );
   }
 
   const recipes = [...view.reviewable, ...view.blocked];
