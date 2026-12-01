@@ -85,6 +85,7 @@ test("end-to-end readiness: proposal → verify → draft → reject unapproved 
     source: "synthetic_approved_fixture",
     recipe: {
       approved: true,
+      consumptionSource: "synthetic_approved_fixture",
       catalogueItemId: "cat-1",
       versionId: "v-syn",
       lines: [{ ingredientId: UUID, quantity: "9", unit: "Gm", unitCostMinor: 10 }],
@@ -94,6 +95,17 @@ test("end-to-end readiness: proposal → verify → draft → reject unapproved 
   });
   expect(synthetic.post).toBe(true);
   expect(synthetic.movements).toHaveLength(1);
+  expect(planEligibleKitchenConsumption({
+    source: "unknown",
+    recipe: {
+      approved: true,
+      catalogueItemId: "cat-1",
+      versionId: "v-syn",
+      lines: [{ ingredientId: UUID, quantity: "9", unit: "Gm", unitCostMinor: 10 }],
+    },
+    item: { id: "item-3", catalogueItemId: "cat-1", quantity: 1 },
+    triggerStatus: "preparing",
+  }).reason).toBe("consumption_source_untrusted");
 
   const stages = [
     { station: "kitchen", status: "complete" },

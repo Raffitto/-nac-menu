@@ -48,6 +48,21 @@ test("bulk verify does not auto-verify ambiguous identities", () => {
   expect(blocked.results[0].reason).toBe("ambiguous_sku");
 });
 
+test("concurrent verify of the same proposal conflicts under exclusive lock", async () => {
+  const proposalId = store.list({ status: "proposed" }).rows[1]?.proposalId
+    || store.list({ status: "proposed" }).rows[0]?.proposalId;
+  expect(proposalId).toBeTruthy();
+  const actor = { role: "branch_manager", email: "gm@nac.test", branchIds: ["khobar"] };
+  const results = await Promise.all([
+    Promise.resolve(store.decide({ proposalId, action: "verify", actor })),
+    Promise.resolve(store.decide({ proposalId, action: "verify", actor })),
+  ]);
+  const okCount = results.filter((row) => row.ok).length;
+  const conflict = results.some((row) => !row.ok && (row.reason === "proposal_conflict" || row.reason === "proposal_not_found"));
+  expect(okCount).toBe(1);
+  expect(conflict).toBe(true);
+});
+
 test("proposal API rejects waiters and forged roles", async () => {
   const request = new Request("http://local/ingredient-proposals", {
     method: "GET",

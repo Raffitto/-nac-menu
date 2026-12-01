@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAffogatoHandoffStore } from "./affogatoHandoffStore";
+import { createAffogatoHandoffStore, handoffFromDbRow } from "./affogatoHandoffStore";
 import { canAdvanceAffogatoStage } from "./affogatoHandoff";
 
 const dir = mkdtempSync(join(tmpdir(), "nac-handoff-"));
@@ -26,4 +26,11 @@ test("handoff is idempotent and required before Bar", () => {
     role: "barista",
     handoffConfirmed: store.get("item-1").confirmed,
   }).ok).toBe(true);
+  expect(handoffFromDbRow({
+    order_item_id: "item-1",
+    confirmed: true,
+    confirmed_by_role: "runner",
+    confirmed_at: "2026-12-02T00:00:00.000Z",
+    event: "kitchen_to_bar_runner_handoff",
+  })).toMatchObject({ orderItemId: "item-1", confirmed: true, confirmedByRole: "runner" });
 });
