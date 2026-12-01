@@ -19,6 +19,9 @@ test("a service PIN uses its own grant role and not a shared demo mailbox", () =
   expect(grantRoleForService("reception")).toBe("host");
   expect(grantRoleForService("bar")).toBe("barista");
   expect(grantRoleForService("kitchen")).toBe("kitchen");
+  expect(serviceActionAllowed("runner", "confirmAffogatoHandoff")).toBe(true);
+  expect(serviceActionAllowed("food_runner", "confirmAffogatoHandoff")).toBe(true);
+  expect(serviceActionAllowed("waiter", "confirmAffogatoHandoff")).toBe(false);
   const server = fs.readFileSync("scripts/local-restaurant/server.mjs", "utf8");
   const enroll = fs.readFileSync("scripts/local-restaurant/servicePinAuth.mjs", "utf8");
   expect(server).not.toContain("serviceGrantEmail");
@@ -78,6 +81,10 @@ test("service PIN roles cannot open management or another station's money", () =
   expect(serviceActionAllowed("kitchen", "setKitchenStatus")).toBe(true);
   expect(serviceActionAllowed("kitchen", "recordRefund")).toBe(false);
   expect(serviceActionAllowed("bar", "setItemStatus")).toBe(true);
+  expect(serviceActionAllowed("waiter", "routeItem")).toBe(false);
+  expect(serviceActionAllowed("cashier", "routeItem")).toBe(false);
+  expect(serviceActionAllowed("kitchen", "routeItem")).toBe(false);
+  expect(serviceActionAllowed("manager", "routeItem")).toBe(true);
   expect(serviceActionAllowed("cashier", "recordSimulatedPayment")).toBe(true);
   expect(serviceActionAllowed("cashier", "setKitchenStatus")).toBe(false);
   expect(serviceActionAllowed("reception", "reserve")).toBe(true);

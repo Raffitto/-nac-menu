@@ -9,6 +9,11 @@ import {
   loadEvidencePackage,
   readAuthoritativeEvidence,
 } from "./evidencePackage.js";
+import {
+  classifyEvidence003Rows,
+  exceptionStatusForManagers,
+  verifyEvidence003Package,
+} from "./evidence003.js";
 
 export { EVIDENCE_SHA256, SHARED_EVIDENCE_ROOT, readAuthoritativeEvidence };
 
@@ -85,6 +90,17 @@ export async function handleRecipeReviewRequest(request, {
     return reply(503, { ok: false, reason: evidence?.reason || "evidence_unavailable" });
   }
   const document = evidence.document || buildRecipeReviewDocument(evidence);
+  const evidence003 = verifyEvidence003Package();
+  const exceptionStatus = evidence003.ok
+    ? exceptionStatusForManagers(classifyEvidence003Rows(evidence003))
+    : {
+      workTask: "NAC-RECIPE-EVIDENCE-003",
+      verifiedHistorical: 0,
+      partialUnits: 0,
+      conversionConflicts: 0,
+      note: evidence003.reason || "evidence_003_unavailable",
+      operationallyApproved: false,
+    };
   return reply(200, {
     ok: true,
     operational: false,
@@ -93,6 +109,7 @@ export async function handleRecipeReviewRequest(request, {
     reviewable: document.reviewable,
     blocked: document.blocked,
     evidenceMode: evidence.mode || "shared_hub_masters",
+    exceptionStatus,
   });
 }
 

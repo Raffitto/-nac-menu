@@ -11,5 +11,9 @@ export async function loadRecipeReview(fetchImpl = fetch) {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) return { ok: false, status: response.status, reason: body.reason || "forbidden" };
-  return { ok: true, document: body };
+  return {
+    ok: true,
+    document: body,
+    exceptionStatus: body.exceptionStatus || null,
+  };
 }

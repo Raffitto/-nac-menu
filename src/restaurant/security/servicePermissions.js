@@ -26,6 +26,10 @@ const KITCHEN_ACTIONS = Object.freeze([
   "markServed",
 ]);
 
+const RUNNER_HANDOFF_ACTIONS = Object.freeze([
+  "confirmAffogatoHandoff",
+]);
+
 const FLOOR_ACTIONS = Object.freeze([
   "reserve",
   "seatParty",
@@ -61,10 +65,15 @@ function areaFor(action) {
 }
 
 const HOST_ONLY = new Set(["transferTable", "combineTables", "updateReservation", "cancelReservation"]);
+const ROUTING_ACTIONS = new Set(["routeItem", "assignItemStation", "createStation", "updateStation"]);
 
 export function serviceActionAllowed(role, action) {
   if (MANAGEMENT_ACTIONS.includes(action)) return false;
+  if (ROUTING_ACTIONS.has(action)) return ["supervisor", "manager", "administrator"].includes(role);
   if (HOST_ONLY.has(action) && !["host", "reception", "supervisor", "manager", "administrator"].includes(role)) return false;
+  if (RUNNER_HANDOFF_ACTIONS.includes(action)) {
+    return ["runner", "food_runner", "supervisor", "manager", "administrator"].includes(role);
+  }
   const areas = ROLE_AREAS[role];
   if (!areas) return false;
   const area = areaFor(action);

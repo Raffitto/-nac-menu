@@ -32,7 +32,7 @@ declare
   bar_exists boolean;
   existing public.restaurant_affogato_handoffs;
 begin
-  if p_role is null or p_role not in ('runner', 'manager', 'administrator', 'supervisor') then
+  if p_role is null or p_role not in ('runner', 'food_runner', 'manager', 'administrator', 'supervisor') then
     raise exception 'runner_required';
   end if;
   select * into item from public.restaurant_order_items where id = p_item_id for update;

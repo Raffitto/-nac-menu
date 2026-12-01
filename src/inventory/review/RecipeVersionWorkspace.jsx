@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { loadRecipeReview } from "./recipeReviewClient";
 import { loadIngredientProposals } from "./proposalClient";
+import { createRecipeDraft } from "./draftClient";
 import { evaluateDraftApprovalReadiness, proposeRecipeDraftVersion } from "./recipeDraftVersion";
 import { calculateRecipeEvidenceCost, classifyEvidenceCost, foodCostPercentage } from "./costIntelligence";
 
@@ -8,9 +9,11 @@ export default function RecipeVersionWorkspace({
   branchId = "khobar",
   loadReview = loadRecipeReview,
   loadMappings = loadIngredientProposals,
+  persistDraft = createRecipeDraft,
 }) {
   const [document, setDocument] = useState(null);
   const [mappings, setMappings] = useState({});
+  const [exceptionStatus, setExceptionStatus] = useState(null);
   const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -29,6 +32,7 @@ export default function RecipeVersionWorkspace({
         return;
       }
       setDocument(review.document);
+      setExceptionStatus(review.exceptionStatus || null);
       const map = {};
       for (const row of verified.ok ? verified.rows || [] : []) {
         const identity = row.identity || `${row.recordType}:${row.nativeFoodicsId}`;
@@ -54,11 +58,21 @@ export default function RecipeVersionWorkspace({
   const recipes = [...(document.reviewable || []), ...(document.blocked || [])];
   const selected = recipes.find((recipe) => recipe.productIdentity === selectedId) || null;
 
-  function draftSelected() {
+  async function draftSelected() {
     if (!selected) return;
     const lineMappings = {};
     for (const line of selected.lines || []) {
       if (mappings[line.ingredientIdentity]) lineMappings[line.ingredientIdentity] = mappings[line.ingredientIdentity];
+    }
+    const persisted = await persistDraft({
+      recipe: selected,
+      mappings: lineMappings,
+      effectiveFrom: effectiveFrom || null,
+    });
+    if (persisted?.ok && persisted.draft) {
+      setDraft(persisted.draft);
+      setMessage(`Draft ${persisted.draft.readiness || "saved"} (inactive, unapproved)`);
+      return;
     }
     const result = proposeRecipeDraftVersion({
       recipe: selected,
@@ -67,12 +81,12 @@ export default function RecipeVersionWorkspace({
       effectiveFrom: effectiveFrom || null,
     });
     if (!result.ok) {
-      setMessage(result.reason);
+      setMessage(persisted?.reason || result.reason);
       setDraft(null);
       return;
     }
     setDraft(result.draft);
-    setMessage(`Draft ${result.draft.readiness}`);
+    setMessage(`Draft ${result.draft.readiness} (local preview; API: ${persisted?.reason || "unavailable"})`);
   }
 
   const approval = draft
@@ -106,6 +120,13 @@ export default function RecipeVersionWorkspace({
       <h2>Recipe versions</h2>
       <p>Recovered recipes remain unapproved. Historical costs are not approved current costs. Drafts never post consumption.</p>
       <p>{document.counts?.reviewable || 0} reviewable. {document.counts?.blocked || 0} blocked. Verified mappings {Object.keys(mappings).length}.</p>
+      {exceptionStatus ? (
+        <p data-testid="exception-status">
+          Exceptions ({exceptionStatus.workTask}): verified historical {exceptionStatus.verifiedHistorical},
+          partial units {exceptionStatus.partialUnits} (not historically verified),
+          conversion conflicts {exceptionStatus.conversionConflicts} (still blocked).
+        </p>
+      ) : null}
       <h3>Reviewable evidence</h3>
       <ul>
         {(document.reviewable || []).map((recipe) => (

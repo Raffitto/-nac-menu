@@ -31,7 +31,7 @@ export function recordAffogatoHandoff({
   at = new Date().toISOString(),
 } = {}) {
   if (!orderItemId) return { ok: false, reason: "item_required" };
-  if (!["runner", "manager", "administrator", "supervisor"].includes(role)) {
+  if (!["runner", "food_runner", "manager", "administrator", "supervisor"].includes(role)) {
     return { ok: false, reason: "runner_required" };
   }
   return {

@@ -32,6 +32,12 @@ test("draft creation stays unapproved and never posts consumption", async () => 
           reviewable: [reviewable],
           blocked: [],
         },
+        exceptionStatus: {
+          workTask: "NAC-RECIPE-EVIDENCE-003",
+          verifiedHistorical: 1,
+          partialUnits: 161,
+          conversionConflicts: 17,
+        },
       })}
       loadMappings={async () => ({
         ok: true,
@@ -40,6 +46,22 @@ test("draft creation stays unapproved and never posts consumption", async () => 
           id: "uuid-ice",
           humanCode: "NAC-I-0009",
         }],
+      })}
+      persistDraft={async () => ({
+        ok: true,
+        draft: {
+          draftId: "draft:test",
+          readiness: "ready_for_explicit_approval",
+          blockers: [],
+          effectiveFrom: "2026-12-02",
+          active: false,
+          lines: reviewable.lines.map((line) => ({
+            ...line,
+            mappingStatus: "verified",
+            nacIngredientId: "uuid-ice",
+          })),
+        },
+        approval: { permitted: false, executed: false, consumptionEligible: false },
       })}
     />,
   );

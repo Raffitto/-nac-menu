@@ -82,11 +82,19 @@ export default function RecipeReviewWorkspace({ branchId, document = null, loadR
 
   const recipes = [...view.reviewable, ...view.blocked];
   const selected = recipes.find((recipe) => recipe.productIdentity === selectedId) || null;
+  const exceptionStatus = remote?.exceptionStatus || null;
   return (
     <section aria-label="Recipe evidence review" data-testid="recipe-review-workspace">
       <h2>Recipe evidence review</h2>
       <p>Reviewable evidence is not approved. No recipe is active and no inventory consumption is posted.</p>
       <p>{view.reviewable.length} reviewable Khobar recipes. {view.blocked.length} blocked recipes.</p>
+      {exceptionStatus ? (
+        <p data-testid="exception-status">
+          Exceptions ({exceptionStatus.workTask}): verified historical {exceptionStatus.verifiedHistorical},
+          partial units {exceptionStatus.partialUnits} (not historically verified),
+          conversion conflicts {exceptionStatus.conversionConflicts} (still blocked).
+        </p>
+      ) : null}
       <h3>Reviewable evidence</h3>
       <RecipeList recipes={view.reviewable} selectedId={selectedId} onSelect={setSelectedId} />
       <h3>Blocked recipes</h3>
