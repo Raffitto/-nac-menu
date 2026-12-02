@@ -22,6 +22,7 @@ import {
 import {
   formatServiceTime,
   guestName,
+  reasonText,
   serviceSlots,
   statusLabel,
 } from "./serviceShared";
@@ -63,6 +64,13 @@ function onServiceDate(reservation, serviceDate, today) {
 function coversOf(rows) {
   if (rows.some((row) => !Number.isFinite(row.partySize))) return null;
   return rows.reduce((sum, row) => sum + row.partySize, 0);
+}
+
+function coverInventoryLine(inventory, tables) {
+  const active = (tables || []).filter((row) => row && !row.removed && row.active !== false);
+  const allVerified = active.length > 0 && active.every((row) => row.capacity === "verified");
+  if (allVerified) return `Bookable covers ${inventory.remaining} of ${inventory.total}.`;
+  return `Operational estimate ${inventory.remaining} of ${inventory.total}. Not surveyed seating capacity.`;
 }
 
 export default function HostWorkspace({
@@ -617,6 +625,7 @@ export default function HostWorkspace({
   }
 
   async function saveWalk(kind) {
+    try {
     const party = Number(partySize);
     if (!Number.isFinite(party) || party < 1) {
       report("Enter a party size of at least 1.");
@@ -707,6 +716,9 @@ export default function HostWorkspace({
         setDrawer(true);
         report(`${result.guest.name} is ready to sit. Select an open table, then Seat this party.`);
       }
+    }
+    } catch (error) {
+      report(reasonText(error?.reason || "service_action_failed"));
     }
   }
 
@@ -1122,9 +1134,7 @@ export default function HostWorkspace({
             )}
           </div>
           {inventory.counted > 0 && (
-            <p className="desk-mode">
-              Operational estimate {inventory.remaining} of {inventory.total}. Not surveyed seating capacity.
-            </p>
+            <p className="desk-mode">{coverInventoryLine(inventory, state.tables)}</p>
           )}
           {mode === "move" && <p className="desk-mode">Choose the destination table.</p>}
           {khobar ? (
@@ -1218,7 +1228,7 @@ export default function HostWorkspace({
               </header>
               <p className="desk-field-label" id="party-size-label">Party size</p>
               {inventory.counted > 0 && inventory.counted >= state.tables.filter((row) => !row.removed && row.active !== false).length && (
-                <p>Operational estimate {inventory.remaining} of {inventory.total}. Not a surveyed seat count.</p>
+                <p>{coverInventoryLine(inventory, state.tables)}</p>
               )}
               <div className="desk-pills" role="group" aria-labelledby="party-size-label">
                 {["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].map((size) => (

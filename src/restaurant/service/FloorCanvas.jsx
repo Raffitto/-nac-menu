@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { guestName, reservationByTable, tableStatusLabel } from "./serviceShared";
 import { floorPhase } from "./seatingAdvice";
 import { KHOBAR_ZONES, clampZoom, placedTables } from "../layouts/khobarFloor";
 import { nudgePosition } from "./floorLayout";
+import { WORLD_HEIGHT, WORLD_WIDTH, separateTableTargets, tableFootprint, tableKey } from "./floorHitTargets";
 import { moveZone, moveZoneSegment, moveZoneVertex } from "./floorGeometry";
 
 export function capturePointer(target, pointerId) {
@@ -54,8 +55,8 @@ export default function FloorCanvas({
     }
     const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
     setView({
-      x: Math.max(12, (node.clientWidth - 760 * scale) / 2),
-      y: Math.max(12, (node.clientHeight - 980 * scale) / 2),
+      x: Math.max(4, (node.clientWidth - 760 * scale) / 2),
+      y: Math.max(4, (node.clientHeight - 980 * scale) / 2),
       scale,
     });
   }
@@ -68,8 +69,8 @@ export default function FloorCanvas({
       if (node.clientWidth < 40 || node.clientHeight < 40) return;
       const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
       setView({
-        x: Math.max(12, (node.clientWidth - 760 * scale) / 2),
-        y: Math.max(12, (node.clientHeight - 980 * scale) / 2),
+        x: Math.max(4, (node.clientWidth - 760 * scale) / 2),
+        y: Math.max(4, (node.clientHeight - 980 * scale) / 2),
         scale,
       });
     }
@@ -81,6 +82,10 @@ export default function FloorCanvas({
   }, [initialFit]);
   const source = tables?.length ? tables : placedTables({});
   const placed = source.filter((table) => showInactive || (table.active !== false && !table.removed));
+  const placedSignature = placed.map((table) => `${tableKey(table)}@${table.x},${table.y},${table.w},${table.h},${table.rotation}`).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature captures every field the separation reads
+  const targets = useMemo(() => separateTableTargets(placed), [placedSignature]);
+  const tethered = placed.filter((table) => targets.get(tableKey(table))?.displaced);
 
   function zoom(direction) {
     setView((current) => ({ ...current, scale: clampZoom(direction === "in" ? current.scale * 1.2 : current.scale / 1.2) }));
@@ -238,11 +243,25 @@ export default function FloorCanvas({
           {areas.map((area) => (
             <AreaBox key={area.id} area={area} onMove={onMoveArea} />
           ))}
+          {tethered.length > 0 && (
+            <svg className="kh-tethers" viewBox={`0 0 ${WORLD_WIDTH} ${WORLD_HEIGHT}`} aria-hidden="true">
+              {tethered.map((table) => {
+                const target = targets.get(tableKey(table));
+                return (
+                  <g key={tableKey(table)}>
+                    <line x1={target.anchorX} y1={target.anchorY} x2={target.x} y2={target.y} />
+                    <circle cx={target.anchorX} cy={target.anchorY} r="3" />
+                  </g>
+                );
+              })}
+            </svg>
+          )}
           {placed.map((table) => (
             <MapTable
               key={table.id || table.label}
               state={state}
               table={table}
+              target={targets.get(tableKey(table)) || null}
               pressed={selectedLabel === table.label}
               onSelect={onSelect}
               onMove={onMove}
@@ -451,7 +470,7 @@ function seatText(service) {
   return `${service.minSeats} to ${service.maxSeats} seats`;
 }
 
-function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize }) {
+function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize }) {
   const drag = useRef(null);
   const service = state.tables.find((row) => row.id === table.id)
     || state.tables.find((row) => row.label === table.label && !String(table.id || "").startsWith("layout-"))
@@ -470,6 +489,8 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, combin
   const combinedWith = service?.combinedWith
     ? state.tables.find((row) => row.id === service.combinedWith)?.label
     : null;
+
+  const footprint = tableFootprint(table);
 
   function commit(next, done = false) {
     if (next && onMove) onMove(table.label, { ...next, commit: done });
@@ -532,6 +553,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, combin
       data-label={table.label}
       data-x={table.x}
       data-y={table.y}
+      data-displaced={target?.displaced ? "true" : undefined}
       data-session={service?.sessionId || ""}
       data-combined-with={combinedWith || linkedLabels.join(",") || ""}
       data-service={service ? "true" : "false"}
@@ -544,13 +566,14 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, combin
         combinedWith ? `Combined with ${combinedWith}` : null,
         picked && combinePick ? "Selected" : null,
       ].filter(Boolean).join(". ")}
-      style={{ left: `${table.x}%`, top: `${table.y}%`, width: table.w ? `${Math.max(40, table.w * 10)}px` : undefined, height: table.h ? `${Math.max(40, table.h * 10)}px` : undefined, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)` }}
+      style={{ left: target ? `${(target.x / WORLD_WIDTH) * 100}%` : `${table.x}%`, top: target ? `${(target.y / WORLD_HEIGHT) * 100}%` : `${table.y}%`, width: `${footprint.w}px`, height: `${footprint.h}px`, minHeight: `${footprint.h}px`, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)` }}
       onClick={(event) => onSelect(table.label, event)}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}
       onKeyDown={onKeyDown}
     >
+      <span className="kh-upright" style={{ transform: `rotate(${-(Number(table.rotation) || 0)}deg)` }}>
       <span className="kh-num">{table.label}</span>
       {picked && combinePick ? <span className="kh-check" aria-hidden="true">✓</span> : null}
       {seated && (
@@ -562,6 +585,7 @@ function MapTable({ state, table, pressed, onSelect, onMove, hot, picked, combin
           </small>
         </span>
       )}
+      </span>
       {onResize && (
         <span
           className="kh-handle"

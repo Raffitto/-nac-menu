@@ -1056,12 +1056,22 @@
   border-radius: 16px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
 }
+.svc-live[data-hosted="1"] .svc-roles { display: none; }
+.svc-live[data-hosted="1"] .svc-workspace {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
 .desk-modal {
   position: relative;
-  width: min(560px, 100%);
-  max-height: min(720px, calc(100% - 8px));
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
   overflow: auto;
   padding: 16px;
+}
+@media (max-width: 1180px) {
+  .desk-shade { padding: 8px; align-items: stretch; }
+  .desk-modal { width: 100%; }
 }
 .desk-modal-actions { position: sticky; bottom: 0; padding-top: 8px; background: #1c242c; }
 .svc .desk-icon {
@@ -1119,6 +1129,9 @@
 .kh-outline,
 .kh-reference { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .kh-reference { object-fit: contain; }
+.kh-tethers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.kh-tethers line { stroke: rgba(215, 196, 163, 0.85); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.kh-tethers circle { fill: #d7c4a3; stroke: #161c22; stroke-width: 1; }
 .desk .kh-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1255,6 +1268,12 @@
 .kh-world[data-detail="0"] .kh-guest { display: none; }
 .desk .kh-table { width: 52px; height: 52px; min-height: 52px; }
 .desk .kh-num { font-size: 13px; font-weight: 700; }
+@media (min-width: 801px) {
+  .desk:not(.desk-waiter) .desk-floor { overflow-y: auto; }
+  .desk:not(.desk-waiter) .desk-floor .kh-floor-wrap { flex: 1 0 auto; }
+  .desk:not(.desk-waiter) .desk-floor .kh-viewport { flex: 0 0 auto; height: max(440px, 62vh); }
+}
+.kh-upright { display: grid; place-items: center; width: 100%; height: 100%; }
 .desk-overview {
   display: flex;
   flex-wrap: wrap;
