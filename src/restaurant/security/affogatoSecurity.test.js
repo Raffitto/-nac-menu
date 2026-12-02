@@ -595,6 +595,59 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
         results.demotedState = await call("/state", token);
         results.demotedAct = await call("/act", token, { action: "seatParty", payload: {} });
 
+        // Kitchen PIN calling setKitchenStatus with 'queued' MUST fail with status_invalid and preserve collected/delivered/finalized items.
+        const kSuffix = randomBytes(4).toString("hex");
+        const kEmpId = "synthetic-pin-kit-" + kSuffix + "@nac.test";
+        const kToken = "pin-kit-tok-" + randomBytes(16).toString("hex");
+        const kTokenHash = createHash("sha256").update(kToken).digest("hex");
+        const kGuestId = "91919191-9191-4191-8191-91919191" + kSuffix.slice(0, 4);
+        const kResId = "92929292-9292-4292-8292-92929292" + kSuffix.slice(0, 4);
+        const kSessId = "session-pin-q-" + kSuffix;
+        const kOrdId = "order-pin-q-" + kSuffix;
+        const kBillId = "bill-pin-q-" + kSuffix;
+        try {
+          await admin.query(
+            "insert into restaurant_staff_grants (email, branch_id, role, revoked_at) values ($1, 'khobar', 'kitchen', null)",
+            [kEmpId],
+          );
+          await admin.query(
+            "insert into restaurant_service_pins (employee_id, branch_id, role, pin_hash, pin_salt, locked_until, revoked_at) values ($1, 'khobar', 'kitchen', 'h', 's', null, null)",
+            [kEmpId],
+          );
+          await admin.query(
+            "insert into restaurant_service_sessions (token_hash, employee_id, branch_id, role, audience, mfa_verified, expires_at) values ($1, $2, 'khobar', 'kitchen', 'service', false, now() + interval '1 hour')",
+            [kTokenHash, kEmpId],
+          );
+          await admin.query("select set_config('request.jwt.claim.email', $1, false)", [empId]);
+          await admin.query("select set_config('nac.branch', 'khobar', false)");
+          await admin.query("select set_config('nac.tenant', coalesce(public.restaurant_branch_tenant('khobar'), 'nac-local'), false)");
+          await admin.query("insert into restaurant_tables (id, branch_id, label, active) values ($1, 'khobar', $2, true) on conflict (id) do nothing", ["khobar:pinq-" + kSuffix, "PINQ-" + kSuffix]);
+          await admin.query("insert into restaurant_guests (id, branch_id, name) values ($1, 'khobar', 'PIN Queue Guest') on conflict (id) do nothing", [kGuestId]);
+          await admin.query("insert into restaurant_reservations (id, branch_id, guest_id, party_size, status, table_id, revision) values ($1, 'khobar', $2, 2, 'seated', $3, 0)", [kResId, kGuestId, "khobar:pinq-" + kSuffix]);
+          await admin.query("insert into restaurant_sessions (id, branch_id, reservation_id, table_id, status) values ($1, 'khobar', $2, $3, 'open')", [kSessId, kResId, "khobar:pinq-" + kSuffix]);
+          await admin.query("insert into restaurant_orders (id, session_id, branch_id, status) values ($1, $2, 'khobar', 'open')", [kOrdId, kSessId]);
+          await admin.query("insert into restaurant_bills (id, session_id, branch_id, status, finalized_at) values ($1, $2, 'khobar', 'closed_paid', now())", [kBillId, kSessId]);
+          const kStation = (await admin.query("select id from restaurant_stations where branch_id = 'khobar' and code = 'kitchen' and active = true limit 1")).rows[0];
+          const kItem = (await admin.query(
+            "select id from restaurant_submit_priced_item($1, 'olives-pinq', 'Olives', 1, null, null, 'pinq', 1600, '[]'::jsonb, 1600, 1600, 'SAR', null, $2)",
+            [kOrdId, kStation.id],
+          )).rows[0];
+          await admin.query("update restaurant_order_items set status = 'served', collected_at = now(), delivered_at = now(), bill_id = $2 where id = $1", [kItem.id, kBillId]);
+          results.pinKitchenQueued = await call("/act", kToken, { action: "setKitchenStatus", payload: [kOrdId, "queued"] });
+          results.pinKitchenItemStatus = (await admin.query("select status from restaurant_order_items where id = $1", [kItem.id])).rows[0]?.status;
+        } finally {
+          await admin.query("delete from restaurant_order_items where order_id = $1", [kOrdId]).catch(() => {});
+          await admin.query("delete from restaurant_bills where id = $1", [kBillId]).catch(() => {});
+          await admin.query("delete from restaurant_orders where id = $1", [kOrdId]).catch(() => {});
+          await admin.query("delete from restaurant_sessions where id = $1", [kSessId]).catch(() => {});
+          await admin.query("delete from restaurant_reservations where id = $1", [kResId]).catch(() => {});
+          await admin.query("delete from restaurant_guests where id = $1", [kGuestId]).catch(() => {});
+          await admin.query("delete from restaurant_tables where id = $1", ["khobar:pinq-" + kSuffix]).catch(() => {});
+          await admin.query("delete from restaurant_service_sessions where token_hash = $1", [kTokenHash]).catch(() => {});
+          await admin.query("delete from restaurant_service_pins where employee_id = $1", [kEmpId]).catch(() => {});
+          await admin.query("delete from restaurant_staff_grants where email = $1", [kEmpId]).catch(() => {});
+        }
+
         process.stdout.write(JSON.stringify(results));
       } finally {
         await admin.query("delete from restaurant_service_sessions where token_hash = $1", [tokenHash]).catch(() => {});
@@ -632,5 +685,7 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
     expect(out.lockedAct).toEqual({ status: 403, body: { ok: false, reason: "pin_locked", paymentCaptured: false } });
     expect(out.demotedState).toEqual({ status: 403, body: { ok: false, reason: "role_forbidden", paymentCaptured: false } });
     expect(out.demotedAct).toEqual({ status: 403, body: { ok: false, reason: "role_forbidden", paymentCaptured: false } });
+    expect(out.pinKitchenQueued).toEqual({ status: 400, body: { ok: false, reason: "status_invalid" } });
+    expect(out.pinKitchenItemStatus).toBe("served");
   });
 });

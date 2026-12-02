@@ -10,6 +10,7 @@ import {
   BRANCHES,
   buildOrderMenu,
   emptyScreen,
+  mappedReasonText,
   reasonText,
 } from "./serviceShared";
 import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
@@ -297,7 +298,7 @@ export default function ServiceShell({
       const result = await devDemoLogin(account.email, account.role);
       if (stop) return;
       if (!result?.ok || !result.token) {
-        setBanner(reasonText(result?.reason || "sign_in_failed"));
+        setBanner(mappedReasonText(result?.reason, "Sign in failed."));
         return;
       }
       setDevToken(result.token);
@@ -419,7 +420,7 @@ export default function ServiceShell({
     try {
       const options = await devJson("/passkey/login/options", { email: devEmail });
       if (!options.challenge) {
-        setBanner(reasonText(options.reason || "passkey_not_registered"));
+        setBanner(mappedReasonText(options.reason, "Passkey sign-in is not available for that staff member."));
         return;
       }
       const credential = await startAuthentication({ optionsJSON: options });
@@ -429,7 +430,7 @@ export default function ServiceShell({
         response: credential,
       });
       if (!result?.ok) {
-        setBanner(reasonText(result?.reason || "sign_in_failed"));
+        setBanner(mappedReasonText(result?.reason, "Passkey sign-in failed."));
         return;
       }
       setDevToken(result.token);
@@ -464,7 +465,7 @@ export default function ServiceShell({
       }
       const result = await devDemoLogin(account.email, account.role);
       if (!result?.ok || !result.token) {
-        setBanner(reasonText(result?.reason || "sign_in_failed"));
+        setBanner(mappedReasonText(result?.reason, "Sign in failed."));
         return;
       }
       setDevToken(result.token);
@@ -504,7 +505,7 @@ export default function ServiceShell({
     }
     const result = await devLogin(email, password, next);
     if (!result?.ok) {
-      setBanner(reasonText(result?.reason || "sign_in_failed"));
+      setBanner(mappedReasonText(result?.reason, "Sign in failed. Use the local development password from scripts/local-restaurant/.env."));
       return;
     }
     setDevToken(result.token);
@@ -566,7 +567,7 @@ export default function ServiceShell({
               deviceSecret: String(data.get("deviceSecret") || ""),
             });
             if (!result?.ok || result.audience !== "service") {
-              setBanner(reasonText(result?.reason || "pin_rejected"));
+              setBanner(mappedReasonText(result?.reason, "Service PIN was rejected."));
               return;
             }
             setDevToken(result.token);
@@ -692,11 +693,10 @@ export default function ServiceShell({
             return;
           }
           if (!result?.ok || !result.state) {
-            setBanner(result?.reason === "sign_in_required"
-              ? "Sign in to NAC OS first. The restaurant does not use a separate password."
-              : result?.reason
-                ? reasonText(result.reason)
-                : "The restaurant service did not respond. Counts are not shown.");
+            setBanner(mappedReasonText(
+              result?.reason,
+              "The restaurant service did not respond. Counts are not shown.",
+            ));
             return;
           }
           setServiceLoaded(true);
@@ -730,7 +730,7 @@ export default function ServiceShell({
           setDevPassword(password);
           const result = await devLogin(email, password, email.startsWith("host.riyadh") ? "host" : email.split(".")[0]);
           if (!result?.ok) {
-            setBanner(reasonText(result?.reason || "sign_in_failed"));
+            setBanner(mappedReasonText(result?.reason, "Sign in failed. Use the local development password from scripts/local-restaurant/.env."));
             return;
           }
           setDevToken(result.token);

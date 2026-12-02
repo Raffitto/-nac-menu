@@ -3,6 +3,7 @@ import {
   dedupeTickets,
   discountExplanation,
   formatElapsed,
+  mappedReasonText,
   openSessionForTable,
   paymentCall,
   reasonText,
@@ -81,4 +82,7 @@ test("simulated payments and discount permission stay on the shared contract", (
   expect(serviceSlots()).toContain("19:30");
   expect(serviceSlots()).toContain("08:00");
   expect(reasonText("shift_not_open")).toMatch(/shift/i);
+  expect(mappedReasonText("branch_forbidden", "Fixed sign-in error.")).toMatch(/not granted for this branch/i);
+  expect(mappedReasonText("error_password_authentication_failed_for_user_postgres", "The restaurant service did not respond. Counts are not shown."))
+    .toBe("The restaurant service did not respond. Counts are not shown.");
 });

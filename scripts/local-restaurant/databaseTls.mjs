@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { assertStagingDatabaseUrl } from "../../src/restaurant/security/stagingTarget.js";
+import { assertStagingDatabaseUrl, containsProductionProjectRef } from "../../src/restaurant/security/stagingTarget.js";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const INSECURE_SSLMODES = new Set(["disable", "allow", "prefer", "no-verify"]);
@@ -48,6 +48,7 @@ function configuredCa(env) {
  * because the pool receives explicit fields instead of the connection string.
  */
 export function restaurantPoolConfig(databaseUrl, env = process.env) {
+  if (containsProductionProjectRef(databaseUrl)) throw new DatabaseTargetError("production_database");
   const parsed = parseDatabaseUrl(databaseUrl);
   const host = parsed.hostname;
   const base = {
@@ -56,12 +57,14 @@ export function restaurantPoolConfig(databaseUrl, env = process.env) {
     database: decodeURIComponent(parsed.pathname.replace(/^\//, "")) || undefined,
     user: decodeURIComponent(parsed.username || "") || undefined,
     password: decodeURIComponent(parsed.password || "") || undefined,
+    options: "",
   };
   if (isLoopbackDatabaseHost(host)) return { profile: "local", config: { ...base, ssl: false } };
 
   const target = assertStagingDatabaseUrl(databaseUrl);
   if (!target.ok) throw new DatabaseTargetError(target.reason);
   if (env.NODE_TLS_REJECT_UNAUTHORIZED === "0") throw new DatabaseTargetError("database_tls_insecure");
+  if (String(env.PGOPTIONS || "").trim()) throw new DatabaseTargetError("database_options_forbidden");
   const sslmode = String(parsed.searchParams.get("sslmode") || "").toLowerCase();
   const sslFlag = String(parsed.searchParams.get("ssl") || "").toLowerCase();
   if (INSECURE_SSLMODES.has(sslmode) || INSECURE_SSL_FLAGS.has(sslFlag)) {

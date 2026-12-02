@@ -70,27 +70,38 @@ export function emptyScreen() {
   };
 }
 
+export const REASON_MESSAGES = Object.freeze({
+  password_required: "Enter the local development password, then Sign in.",
+  sign_in_failed: "Sign in failed. Use the local development password from scripts/local-restaurant/.env.",
+  demo_session_local_only: "Passwordless demo sign-in is only available on this computer.",
+  demo_account_unknown: "That staff member is not a local demo account.",
+  rate_limited: "Too many sign-in attempts. Wait a minute and try again.",
+  service_unavailable: "Restaurant API unreachable. Use Demo NAC OS.command so the UI talks to port 4197, not a stale tab.",
+  branch_forbidden: "That staff role is not granted for this branch.",
+  role_forbidden: "This action needs the kitchen or manager role.",
+  discount_request_not_found: "That discount request is no longer waiting for approval.",
+  outstanding_balance: "This guest still has an unpaid bill. Settle it in Cashier before marking Left.",
+  kitchen_open: "Kitchen tickets are still open. Finish or cancel them before marking Left.",
+  table_unavailable: "That table was just seated. Choose another open table.",
+  service_action_failed: "That action could not be completed. Nothing was saved.",
+  price_unresolved: "A price on this check is unresolved, so the table cannot be released.",
+  station_not_on_ticket: "That station has no items on this ticket.",
+  pilot_disabled: "Restaurant Pilot Mode is off. Launch with LOCAL_RESTAURANT_DEMO=1 for the local demo.",
+  shift_not_open: "No shift is open yet. A manager must open the shift before recording payments.",
+  sign_in_required: "Sign in to NAC OS first. The restaurant does not use a separate password.",
+});
+
+export function mappedReasonText(reason, fallback = "Sign in failed.") {
+  if (reason && Object.prototype.hasOwnProperty.call(REASON_MESSAGES, reason)) {
+    return REASON_MESSAGES[reason];
+  }
+  return fallback;
+}
+
 export function reasonText(reason) {
-  const messages = {
-    password_required: "Enter the local development password, then Sign in.",
-    sign_in_failed: "Sign in failed. Use the local development password from scripts/local-restaurant/.env.",
-    demo_session_local_only: "Passwordless demo sign-in is only available on this computer.",
-    demo_account_unknown: "That staff member is not a local demo account.",
-    rate_limited: "Too many sign-in attempts. Wait a minute and try again.",
-    service_unavailable: "Restaurant API unreachable. Use Demo NAC OS.command so the UI talks to port 4197, not a stale tab.",
-    branch_forbidden: "That staff role is not granted for this branch.",
-    role_forbidden: "This action needs the kitchen or manager role.",
-    discount_request_not_found: "That discount request is no longer waiting for approval.",
-    outstanding_balance: "This guest still has an unpaid bill. Settle it in Cashier before marking Left.",
-    kitchen_open: "Kitchen tickets are still open. Finish or cancel them before marking Left.",
-    table_unavailable: "That table was just seated. Choose another open table.",
-    service_action_failed: "That action could not be completed. Nothing was saved.",
-    price_unresolved: "A price on this check is unresolved, so the table cannot be released.",
-    station_not_on_ticket: "That station has no items on this ticket.",
-    pilot_disabled: "Restaurant Pilot Mode is off. Launch with LOCAL_RESTAURANT_DEMO=1 for the local demo.",
-    shift_not_open: "No shift is open yet. A manager must open the shift before recording payments.",
-  };
-  if (messages[reason]) return messages[reason];
+  if (reason && Object.prototype.hasOwnProperty.call(REASON_MESSAGES, reason)) {
+    return REASON_MESSAGES[reason];
+  }
   const text = String(reason || "unknown").replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

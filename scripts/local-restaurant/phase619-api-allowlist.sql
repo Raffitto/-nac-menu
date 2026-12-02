@@ -171,8 +171,7 @@ grant update (
   merged_into, notes, preferences, retired_at, seating_preference, service_recovery, vip
 ) on public.restaurant_guests to nac_restaurant_api;
 grant update (
-  category_name, channel_name, collected_at, collected_by, course, course_source,
-  delivered_at, delivered_by
+  category_name, channel_name, course, course_source
 ) on public.restaurant_order_items to nac_restaurant_api;
 grant update (duration_minutes, guest_id, service_time, source) on public.restaurant_reservations to nac_restaurant_api;
 grant update (verified_seats) on public.restaurant_tables to nac_restaurant_api;

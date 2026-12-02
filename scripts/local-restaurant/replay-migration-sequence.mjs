@@ -138,13 +138,30 @@ psql("postgres", `drop database if exists ${database}`);
   const statusUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status', 'update')");
   const statusAtUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status_at', 'update')");
   const collectedUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'collected_at', 'update')");
-  if (statusUpdatePriv !== "f" || statusAtUpdatePriv !== "f") throw new Error(`api role retained direct status update (${statusUpdatePriv},${statusAtUpdatePriv})`);
-  if (collectedUpdatePriv !== "t") throw new Error(`api role lost collected_at update (${collectedUpdatePriv})`);
+  const collectedByUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'collected_by', 'update')");
+  const deliveredUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'delivered_at', 'update')");
+  const deliveredByUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'delivered_by', 'update')");
+  if (
+    statusUpdatePriv !== "f"
+    || statusAtUpdatePriv !== "f"
+    || collectedUpdatePriv !== "f"
+    || collectedByUpdatePriv !== "f"
+    || deliveredUpdatePriv !== "f"
+    || deliveredByUpdatePriv !== "f"
+  ) {
+    throw new Error(`api role retained direct order_item column update (${statusUpdatePriv},${statusAtUpdatePriv},${collectedUpdatePriv},${collectedByUpdatePriv},${deliveredUpdatePriv},${deliveredByUpdatePriv})`);
+  }
+  const setOrderFn = query(database, "select pg_get_functiondef('public.restaurant_set_order_status(text,text)'::regprocedure)");
+  if (setOrderFn.includes("'queued'")) {
+    throw new Error("restaurant_set_order_status still permits queued");
+  }
   const recallPub = query(database, "select has_function_privilege('public', 'public.restaurant_recall_order_item(uuid)', 'execute')");
   const recallApi = query(database, "select has_function_privilege('nac_restaurant_api', 'public.restaurant_recall_order_item(uuid)', 'execute')");
   if (recallPub !== "f" || recallApi !== "t") throw new Error(`recall RPC grants unexpected (pub=${recallPub}, api=${recallApi})`);
   for (const fnSig of [
     "public.restaurant_recall_order_item(uuid)",
+    "public.restaurant_collect_order_item(uuid)",
+    "public.restaurant_deliver_order_item(uuid)",
     "public.restaurant_set_station_status(text,text,text)",
     "public.restaurant_set_item_status(uuid,text)",
     "public.restaurant_set_order_status(text,text)",
@@ -152,6 +169,9 @@ psql("postgres", `drop database if exists ${database}`);
   ]) {
     if (query(database, `select has_function_privilege('public', '${fnSig}', 'execute')`) !== "f") {
       throw new Error(`public can execute ${fnSig}`);
+    }
+    if (query(database, `select has_function_privilege('nac_restaurant_api', '${fnSig}', 'execute')`) !== "t") {
+      throw new Error(`nac_restaurant_api cannot execute ${fnSig}`);
     }
     if (anon === "1" && query(database, `select has_function_privilege('anon', '${fnSig}', 'execute')`) !== "f") {
       throw new Error(`anon can execute ${fnSig}`);

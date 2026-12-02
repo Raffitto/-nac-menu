@@ -195,23 +195,39 @@ test("phase625 revokes direct status updates and enforces recall RPC authorizati
         has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status', 'update') as status_upd,
         has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status_at', 'update') as status_at_upd,
         has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'collected_at', 'update') as collected_upd,
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'collected_by', 'update') as collected_by_upd,
         has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'delivered_at', 'update') as delivered_upd,
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'delivered_by', 'update') as delivered_by_upd,
         has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'course', 'update') as course_upd,
         has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'channel_name', 'update') as channel_upd,
         has_function_privilege('public', 'public.restaurant_recall_order_item(uuid)', 'execute') as pub_recall,
         has_function_privilege('nac_restaurant_api', 'public.restaurant_recall_order_item(uuid)', 'execute') as api_recall,
+        has_function_privilege('public', 'public.restaurant_collect_order_item(uuid)', 'execute') as pub_collect,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_collect_order_item(uuid)', 'execute') as api_collect,
+        has_function_privilege('public', 'public.restaurant_deliver_order_item(uuid)', 'execute') as pub_deliver,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_deliver_order_item(uuid)', 'execute') as api_deliver,
+        has_function_privilege('public', 'public.restaurant_set_order_status(text,text)', 'execute') as pub_order_status,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_set_order_status(text,text)', 'execute') as api_order_status,
         has_table_privilege('nac_restaurant_api', 'public.inventory_ingredient_mapping_proposals', 'select') as prop_sel,
         has_table_privilege('nac_restaurant_api', 'public.inventory_ingredient_mapping_audit', 'select') as audit_sel
     `);
     expect(privs.rows[0]).toEqual({
       status_upd: false,
       status_at_upd: false,
-      collected_upd: true,
-      delivered_upd: true,
+      collected_upd: false,
+      collected_by_upd: false,
+      delivered_upd: false,
+      delivered_by_upd: false,
       course_upd: true,
       channel_upd: true,
       pub_recall: false,
       api_recall: true,
+      pub_collect: false,
+      api_collect: true,
+      pub_deliver: false,
+      api_deliver: true,
+      pub_order_status: false,
+      api_order_status: true,
       prop_sel: false,
       audit_sel: false,
     });
@@ -220,10 +236,16 @@ test("phase625 revokes direct status updates and enforces recall RPC authorizati
       const exists = await admin.query("select 1 from pg_roles where rolname = $1", [roleName]);
       if (exists.rowCount) {
         const denied = await admin.query(
-          `select has_function_privilege($1, 'public.restaurant_recall_order_item(uuid)', 'execute') as r`,
+          `select
+             has_function_privilege($1, 'public.restaurant_recall_order_item(uuid)', 'execute') as r,
+             has_function_privilege($1, 'public.restaurant_collect_order_item(uuid)', 'execute') as c,
+             has_function_privilege($1, 'public.restaurant_deliver_order_item(uuid)', 'execute') as d,
+             has_function_privilege($1, 'public.restaurant_set_order_status(text,text)', 'execute') as o,
+             has_function_privilege($1, 'public.restaurant_set_item_status(uuid,text)', 'execute') as i,
+             has_function_privilege($1, 'public.restaurant_confirm_affogato_handoff(uuid,text)', 'execute') as h`,
           [roleName],
         );
-        expect(denied.rows[0].r).toBe(false);
+        expect(denied.rows[0]).toEqual({ r: false, c: false, d: false, o: false, i: false, h: false });
       }
     }
 
@@ -290,12 +312,45 @@ test("phase625 revokes direct status updates and enforces recall RPC authorizati
     await admin.query("update restaurant_order_items set status = 'preparing', bill_id = $2 where id = $1", [kItem.id, billOpenId]);
     await admin.query("update restaurant_order_items set status = 'ready', bill_id = $2 where id = $1", [bItem.id, billOpenId]);
 
-    await admin.query("savepoint as_api");
+    const expectApiDenied = async (sql, params) => {
+      await admin.query("savepoint as_api_neg");
+      await admin.query("set local role nac_restaurant_api");
+      await expect(admin.query(sql, params)).rejects.toThrow(/permission denied/i);
+      await admin.query("rollback to savepoint as_api_neg");
+    };
+    await expectApiDenied("update public.restaurant_order_items set status = 'queued' where id = $1", [kItem.id]);
+    await expectApiDenied("update public.restaurant_order_items set collected_at = null, collected_by = null where id = $1", [kItem.id]);
+    await expectApiDenied("update public.restaurant_order_items set delivered_at = null, delivered_by = null where id = $1", [kItem.id]);
+
+    await admin.query("savepoint as_api_order_status");
     await admin.query("set local role nac_restaurant_api");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('request.jwt.claim.email', 'kitchen.khobar@nac.test', true)");
     await expect(
-      admin.query("update public.restaurant_order_items set status = 'queued' where id = $1", [kItem.id]),
-    ).rejects.toThrow(/permission denied/i);
-    await admin.query("rollback to savepoint as_api");
+      admin.query("select public.restaurant_set_order_status($1, 'queued')", [ordId]),
+    ).rejects.toThrow(/status_invalid/);
+    await admin.query("rollback to savepoint as_api_order_status");
+
+    // Monotonic collection and delivery RPCs stamp NULL -> now() and never clear back to NULL
+    await admin.query("savepoint mono_collect");
+    await admin.query("update restaurant_order_items set status = 'ready' where id = $1", [kItem.id]);
+    await admin.query("set local role nac_restaurant_api");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('request.jwt.claim.email', 'waiter.khobar@nac.test', true)");
+    expect((await admin.query("select public.restaurant_collect_order_item($1) as ok", [kItem.id])).rows[0].ok).toBe(true);
+    expect((await admin.query("select public.restaurant_collect_order_item($1) as ok", [kItem.id])).rows[0].ok).toBe(false);
+    expect((await admin.query("select public.restaurant_deliver_order_item($1) as ok", [kItem.id])).rows[0].ok).toBe(true);
+    expect((await admin.query("select public.restaurant_deliver_order_item($1) as ok", [kItem.id])).rows[0].ok).toBe(false);
+    await admin.query("reset role");
+    const monoRow = (await admin.query(
+      "select collected_at, collected_by, delivered_at, delivered_by from restaurant_order_items where id = $1",
+      [kItem.id],
+    )).rows[0];
+    expect(monoRow.collected_at).toBeTruthy();
+    expect(monoRow.collected_by).toBe("waiter.khobar@nac.test");
+    expect(monoRow.delivered_at).toBeTruthy();
+    expect(monoRow.delivered_by).toBe("waiter.khobar@nac.test");
+    await admin.query("rollback to savepoint mono_collect");
 
     const expectRecallError = async (email, branch, itemId, pattern) => {
       await admin.query("savepoint recall_neg");

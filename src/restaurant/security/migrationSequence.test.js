@@ -31,7 +31,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(phase619).not.toMatch(/delivered_at,\s*delivered_by,\s*status,\s*status_at/);
   const phase625 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase625-recall-rpc.sql"), "utf8");
   expect(phase625).toContain("restaurant_recall_order_item(p_item_id uuid)");
-  expect(phase625).toContain("revoke update (status, status_at) on public.restaurant_order_items from nac_restaurant_api");
+  expect(phase625).toContain("revoke update (status, status_at, collected_at, collected_by, delivered_at, delivered_by) on public.restaurant_order_items from nac_restaurant_api");
   const devAccess = fs.readFileSync(
     process.env.LOCAL_RESTAURANT_MIGRATIONS
       ? `${process.env.LOCAL_RESTAURANT_MIGRATIONS}/20261109211000_restaurant_dev_access.sql`

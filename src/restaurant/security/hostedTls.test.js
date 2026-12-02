@@ -9,7 +9,7 @@ import path from "path";
 import tls from "tls";
 import pg from "pg";
 import { restaurantPoolConfig } from "../../../scripts/local-restaurant/databaseTls.mjs";
-import { PRODUCTION_PROJECT_REF, assertStagingDatabaseUrl } from "./stagingTarget";
+import { PRODUCTION_PROJECT_REF, assertStagingDatabaseUrl, assertStagingSupabaseUrl } from "./stagingTarget";
 
 const STAGING_HOST = "db.stagingtestref.supabase.co";
 const HOSTED_URL = `postgresql://nac_restaurant_api:pw@${STAGING_HOST}:5432/postgres`;
@@ -141,6 +141,8 @@ describe("hosted PostgreSQL TLS verification", () => {
       expect(() => restaurantPoolConfig(`${HOSTED_URL}?${query}`, {})).toThrow("database_tls_insecure");
     }
     expect(() => restaurantPoolConfig(HOSTED_URL, { NODE_TLS_REJECT_UNAUTHORIZED: "0" })).toThrow("database_tls_insecure");
+    expect(() => restaurantPoolConfig(HOSTED_URL, { PGOPTIONS: "-c search_path=public" })).toThrow("database_options_forbidden");
+    expect(restaurantPoolConfig(HOSTED_URL, {}).config.options).toBe("");
   });
 
   test("sslmode=require in the URL still verifies the certificate", () => {
@@ -179,10 +181,16 @@ describe("staging target guard on the hosted path", () => {
     const byHost = `postgresql://nac_restaurant_api:pw@db.${PRODUCTION_PROJECT_REF}.supabase.co:5432/postgres`;
     const byPoolerUser = `postgresql://nac_restaurant_api.${PRODUCTION_PROJECT_REF}:pw@aws-0-eu-central-1.pooler.supabase.com:6543/postgres`;
     const upper = byHost.replace(PRODUCTION_PROJECT_REF, PRODUCTION_PROJECT_REF.toUpperCase());
-    for (const url of [byHost, byPoolerUser, upper]) {
+    const encodedHost = `postgresql://nac_restaurant_api:pw@db.%7a${PRODUCTION_PROJECT_REF.slice(1)}.supabase.co:5432/postgres`;
+    const encodedPoolerUser = `postgresql://nac_restaurant_api.%7a${PRODUCTION_PROJECT_REF.slice(1)}:pw@aws-0-eu-central-1.pooler.supabase.com:6543/postgres`;
+    const doubleEncodedHost = `postgresql://nac_restaurant_api:pw@db.%257a${PRODUCTION_PROJECT_REF.slice(1)}.supabase.co:5432/postgres`;
+    for (const url of [byHost, byPoolerUser, upper, encodedHost, encodedPoolerUser, doubleEncodedHost]) {
       expect(assertStagingDatabaseUrl(url)).toEqual({ ok: false, reason: "production_database" });
       expect(() => restaurantPoolConfig(url, {})).toThrow("production_database");
     }
+    expect(assertStagingSupabaseUrl(`https://${PRODUCTION_PROJECT_REF}.supabase.co`).reason).toBe("production_database");
+    expect(assertStagingSupabaseUrl(`https://%7a${PRODUCTION_PROJECT_REF.slice(1)}.supabase.co`).reason).toBe("production_database");
+    expect(assertStagingSupabaseUrl("https://stagingtestref.supabase.co")).toEqual({ ok: true });
     expect(PRODUCTION_PROJECT_REF).toBe("zeyhvjuraqnlbdycgrme");
   });
 
@@ -250,7 +258,9 @@ describe("source and build contain no TLS bypass", () => {
   test("the hosted function enforces the staging target and refuses the TLS override", () => {
     const entry = fs.readFileSync(path.resolve("netlify/functions/restaurant.mjs"), "utf8");
     expect(entry).toContain("assertStagingDatabaseUrl(databaseUrl)");
+    expect(entry).toContain("assertStagingSupabaseUrl(supabaseUrl)");
     expect(entry).toContain("PRODUCTION_PROJECT_REF");
     expect(entry).toContain('setting("NODE_TLS_REJECT_UNAUTHORIZED") === "0"');
+    expect(entry).toContain('setting("PGOPTIONS").trim()');
   });
 });

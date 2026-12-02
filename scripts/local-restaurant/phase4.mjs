@@ -101,21 +101,16 @@ export async function handlePhase4(client, session, body) {
     });
     if (!decision.ok) return decision;
     if (body.step === "collect") {
+      await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
       const marked = await client.query(
-        `update restaurant_order_items
-         set collected_at = now(), collected_by = $3
-         where id = $1 and branch_id = $2 and status = 'ready' and collected_at is null
-         returning id`,
-        [body.itemId, branchId, session.email],
+        "select public.restaurant_collect_order_item($1) as recorded",
+        [body.itemId],
       );
-      if (!marked.rowCount) return { ok: false, reason: "already_collected", financialWrites: 0 };
+      if (!marked.rows[0]?.recorded) return { ok: false, reason: "already_collected", financialWrites: 0 };
     } else if (body.step === "deliver") {
+      await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
       await client.query("select restaurant_set_item_status($1, 'served')", [body.itemId]);
-      await client.query(
-        `update restaurant_order_items set delivered_at = now(), delivered_by = $3
-         where id = $1 and branch_id = $2 and delivered_at is null`,
-        [body.itemId, branchId, session.email],
-      );
+      await client.query("select public.restaurant_deliver_order_item($1)", [body.itemId]);
     } else {
       await client.query("savepoint phase4_recall");
       try {

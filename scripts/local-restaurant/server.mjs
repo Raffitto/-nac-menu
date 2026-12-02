@@ -1559,6 +1559,9 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [grant.branch_id],
     )).rows[0]?.role || grant.role;
     if (action === "setKitchenStatus") {
+      if (!["accepted", "preparing", "ready", "cancelled"].includes(status)) {
+        throw new Error("status_invalid");
+      }
       if (!["kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"].includes(actorRole)) {
         throw new Error("role_forbidden");
       }
