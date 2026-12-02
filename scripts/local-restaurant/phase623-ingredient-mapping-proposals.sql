@@ -5,7 +5,7 @@ create table if not exists public.inventory_ingredient_mapping_proposals (
   id uuid primary key default gen_random_uuid(),
   record_type text not null,
   native_foodics_id text not null,
-  nac_ingredient_id uuid references public.inventory_ingredients(id),
+  nac_ingredient_id uuid,
   human_code text,
   status text not null check (status in ('proposed', 'verified', 'rejected')),
   confidence text not null check (confidence in ('high', 'medium', 'low', 'none')),
@@ -18,6 +18,21 @@ create table if not exists public.inventory_ingredient_mapping_proposals (
   created_at timestamptz not null default now(),
   unique (record_type, native_foodics_id)
 );
+
+do $fk$
+begin
+  if to_regclass('public.inventory_ingredients') is not null
+     and not exists (
+       select 1 from pg_constraint
+       where conname = 'inventory_ingredient_mapping_proposals_nac_ingredient_id_fkey'
+         and conrelid = 'public.inventory_ingredient_mapping_proposals'::regclass
+     ) then
+    alter table public.inventory_ingredient_mapping_proposals
+      add constraint inventory_ingredient_mapping_proposals_nac_ingredient_id_fkey
+      foreign key (nac_ingredient_id) references public.inventory_ingredients(id);
+  end if;
+end
+$fk$;
 
 create table if not exists public.inventory_ingredient_mapping_audit (
   id uuid primary key default gen_random_uuid(),

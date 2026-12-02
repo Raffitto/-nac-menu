@@ -51,6 +51,7 @@ export async function handleProposalRequest(request, {
       status: url.searchParams.get("status") || "proposed",
       query: url.searchParams.get("q") || "",
       confidence: url.searchParams.get("confidence") || null,
+      family: url.searchParams.get("family") || null,
     });
     return reply(200, {
       ok: true,

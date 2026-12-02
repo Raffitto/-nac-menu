@@ -9,7 +9,7 @@ const recipe = {
   approved: true,
   lines: [
     { ingredientId: "ing-olive", name: "Olives", quantity: "0.080", unit: "kg", yieldPercent: 80, unitCostMinor: 1000 },
-    { ingredientId: "ing-cheese", name: "Cheese", quantity: "0.020", unit: "kg", modifierId: "extra-cheese", unitCostMinor: 2000 },
+    { ingredientId: "ing-cheese", name: "Cheese", quantity: "0.020", unit: "kg", yieldPercent: 100, modifierId: "extra-cheese", unitCostMinor: 2000 },
   ],
   preparations: [],
 };
@@ -18,6 +18,9 @@ const sauce = {
   catalogueItemId: "prep-sauce",
   versionId: "sauce-v1",
   approved: true,
+  outputQuantity: "1",
+  outputUnit: "each",
+  yieldPercent: 100,
   lines: [{ ingredientId: "ing-tomato", name: "Tomato", quantity: "0.050", unit: "kg", yieldPercent: 100 }],
 };
 
@@ -49,7 +52,7 @@ test("kitchen acceptance uses the approved recipe and a retry does not deduct ag
 test("a nested preparation must be approved and a cancellation reverses the same quantities", () => {
   const parent = {
     ...recipe,
-    preparations: [{ recipeVersionId: "sauce-v1", quantity: "1" }],
+    preparations: [{ recipeVersionId: "sauce-v1", quantity: "1", unit: "each" }],
   };
   const blocked = planKitchenConsumption({
     item: { id: "item-2", catalogueItemId: "dish-olives", quantity: 1, modifierIds: [] },
@@ -79,7 +82,7 @@ test("a nested preparation must be approved and a cancellation reverses the same
     recipeBook: { "sauce-v1": sauce },
     triggerStatus: "accepted",
   });
-  expect(missingPrepQty).toEqual({ post: false, reason: "recipe_quantity_missing", movements: [] });
+  expect(missingPrepQty).toMatchObject({ post: false, reason: "recipe_prep_quantity_missing", movements: [] });
   const missingNestedYield = planKitchenConsumption({
     item: { id: "item-4", catalogueItemId: "dish-olives", quantity: 1, modifierIds: [] },
     recipe: parent,
@@ -91,7 +94,105 @@ test("a nested preparation must be approved and a cancellation reverses the same
     },
     triggerStatus: "accepted",
   });
-  expect(missingNestedYield).toEqual({ post: false, reason: "nested_yield_missing", movements: [] });
+  expect(missingNestedYield).toMatchObject({ post: false, reason: "recipe_yield_missing", movements: [] });
+});
+
+describe("kitchenConsumption costing and validation guards", () => {
+  test("rejects missing, negative, zero, or non-finite item and recipe quantities", () => {
+    const baseItem = { id: "item-x", catalogueItemId: "dish-olives", modifierIds: [] };
+    expect(planKitchenConsumption({ item: { ...baseItem }, recipe, triggerStatus: "accepted" }))
+      .toMatchObject({ post: false, reason: "item_quantity_missing" });
+    expect(planKitchenConsumption({ item: { ...baseItem, quantity: 0 }, recipe, triggerStatus: "accepted" }))
+      .toMatchObject({ post: false, reason: "item_quantity_invalid" });
+    expect(planKitchenConsumption({ item: { ...baseItem, quantity: -2 }, recipe, triggerStatus: "accepted" }))
+      .toMatchObject({ post: false, reason: "item_quantity_invalid" });
+    expect(planKitchenConsumption({ item: { ...baseItem, quantity: Number.NaN }, recipe, triggerStatus: "accepted" }))
+      .toMatchObject({ post: false, reason: "item_quantity_invalid" });
+    expect(planKitchenConsumption({ item: { ...baseItem, quantity: Infinity }, recipe, triggerStatus: "accepted" }))
+      .toMatchObject({ post: false, reason: "item_quantity_invalid" });
+
+    const badCostRecipe = {
+      ...recipe,
+      lines: [{ ingredientId: "ing-olive", name: "Olives", quantity: "0.080", unit: "kg", yieldPercent: 100, unitCostMinor: -10 }],
+    };
+    expect(planKitchenConsumption({ item: { ...baseItem, quantity: 1 }, recipe: badCostRecipe, triggerStatus: "accepted" }))
+      .toMatchObject({ post: false, reason: "invalid_unit_cost" });
+
+    const badYieldRecipe = {
+      ...recipe,
+      lines: [{ ingredientId: "ing-olive", name: "Olives", quantity: "0.080", unit: "kg", yieldPercent: 0, unitCostMinor: 100 }],
+    };
+    expect(planKitchenConsumption({ item: { ...baseItem, quantity: 1 }, recipe: badYieldRecipe, triggerStatus: "accepted" }))
+      .toMatchObject({ post: false, reason: "recipe_yield_invalid" });
+  });
+
+  test("rejects nested preparations missing explicit quantity, yield, compatible units, or valid outputQuantity", () => {
+    const baseItem = { id: "item-n", catalogueItemId: "dish-olives", quantity: 1, modifierIds: [] };
+    const missingQty = { ...recipe, preparations: [{ recipeVersionId: "sauce-v1" }] };
+    expect(planKitchenConsumption({
+      item: baseItem,
+      recipe: missingQty,
+      recipeBook: { "sauce-v1": sauce },
+      triggerStatus: "accepted",
+    })).toMatchObject({ post: false, reason: "recipe_prep_quantity_missing" });
+
+    const missingYieldChild = {
+      ...sauce,
+      yieldPercent: undefined,
+      lines: [{ ingredientId: "ing-tomato", name: "Tomato", quantity: "0.050", unit: "kg" }],
+    };
+    expect(planKitchenConsumption({
+      item: baseItem,
+      recipe: { ...recipe, preparations: [{ recipeVersionId: "sauce-v1", quantity: "1", unit: "each" }] },
+      recipeBook: { "sauce-v1": missingYieldChild },
+      triggerStatus: "accepted",
+    })).toMatchObject({ post: false, reason: "recipe_yield_missing" });
+
+    const incompatibleUnit = {
+      ...recipe,
+      preparations: [{ recipeVersionId: "sauce-v1", quantity: "100", unit: "ml" }],
+    };
+    expect(planKitchenConsumption({
+      item: baseItem,
+      recipe: incompatibleUnit,
+      recipeBook: { "sauce-v1": { ...sauce, outputUnit: "gram" } },
+      triggerStatus: "accepted",
+    })).toMatchObject({ post: false, reason: "nested_unit_incompatible" });
+
+    const zeroOutputChild = { ...sauce, outputQuantity: "0" };
+    expect(planKitchenConsumption({
+      item: baseItem,
+      recipe: { ...recipe, preparations: [{ recipeVersionId: "sauce-v1", quantity: "1", unit: "each" }] },
+      recipeBook: { "sauce-v1": zeroOutputChild },
+      triggerStatus: "accepted",
+    })).toMatchObject({ post: false, reason: "nested_output_quantity_invalid" });
+  });
+
+  test("distinguishes verified zero cost from missing cost on movements", () => {
+    const zeroCostRecipe = {
+      ...recipe,
+      lines: [{ ingredientId: "ing-olive", name: "Olives", quantity: "0.100", unit: "kg", yieldPercent: 100, unitCostMinor: 0 }],
+    };
+    const zeroResult = planKitchenConsumption({
+      item: { id: "item-z", catalogueItemId: "dish-olives", quantity: 1, modifierIds: [] },
+      recipe: zeroCostRecipe,
+      triggerStatus: "accepted",
+    });
+    expect(zeroResult.post).toBe(true);
+    expect(zeroResult.foodCostMinor).toBe(0);
+
+    const missingCostRecipe = {
+      ...recipe,
+      lines: [{ ingredientId: "ing-olive", name: "Olives", quantity: "0.100", unit: "kg", yieldPercent: 100 }],
+    };
+    const missingResult = planKitchenConsumption({
+      item: { id: "item-m", catalogueItemId: "dish-olives", quantity: 1, modifierIds: [] },
+      recipe: missingCostRecipe,
+      triggerStatus: "accepted",
+    });
+    expect(missingResult.post).toBe(true);
+    expect(missingResult.foodCostMinor).toBeNull();
+  });
 });
 
 test("the ledger refuses a refund restoration and a second post", async () => {

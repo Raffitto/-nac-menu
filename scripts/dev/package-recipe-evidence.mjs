@@ -24,11 +24,12 @@ function jsonl(path) {
 
 mkdirSync(outRoot, { recursive: true });
 const products = jsonl(join(master, "product-master.jsonl"));
+const recipes = jsonl(join(master, "recipe-master.jsonl"));
 const placements = jsonl(join(master, "verified-catalogue-mappings.jsonl"));
 const lines = jsonl(join(phase2, "line-completeness.jsonl"));
 const ingredients = jsonl(join(master, "ingredient-master.jsonl"));
-const document = buildRecipeReviewDocument({ products, placements, lines });
-const proposals = buildHighConfidenceIngredientProposals({ ingredients, lines });
+const document = buildRecipeReviewDocument({ products, placements, lines, recipes });
+const proposals = buildHighConfidenceIngredientProposals({ ingredients, lines, recipes });
 const exceptions = classifyRecipeExceptions({ document, lines });
 
 const reviewPath = join(outRoot, "khobar-recipe-review.json");
@@ -47,6 +48,7 @@ const packageManifest = {
   sourceSha256: {
     "phase2/manifest.json": sha(join(phase2, "manifest.json")),
     "master/product-master.jsonl": sha(join(master, "product-master.jsonl")),
+    "master/recipe-master.jsonl": sha(join(master, "recipe-master.jsonl")),
     "master/ingredient-master.jsonl": sha(join(master, "ingredient-master.jsonl")),
     "master/verified-catalogue-mappings.jsonl": sha(join(master, "verified-catalogue-mappings.jsonl")),
     "phase2/line-completeness.jsonl": sha(join(phase2, "line-completeness.jsonl")),
@@ -55,6 +57,7 @@ const packageManifest = {
   counts: {
     ...document.counts,
     ingredientProposals: proposals.proposals.length,
+    preparationProposals: proposals.counts.preparations,
     exceptionGroups: exceptions.groups.length,
   },
 };

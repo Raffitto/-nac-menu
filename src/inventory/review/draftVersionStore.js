@@ -35,14 +35,31 @@ export function createDraftVersionStore(path = process.env.NAC_RECIPE_DRAFT_STAT
       const state = load();
       return { ok: true, drafts: state.drafts, audit: state.audit.slice(0, 50), version: state.version };
     },
-    create({ recipe, mappings, actor, effectiveFrom = null, branchIds = ["khobar"] }) {
+    create({
+      recipe,
+      registry = [],
+      mappings = {},
+      actor,
+      effectiveFrom = null,
+      preparationDefinitions = {},
+      exceptionQueues = null,
+      branchIds = ["khobar"],
+    }) {
       const access = canReviewRecipeEvidence({
         role: actor?.role,
         branchIds: actor?.branchIds || branchIds,
         branchId: "khobar",
       });
       if (!access.ok) return { ok: false, reason: access.reason };
-      const proposed = proposeRecipeDraftVersion({ recipe, mappings, actor, effectiveFrom });
+      const proposed = proposeRecipeDraftVersion({
+        recipe,
+        registry,
+        mappings,
+        actor,
+        effectiveFrom,
+        preparationDefinitions,
+        exceptionQueues,
+      });
       if (!proposed.ok) return proposed;
       const approval = evaluateDraftApprovalReadiness({
         draft: proposed.draft,
@@ -50,6 +67,7 @@ export function createDraftVersionStore(path = process.env.NAC_RECIPE_DRAFT_STAT
         branchIds: actor.branchIds || branchIds,
         branchId: "khobar",
         explicitApproval: effectiveFrom ? { confirmed: true, role: actor.role, effectiveFrom } : null,
+        registry,
       });
       const state = load();
       const record = {
@@ -57,7 +75,7 @@ export function createDraftVersionStore(path = process.env.NAC_RECIPE_DRAFT_STAT
         active: false,
         approved: false,
         consumptionEligible: false,
-        approvalPermitted: approval.permitted === true,
+        approvalPermitted: approval.permitted === true && proposed.draft.readiness === "ready_for_explicit_approval",
         approvalExecuted: false,
       };
       state.drafts.unshift(record);
@@ -67,6 +85,8 @@ export function createDraftVersionStore(path = process.env.NAC_RECIPE_DRAFT_STAT
         draftId: record.draftId,
         actor: actor.email || null,
         role: actor.role,
+        readiness: record.readiness,
+        blockers: record.blockers,
       });
       state.version = (Number(state.version) || 0) + 1;
       save(state);

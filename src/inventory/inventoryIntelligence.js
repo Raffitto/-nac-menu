@@ -79,7 +79,10 @@ function pow10(scale) {
 }
 
 export function parseDecimal(value) {
-  const raw = String(value ?? "0").trim().replace(/,/g, "");
+  if (value == null || typeof value === "boolean" || typeof value === "object") {
+    throw new Error(`Invalid decimal: ${value}`);
+  }
+  const raw = String(value).trim().replace(/,/g, "");
   if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw)) {
     throw new Error(`Invalid decimal: ${value}`);
   }
@@ -196,9 +199,19 @@ export function convertToCanonicalQuantity({
   packUnit,
   canonicalUnit,
   verifiedConversionFactor,
+  allowNegative = false,
 }) {
+  if (!allowNegative && compareDecimal(quantity, "0") < 0) {
+    throw new Error(`Negative quantity is not allowed: ${quantity}`);
+  }
   const target = normalizeUnit(canonicalUnit);
   if (verifiedConversionFactor != null) {
+    if (String(originalUnit ?? "").trim() === "") {
+      throw new Error("Original unit is required for verified conversion");
+    }
+    if (compareDecimal(verifiedConversionFactor, "0") <= 0) {
+      throw new Error(`Invalid conversion factor: ${verifiedConversionFactor}`);
+    }
     return {
       canonicalQuantity: multiplyDecimal(quantity, verifiedConversionFactor),
       canonicalUnit: target,
@@ -207,6 +220,9 @@ export function convertToCanonicalQuantity({
     };
   }
 
+  if (compareDecimal(packQuantity, "0") <= 0 || compareDecimal(packSize, "0") <= 0) {
+    throw new Error("Pack quantity and pack size must be positive");
+  }
   const source = normalizeUnit(packUnit || originalUnit);
   if (!areUnitsCompatible(source, target)) {
     throw new Error(`Incompatible units: ${source} cannot convert to ${target}`);
@@ -389,6 +405,7 @@ export function calculateWeightedAverage({
   receivedUnitCost,
 }) {
   if (compareDecimal(receivedQuantity, "0") <= 0) throw new Error("Received quantity must be positive");
+  if (compareDecimal(receivedUnitCost, "0") < 0) throw new Error("Received unit cost cannot be negative");
   if (compareDecimal(existingQuantity, "0") <= 0) {
     return {
       averageCost: String(receivedUnitCost),
@@ -397,6 +414,7 @@ export function calculateWeightedAverage({
       method: "receipt_cost_reset_non_positive_stock",
     };
   }
+  if (compareDecimal(existingAverageCost, "0") < 0) throw new Error("Existing average cost cannot be negative");
   const resultingQuantity = addDecimal(existingQuantity, receivedQuantity);
   const existingValue = multiplyDecimal(existingQuantity, existingAverageCost);
   const receivedValue = multiplyDecimal(receivedQuantity, receivedUnitCost);
@@ -409,8 +427,13 @@ export function calculateWeightedAverage({
 }
 
 export function calculatePriceVariance(previousCost, currentCost, thresholdPercent = "5") {
-  if (previousCost == null || compareDecimal(previousCost, "0") === 0) {
-    return { previousCost: previousCost ?? null, currentCost, percentageChange: null, exceedsThreshold: false };
+  if (compareDecimal(currentCost, "0") < 0) throw new Error("Current cost cannot be negative");
+  if (previousCost == null || previousCost === "") {
+    return { previousCost: null, currentCost, percentageChange: null, exceedsThreshold: false };
+  }
+  if (compareDecimal(previousCost, "0") < 0) throw new Error("Previous cost cannot be negative");
+  if (compareDecimal(previousCost, "0") === 0) {
+    return { previousCost, currentCost, percentageChange: null, exceedsThreshold: false };
   }
   const percentageChange = multiplyDecimal(divideDecimal(subtractDecimal(currentCost, previousCost), previousCost), "100");
   return {
@@ -423,13 +446,39 @@ export function calculatePriceVariance(previousCost, currentCost, thresholdPerce
 }
 
 export function calculateRecipeCost(lines) {
-  return lines.reduce(
-    (total, line) => addDecimal(total, multiplyDecimal(line.canonicalQuantity, line.canonicalUnitCost)),
-    "0"
-  );
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  let total = "0";
+  for (const line of lines) {
+    if (!line || line.canonicalQuantity == null || line.canonicalQuantity === "" || line.canonicalUnitCost == null || line.canonicalUnitCost === "") {
+      return null;
+    }
+    if (compareDecimal(line.canonicalQuantity, "0") < 0) {
+      throw new Error(`Negative recipe quantity is not allowed: ${line.canonicalQuantity}`);
+    }
+    if (compareDecimal(line.canonicalUnitCost, "0") < 0) {
+      throw new Error(`Negative unit cost is not allowed: ${line.canonicalUnitCost}`);
+    }
+    let quantity = String(line.canonicalQuantity);
+    if (line.canonicalUnit != null && line.costUnit != null) {
+      const qtyUnit = normalizeUnit(line.canonicalUnit);
+      const costUnit = normalizeUnit(line.costUnit);
+      if (qtyUnit !== costUnit) {
+        quantity = convertToCanonicalQuantity({
+          quantity,
+          originalUnit: qtyUnit,
+          canonicalUnit: costUnit,
+        }).canonicalQuantity;
+      }
+    }
+    total = addDecimal(total, multiplyDecimal(quantity, line.canonicalUnitCost));
+  }
+  return total;
 }
 
 export function calculateMenuMargin({ sellingPrice, recipeCost, taxRate = "0", sellingPriceIncludesTax = true }) {
+  if (compareDecimal(sellingPrice, "0") < 0) throw new Error("Selling price cannot be negative");
+  if (compareDecimal(recipeCost, "0") < 0) throw new Error("Recipe cost cannot be negative");
+  if (compareDecimal(taxRate, "0") < 0) throw new Error("Tax rate cannot be negative");
   const taxExclusivePrice = sellingPriceIncludesTax
     ? divideDecimal(sellingPrice, addDecimal("1", divideDecimal(taxRate, "100")))
     : String(sellingPrice);
@@ -439,10 +488,10 @@ export function calculateMenuMargin({ sellingPrice, recipeCost, taxRate = "0", s
     taxExclusivePrice,
     recipeCost: String(recipeCost),
     grossProfit,
-    grossMarginPercent: compareDecimal(taxExclusivePrice, "0") === 0
+    grossMarginPercent: compareDecimal(taxExclusivePrice, "0") <= 0
       ? null
       : multiplyDecimal(divideDecimal(grossProfit, taxExclusivePrice), "100"),
-    foodCostPercent: compareDecimal(taxExclusivePrice, "0") === 0
+    foodCostPercent: compareDecimal(taxExclusivePrice, "0") <= 0
       ? null
       : multiplyDecimal(divideDecimal(recipeCost, taxExclusivePrice), "100"),
   };

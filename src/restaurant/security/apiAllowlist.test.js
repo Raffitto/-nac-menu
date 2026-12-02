@@ -98,3 +98,50 @@ test("migration order cannot leave the restaurant API role on unrelated objects"
     await admin.end();
   }
 });
+
+test("allowlist preserves SELECT-only and RPC grants for phase622 and phase624 when run last", async () => {
+  const env = readLocalEnv();
+  const admin = new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user: "postgres",
+    password: env.LOCAL_DB_PASSWORD,
+    connectionTimeoutMillis: 2000,
+  });
+  await admin.connect();
+  try {
+    await admin.query("begin");
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase622-khobar-bar.sql"), "utf8"));
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase624-affogato-handoff.sql"), "utf8"));
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase619-api-allowlist.sql"), "utf8"));
+    const check = await admin.query(`
+      select
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_preparation_stages', 'select') as prep_sel,
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_preparation_stages', 'insert') as prep_ins,
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_preparation_stages', 'update') as prep_upd,
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_preparation_stages', 'delete') as prep_del,
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_affogato_handoffs', 'select') as handoff_sel,
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_affogato_handoffs', 'insert') as handoff_ins,
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_affogato_handoffs', 'update') as handoff_upd,
+        has_table_privilege('nac_restaurant_api', 'public.restaurant_affogato_handoffs', 'delete') as handoff_del,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_advance_preparation(uuid,text)', 'execute') as adv_exec,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_confirm_affogato_handoff(uuid,text)', 'execute') as handoff_exec
+    `);
+    expect(check.rows[0]).toEqual({
+      prep_sel: true,
+      prep_ins: false,
+      prep_upd: false,
+      prep_del: false,
+      handoff_sel: true,
+      handoff_ins: false,
+      handoff_upd: false,
+      handoff_del: false,
+      adv_exec: true,
+      handoff_exec: true,
+    });
+  } finally {
+    await admin.query("rollback").catch(() => {});
+    await admin.end();
+  }
+});

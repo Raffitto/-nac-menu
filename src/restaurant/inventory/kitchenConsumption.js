@@ -1,4 +1,10 @@
-import { addDecimal, divideDecimal, multiplyDecimal } from "../../inventory/inventoryIntelligence.js";
+import {
+  addDecimal,
+  convertToCanonicalQuantity,
+  divideDecimal,
+  multiplyDecimal,
+  normalizeMeasurementUnit,
+} from "../../inventory/inventoryIntelligence.js";
 
 /** Staging posts stock only after an explicit flag. Production stays off. */
 export function consumptionEnabled(env = process.env) {
@@ -9,76 +15,162 @@ export function consumptionEnabled(env = process.env) {
 
 export const CONSUMPTION_TRIGGER = "kitchen_accepted";
 
-function validPositiveNumber(value) {
-  if (value == null || value === "") return false;
-  const num = Number(value);
-  return Number.isFinite(num) && num > 0;
+const DECIMAL_PATTERN = /^\d+(\.\d+)?$/;
+
+/** null = absent, false = present but not a positive decimal, string = valid. */
+function positiveDecimal(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "boolean" || typeof value === "object") return false;
+  if (typeof value === "string" && value.trim() === "") return null;
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0 && !/e/i.test(String(value)) ? String(value) : false;
+  }
+  if (typeof value === "string" && DECIMAL_PATTERN.test(value.trim()) && Number(value) > 0) return value.trim();
+  return false;
+}
+
+function fail(reason, detail) {
+  return { ok: false, reason, errors: [{ code: reason, severity: "blocker", ...detail }] };
 }
 
 function gross(quantity, yieldPercent) {
-  const yieldValue = String(yieldPercent ?? "100");
-  const num = Number(yieldValue);
-  if (!Number.isFinite(num) || num <= 0 || num > 100) return null;
-  return divideDecimal(quantity, divideDecimal(yieldValue, "100"));
+  return divideDecimal(quantity, divideDecimal(yieldPercent, "100"));
 }
 
-function lineQuantity(line, portions, isNested = false) {
-  if (!validPositiveNumber(line.quantity)) return { ok: false, reason: "recipe_quantity_missing" };
-  if (isNested) {
-    if (line.yieldPercent == null || line.yieldPercent === "") {
-      return { ok: false, reason: "nested_yield_missing" };
-    }
+function validYield(value) {
+  const parsed = positiveDecimal(value);
+  if (parsed === null || parsed === false) return parsed;
+  return Number(parsed) <= 100 ? parsed : false;
+}
+
+function walk(recipe, portions, book, seen, movements, { isNested = false } = {}) {
+  if (!recipe || recipe.approved !== true) {
+    return fail("recipe_not_approved", { message: "Recipe or nested preparation is not approved." });
   }
-  const net = multiplyDecimal(String(line.quantity), String(portions));
-  const value = gross(net, line.yieldPercent ?? 100);
-  if (value == null) return { ok: false, reason: "yield_invalid" };
-  return { ok: true, quantity: value };
-}
-
-function walk(recipe, portions, book, seen, movements, isNested = false) {
-  if (!recipe || recipe.approved !== true) return { ok: false, reason: "recipe_not_approved" };
-  if (!validPositiveNumber(portions)) return { ok: false, reason: "recipe_quantity_missing" };
-  if (seen.has(recipe.versionId)) return { ok: false, reason: "recipe_cycle" };
+  if (!recipe.versionId) {
+    return fail("recipe_version_missing", { message: "Recipe has no version identifier." });
+  }
+  if (seen.has(recipe.versionId)) {
+    return fail("recipe_cycle", { versionId: recipe.versionId, message: "Recipe preparations form a cycle." });
+  }
   const lines = recipe.lines || [];
   const preparations = recipe.preparations || [];
-  if (!lines.length && !preparations.length) return { ok: false, reason: "recipe_lines_missing" };
+  if (!lines.length && !preparations.length) {
+    return fail("recipe_lines_missing", { versionId: recipe.versionId, message: "Recipe has no ingredient lines or preparations." });
+  }
   seen.add(recipe.versionId);
-  for (const line of lines) {
-    if (!line.ingredientId || line.quantity == null || !line.unit) {
-      return { ok: false, reason: "recipe_quantity_missing" };
+
+  let effectivePortions = String(portions);
+  if (isNested && recipe.yieldPercent !== undefined) {
+    const prepYield = validYield(recipe.yieldPercent);
+    if (prepYield === null || prepYield === false) {
+      return fail("nested_yield_invalid", { versionId: recipe.versionId, field: "yieldPercent", message: "Nested preparation yield is invalid." });
     }
-    const calc = lineQuantity(line, portions, isNested);
-    if (!calc.ok) return { ok: false, reason: calc.reason };
-    const quantity = calc.quantity;
+    effectivePortions = divideDecimal(effectivePortions, divideDecimal(prepYield, "100"));
+  }
+
+  for (const line of lines) {
+    const where = { versionId: recipe.versionId, ingredientId: line.ingredientId || null };
+    if (!line.ingredientId || !line.unit) {
+      return fail("recipe_quantity_missing", {
+        ...where,
+        field: !line.ingredientId ? "ingredientId" : "unit",
+        message: "Line has no ingredient or unit.",
+      });
+    }
+    if (line.unitCostMinor != null) {
+      const costNum = Number(line.unitCostMinor);
+      if (typeof line.unitCostMinor === "boolean" || !Number.isFinite(costNum) || costNum < 0) {
+        return fail("invalid_unit_cost", { ...where, field: "unitCostMinor", message: "Line unit cost is invalid." });
+      }
+    }
+    const quantity = positiveDecimal(line.quantity);
+    if (quantity === null) {
+      return fail("recipe_quantity_missing", { ...where, field: "quantity", message: "Line quantity is missing; it is not defaulted." });
+    }
+    if (quantity === false) {
+      return fail("recipe_quantity_invalid", { ...where, field: "quantity", message: "Line quantity is not a positive number." });
+    }
+    const yieldValue = validYield(line.yieldPercent);
+    if (yieldValue === null) {
+      return fail("recipe_yield_missing", { ...where, field: "yieldPercent", message: "Line yield is missing; it is not defaulted to 100." });
+    }
+    if (yieldValue === false) {
+      return fail("recipe_yield_invalid", { ...where, field: "yieldPercent", message: "Line yield must be a positive number <= 100." });
+    }
+    const net = multiplyDecimal(quantity, effectivePortions);
+    const grossQuantity = gross(net, yieldValue);
     const existing = movements.find((row) => row.ingredientId === line.ingredientId && row.unit === line.unit);
     if (existing) {
-      existing.quantity = addDecimal(existing.quantity, quantity);
+      existing.quantity = addDecimal(existing.quantity, grossQuantity);
       if (existing.unitCostMinor == null || line.unitCostMinor == null || existing.unitCostMinor !== line.unitCostMinor) {
         existing.unitCostMinor = null;
       }
-    } else movements.push({
-      ingredientId: line.ingredientId,
-      name: line.name || line.ingredientId,
-      quantity,
-      unit: line.unit,
-      unitCostMinor: line.unitCostMinor ?? null,
-    });
-  }
-  for (const prep of preparations) {
-    if (!validPositiveNumber(prep.quantity)) return { ok: false, reason: "recipe_quantity_missing" };
-    const child = book[prep.recipeVersionId];
-    if (!child || child.approved !== true) return { ok: false, reason: "recipe_not_approved" };
-    if (prep.yieldPercent != null) {
-      const y = Number(prep.yieldPercent);
-      if (!Number.isFinite(y) || y <= 0 || y > 100) return { ok: false, reason: "yield_invalid" };
+    } else {
+      movements.push({
+        ingredientId: line.ingredientId,
+        name: line.name || line.ingredientId,
+        quantity: grossQuantity,
+        unit: line.unit,
+        unitCostMinor: line.unitCostMinor ?? null,
+      });
     }
-    const scaled = prep.yieldPercent != null
-      ? gross(multiplyDecimal(String(portions), String(prep.quantity)), prep.yieldPercent)
-      : multiplyDecimal(String(portions), String(prep.quantity));
-    if (scaled == null) return { ok: false, reason: "yield_invalid" };
-    const nested = walk(child, scaled, book, seen, movements, true);
+  }
+
+  for (const prep of preparations) {
+    const where = { versionId: recipe.versionId, preparationVersionId: prep.recipeVersionId || null };
+    if (!prep.recipeVersionId) {
+      return fail("recipe_dependency_unresolved", { ...where, message: "Preparation reference has no version identifier." });
+    }
+    const child = book[prep.recipeVersionId];
+    if (!child || child.approved !== true) {
+      return fail("recipe_not_approved", { ...where, message: "Nested preparation is missing or not approved." });
+    }
+    const prepQuantity = positiveDecimal(prep.quantity);
+    if (prepQuantity === null) {
+      return fail("recipe_prep_quantity_missing", { ...where, field: "quantity", message: "Preparation quantity is missing; it is not defaulted to 1." });
+    }
+    if (prepQuantity === false) {
+      return fail("recipe_quantity_invalid", { ...where, field: "quantity", message: "Preparation quantity is not a positive number." });
+    }
+    let prepQty = prepQuantity;
+    if (prep.yieldPercent !== undefined) {
+      const prepYield = validYield(prep.yieldPercent);
+      if (prepYield === null || prepYield === false) {
+        return fail("nested_yield_invalid", { ...where, field: "yieldPercent", message: "Preparation yield is invalid." });
+      }
+      prepQty = divideDecimal(prepQty, divideDecimal(prepYield, "100"));
+    }
+    if (prep.unit != null || child.outputUnit != null) {
+      const prepUnit = normalizeMeasurementUnit(prep.unit);
+      const outUnit = normalizeMeasurementUnit(child.outputUnit);
+      if (!prepUnit || !outUnit) {
+        return fail("nested_unit_missing", { ...where, field: "unit", message: "Nested preparation unit or output unit is missing." });
+      }
+      try {
+        prepQty = convertToCanonicalQuantity({
+          quantity: prepQty,
+          originalUnit: prepUnit,
+          canonicalUnit: outUnit,
+          verifiedConversionFactor: prep.verifiedConversionFactor ?? null,
+        }).canonicalQuantity;
+      } catch {
+        return fail("nested_unit_incompatible", { ...where, field: "unit", message: "Nested preparation unit is incompatible with output unit." });
+      }
+    }
+    let outputQty = "1";
+    if (child.outputQuantity !== undefined) {
+      const parsedOut = positiveDecimal(child.outputQuantity);
+      if (!parsedOut) {
+        return fail("nested_output_quantity_invalid", { ...where, field: "outputQuantity", message: "Preparation outputQuantity is invalid." });
+      }
+      outputQty = parsedOut;
+    }
+    const childPortions = divideDecimal(multiplyDecimal(effectivePortions, prepQty), outputQty);
+    const nested = walk(child, childPortions, book, seen, movements, { isNested: true });
     if (!nested.ok) return nested;
   }
+
   seen.delete(recipe.versionId);
   return { ok: true };
 }
@@ -96,8 +188,22 @@ export function planKitchenConsumption({
   if (!recipe || recipe.approved !== true || recipe.catalogueItemId !== item?.catalogueItemId) {
     return { post: false, reason: "recipe_not_approved", movements: [] };
   }
-  if (!validPositiveNumber(item?.quantity)) {
-    return { post: false, reason: "recipe_quantity_missing", movements: [] };
+  const itemQty = positiveDecimal(item?.quantity);
+  if (itemQty === null) {
+    return {
+      post: false,
+      reason: "item_quantity_missing",
+      errors: [{ code: "item_quantity_missing", severity: "blocker", field: "quantity", message: "Order item quantity is missing." }],
+      movements: [],
+    };
+  }
+  if (itemQty === false) {
+    return {
+      post: false,
+      reason: "item_quantity_invalid",
+      errors: [{ code: "item_quantity_invalid", severity: "blocker", field: "quantity", message: "Order item quantity is invalid." }],
+      movements: [],
+    };
   }
   const selected = {
     ...recipe,
@@ -106,8 +212,8 @@ export function planKitchenConsumption({
   const consumeKey = `consume:${item.id}:${recipe.versionId}`;
   const reverseKey = `reverse:${item.id}:${recipe.versionId}`;
   const movements = [];
-  const planned = walk(selected, item.quantity, recipeBook, new Set(), movements, false);
-  if (!planned.ok) return { post: false, reason: planned.reason, movements: [] };
+  const planned = walk(selected, itemQty, recipeBook, new Set(), movements, { isNested: false });
+  if (!planned.ok) return { post: false, reason: planned.reason, errors: planned.errors || [], movements: [] };
   if (cancel) {
     if (!priorKeys.includes(consumeKey)) return { post: false, reason: "nothing_consumed", movements: [] };
     if (priorKeys.includes(reverseKey)) return { post: false, reason: "already_reversed", movements: [], idempotencyKey: reverseKey };
@@ -120,7 +226,14 @@ export function planKitchenConsumption({
 }
 
 function foodCost(movements) {
-  if (movements.some((row) => row.unitCostMinor == null)) return null;
+  if (movements.some((row) => (
+    row.unitCostMinor == null
+    || typeof row.unitCostMinor === "boolean"
+    || !Number.isFinite(Number(row.unitCostMinor))
+    || Number(row.unitCostMinor) < 0
+    || !Number.isFinite(Number(row.quantity))
+    || Number(row.quantity) <= 0
+  ))) return null;
   return movements.reduce((total, row) => total + Math.round(Number(row.quantity) * Number(row.unitCostMinor)), 0);
 }
 

@@ -78,6 +78,31 @@ describe("restaurant intelligence foundation", () => {
     expect(result.usage.find((row) => row.sku === "sk-2375").cost).toBeNull();
     expect(result.usage.find((row) => row.sku === "sk-2375").costBasis).toBe("unavailable");
     expect(explainTheoreticalConsumption(result)).toMatch(/No stock was posted/);
+
+    const badCostAndMismatch = theoreticalConsumption({
+      branchId: "khobar",
+      businessDate: "2026-10-11",
+      sales: [{ sku: "sk-1461", name: "French Toast", quantity: "1", unit: "Pcs" }],
+      inventory,
+      components,
+      costs: [
+        { sku: "sk-2492", unitCost: "-5", unit: "Pcs" },
+        { sku: "sk-2375", unitCost: "10", unit: "litre" },
+        { sku: "sk-egg", unitCost: "0", unit: "Pcs" },
+      ],
+    });
+    expect(badCostAndMismatch.usage.find((row) => row.sku === "sk-2492")).toMatchObject({
+      cost: null,
+      costBasis: "unavailable",
+    });
+    expect(badCostAndMismatch.usage.find((row) => row.sku === "sk-2375")).toMatchObject({
+      cost: null,
+      costBasis: "unavailable",
+    });
+    expect(badCostAndMismatch.usage.find((row) => row.sku === "sk-egg")).toMatchObject({
+      cost: "0",
+      costBasis: "verified_purchase_cost",
+    });
   });
 
   test("finished-product wastage does not deduct nested ingredients again", () => {

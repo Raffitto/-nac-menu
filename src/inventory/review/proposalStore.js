@@ -114,7 +114,7 @@ export function createProposalStore({
         return { ok: true, seeded: true, counts: counts(next) };
       });
     },
-    list({ status = "proposed", query = "", confidence = null } = {}) {
+    list({ status = "proposed", query = "", confidence = null, family = null } = {}) {
       const state = load();
       const pool = status === "verified"
         ? state.verified
@@ -126,8 +126,9 @@ export function createProposalStore({
       const needle = String(query || "").trim().toLowerCase();
       const rows = pool.filter((row) => {
         if (confidence && row.confidence !== confidence) return false;
+        if (family && row.family !== family) return false;
         if (!needle) return true;
-        return [row.name, row.sku, row.identity, row.humanCode].filter(Boolean).join(" ").toLowerCase().includes(needle);
+        return [row.name, row.sku, row.identity, row.humanCode, row.linkedRecipeIdentity].filter(Boolean).join(" ").toLowerCase().includes(needle);
       });
       return {
         ok: true,
@@ -175,16 +176,25 @@ export function createProposalStore({
         const exceptionIdentity = Boolean(
           fromAmbiguous
           || proposal.ambiguousSku
-          || proposal.confidence === "low",
+          || proposal.confidence === "low"
+          || proposal.confidence === "none"
+          || proposal.entityClassification === "unresolved_entity"
+          || proposal.entityClassification === "finished_product",
         );
         if (exceptionIdentity && action === "verify" && confirmAmbiguous !== true) {
           return { ok: false, reason: "ambiguous_sku" };
         }
 
         const registry = createIngredientRegistry(state.registry);
+        const normalizedProposal = (
+          proposal.entityClassification === "unresolved_entity"
+          || proposal.entityClassification === "finished_product"
+        )
+          ? proposal
+          : { family: "ingredient", ...proposal };
         const result = applyManagerIngredientDecision({
           registry,
-          proposal: { family: "ingredient", ...proposal },
+          proposal: normalizedProposal,
           decision: {
             action,
             nacIngredientId: nacIngredientId || (action === "verify" ? randomUUID() : null),
@@ -226,7 +236,10 @@ export function createProposalStore({
         const exceptionIdentity = Boolean(
           inAmbiguous
           || proposal?.ambiguousSku
-          || proposal?.confidence === "low",
+          || proposal?.confidence === "low"
+          || proposal?.confidence === "none"
+          || proposal?.entityClassification === "unresolved_entity"
+          || proposal?.entityClassification === "finished_product",
         );
         if (action === "verify" && exceptionIdentity && confirmAmbiguous !== true) {
           results.push({ proposalId, ok: false, reason: "ambiguous_sku" });
@@ -243,6 +256,9 @@ export function createProposalStore({
         map[row.recordType ? `${row.recordType}:${row.nativeFoodicsId}` : row.identity] = {
           nacIngredientId: row.id,
           humanCode: row.humanCode,
+          family: row.family || null,
+          entityClassification: row.entityClassification || null,
+          linkedRecipeIdentity: row.linkedRecipeIdentity || null,
           active: false,
         };
       }

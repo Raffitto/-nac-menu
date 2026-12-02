@@ -143,6 +143,8 @@ export default function IngredientVerificationWorkspace({
             ) : null}
             <strong>{proposal.name || proposal.identity}</strong>
             <span> {proposal.identity}</span>
+            {proposal.family ? <span> {proposal.family}</span> : null}
+            {proposal.linkedRecipeIdentity ? <span> {proposal.linkedRecipeIdentity}</span> : null}
             <span> usage {proposal.usageCount ?? "—"}</span>
             <span> confidence {proposal.confidence}</span>
             {proposal.humanCode ? <span> {proposal.humanCode}</span> : null}

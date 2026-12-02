@@ -13,6 +13,7 @@ export default function RecipeVersionWorkspace({
 }) {
   const [document, setDocument] = useState(null);
   const [mappings, setMappings] = useState({});
+  const [registry, setRegistry] = useState([]);
   const [exceptionStatus, setExceptionStatus] = useState(null);
   const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -39,6 +40,7 @@ export default function RecipeVersionWorkspace({
         map[identity] = { nacIngredientId: row.id, humanCode: row.humanCode };
       }
       setMappings(map);
+      setRegistry(verified.ok ? verified.rows || [] : []);
     });
     return () => {
       active = false;
@@ -76,6 +78,7 @@ export default function RecipeVersionWorkspace({
     }
     const result = proposeRecipeDraftVersion({
       recipe: selected,
+      registry,
       mappings: lineMappings,
       actor: { role: "branch_manager", email: "manager@local" },
       effectiveFrom: effectiveFrom || null,
@@ -98,6 +101,7 @@ export default function RecipeVersionWorkspace({
       explicitApproval: effectiveFrom
         ? { confirmed: true, role: "branch_manager", effectiveFrom }
         : null,
+      registry,
     })
     : null;
 
@@ -111,9 +115,20 @@ export default function RecipeVersionWorkspace({
     };
   }
   const cost = selected
-    ? calculateRecipeEvidenceCost({ lines: selected.lines, costByIngredient })
+    ? calculateRecipeEvidenceCost({
+      lines: selected.lines,
+      costByIngredient,
+      branchId,
+      nestedBlockers: selected.nestedBlockers || [],
+    })
     : null;
   const pct = foodCostPercentage({ foodCost: cost?.operationalFoodCost, sellPrice: selected?.sellPrice ?? null });
+  const operationalCostLabel = cost?.operationalFoodCost != null && Number.isFinite(cost.operationalFoodCost)
+    ? `SAR ${cost.operationalFoodCost.toFixed(2)}`
+    : "unavailable";
+  const foodCostPctLabel = pct != null && Number.isFinite(pct)
+    ? `${pct.toFixed(1)}%`
+    : "unavailable";
 
   return (
     <section aria-label="Recipe version management" data-testid="recipe-version-workspace">
@@ -165,8 +180,10 @@ export default function RecipeVersionWorkspace({
                 const mapped = mappings[line.ingredientIdentity];
                 const classified = classifyEvidenceCost({
                   sourceLineCost: line.historicalCostEvidence
-                    ? { status: "SOURCE_OBSERVED_NOT_APPROVED_COST", observedIngredientCost: "n/a" }
+                    ? { status: "SOURCE_OBSERVED_NOT_APPROVED_COST", observedIngredientCost: line.observedIngredientCost ?? null }
                     : null,
+                  branchId,
+                  lineUnit: line.unit ?? null,
                 });
                 return (
                   <tr key={line.observationKey}>
@@ -181,8 +198,8 @@ export default function RecipeVersionWorkspace({
             </tbody>
           </table>
           <p>Missing costs: {cost?.missingCosts}. Historical-only lines: {cost?.historicalEstimateOnly ? "yes" : "no"}.</p>
-          <p>Operational food cost: {cost?.operationalFoodCost ?? "unavailable"} (historical prices are not approved current costs).</p>
-          <p>Food cost percentage: {pct ?? "unavailable"}.</p>
+          <p>Operational food cost: {operationalCostLabel} (historical prices are not approved current costs).</p>
+          <p>Food cost percentage: {foodCostPctLabel}.</p>
           <p>Audit: recovered evidence remains unapproved; no inventory consumption from this workspace.</p>
           <label>
             Explicit effective date
@@ -196,6 +213,15 @@ export default function RecipeVersionWorkspace({
         <article>
           <h3>Draft {draft.draftId}</h3>
           <p>Readiness: {draft.readiness}. Blockers: {draft.blockers.join(", ") || "none"}.</p>
+          {(draft.errors || []).length > 0 ? (
+            <ul aria-label="Draft readiness errors">
+              {draft.errors.map((item, position) => (
+                <li key={`${item.code}-${item.lineKey || item.ingredientIdentity || position}`}>
+                  {item.message} {item.action}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <p>Approval permitted: {String(approval?.permitted)}. Executed: {String(approval?.executed)}. Consumption eligible: {String(approval?.consumptionEligible)}.</p>
           <p>Compare: draft effectiveFrom {draft.effectiveFrom || "unset"} vs recovered evidence (no invented historical date).</p>
         </article>

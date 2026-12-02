@@ -71,4 +71,7 @@ test("draft creation stays unapproved and never posts consumption", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Propose draft version" }));
   await waitFor(() => expect(screen.getByText(/Consumption eligible: false/)).toBeInTheDocument());
   expect(screen.getByText(/Approval permitted: false|Executed: false/)).toBeInTheDocument();
+  expect(screen.getByText(/Operational food cost: unavailable/)).toBeInTheDocument();
+  expect(screen.getByText(/Food cost percentage: unavailable/)).toBeInTheDocument();
+  expect(screen.getByText(/historical_source_observed_unpriced/)).toBeInTheDocument();
 });

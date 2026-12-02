@@ -22,6 +22,7 @@ function readJsonl(directory, name) {
 
 const document = buildRecipeReviewDocument({
   products: readJsonl(master, "product-master.jsonl"),
+  recipes: readJsonl(master, "recipe-master.jsonl"),
   placements: readJsonl(master, "verified-catalogue-mappings.jsonl"),
   lines: readJsonl(phase2, "line-completeness.jsonl"),
 });

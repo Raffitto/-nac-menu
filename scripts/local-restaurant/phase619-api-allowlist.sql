@@ -155,6 +155,17 @@ grant select, insert on public.restaurant_consumption_movements to nac_restauran
 grant select, insert on public.restaurant_recipe_snapshots to nac_restaurant_api;
 grant select, insert, update on public.restaurant_staging_stock to nac_restaurant_api;
 
+do $affogato$
+begin
+  if to_regclass('public.restaurant_preparation_stages') is not null then
+    grant select on public.restaurant_preparation_stages to nac_restaurant_api;
+  end if;
+  if to_regclass('public.restaurant_affogato_handoffs') is not null then
+    grant select on public.restaurant_affogato_handoffs to nac_restaurant_api;
+  end if;
+end
+$affogato$;
+
 grant update (
   allergies, anniversary, birthday, communication, dietary, management_notes,
   merged_into, notes, preferences, retired_at, seating_preference, service_recovery, vip

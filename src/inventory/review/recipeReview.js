@@ -2,6 +2,7 @@
  * Manager review of recovered Khobar recipe evidence.
  * Reviewable evidence stays unapproved and non-operational.
  */
+import { findDependencyCycle, parsePositiveQuantity } from "./recipeReadiness.js";
 
 const REVIEW_ROLES = new Set([
   "ceo",
@@ -22,7 +23,35 @@ const APPROVAL_ROLES = new Set([
   "cost_controller",
 ]);
 
-function groupLines(lines) {
+const RECIPE_RECORD_TYPES = new Set(["foodics_preparation", "foodics_other_recipe"]);
+
+function buildRecipeInventoryIndex(recipes = []) {
+  const byInventory = new Map();
+  for (const recipe of recipes || []) {
+    if (!RECIPE_RECORD_TYPES.has(recipe?.recordType) || !recipe?.nativeId) continue;
+    if (recipe.inventoryRecordPresent === false) continue;
+    const recipeIdentity = recipe.identity || `${recipe.recordType}:${recipe.nativeId}`;
+    const inventoryIdentity = recipe.inventoryRecord || `foodics_inventory_item:${recipe.nativeId}`;
+    if (!byInventory.has(inventoryIdentity)) {
+      byInventory.set(inventoryIdentity, recipeIdentity);
+    }
+  }
+  return byInventory;
+}
+
+function resolveChildRecipe(line, parents, recipeByInventory) {
+  if (line.childRecipeIdentity) return line.childRecipeIdentity;
+  if (line.childFoodicsInventoryIdentity && recipeByInventory.has(line.childFoodicsInventoryIdentity)) {
+    return recipeByInventory.get(line.childFoodicsInventoryIdentity);
+  }
+  if (line.childFoodicsInventoryIdentity && parents.has(line.childFoodicsInventoryIdentity)) {
+    return line.childFoodicsInventoryIdentity;
+  }
+  return null;
+}
+
+function groupLines(lines, recipes = []) {
+  const recipeByInventory = buildRecipeInventoryIndex(recipes);
   const parents = new Map();
   for (const line of lines) {
     const list = parents.get(line.parentIdentity) || [];
@@ -32,24 +61,33 @@ function groupLines(lines) {
   const children = new Map();
   for (const parent of parents.keys()) children.set(parent, new Set());
   for (const line of lines) {
-    if (line.childRecipeIdentity) children.get(line.parentIdentity).add(line.childRecipeIdentity);
-    if (parents.has(line.childFoodicsInventoryIdentity)) {
-      children.get(line.parentIdentity).add(line.childFoodicsInventoryIdentity);
-    }
+    const childRecipe = resolveChildRecipe(line, parents, recipeByInventory);
+    if (childRecipe) children.get(line.parentIdentity).add(childRecipe);
   }
-  return { parents, children };
+  return { parents, children, recipeByInventory };
 }
 
 function reachable(start, children) {
   const seen = new Set();
-  const stack = [start];
-  while (stack.length) {
-    const current = stack.pop();
-    if (seen.has(current)) continue;
-    seen.add(current);
-    stack.push(...(children.get(current) || []));
+  const active = new Set();
+  let hasCycle = false;
+
+  function visit(node) {
+    if (active.has(node)) {
+      hasCycle = true;
+      return;
+    }
+    if (seen.has(node)) return;
+    seen.add(node);
+    active.add(node);
+    for (const child of children.get(node) || []) {
+      visit(child);
+    }
+    active.delete(node);
   }
-  return seen;
+
+  visit(start);
+  return { seen, hasCycle };
 }
 
 function provenance(line) {
@@ -67,12 +105,14 @@ function provenance(line) {
   };
 }
 
-function reviewLine(line) {
+function reviewLine(line, parents, recipeByInventory) {
   const verifiedMapping = line.nacIngredientIdentityStatus === "VERIFIED" && line.nacIngredientId;
+  const resolvedChildRecipe = resolveChildRecipe(line, parents, recipeByInventory);
   return {
     observationKey: line.observationKey,
     ingredientIdentity: line.childFoodicsInventoryIdentity || null,
-    childRecipeIdentity: line.childRecipeIdentity || null,
+    childRecipeIdentity: resolvedChildRecipe,
+    lineKind: resolvedChildRecipe ? "preparation" : "ingredient",
     quantity: line.observedQuantity ?? null,
     unit: line.lineUnitStatus === "DERIVABLE" ? line.recoveredLineUnit || null : null,
     nativeUnit: line.nativeLineUnit ?? null,
@@ -90,8 +130,8 @@ function reviewLine(line) {
   };
 }
 
-export function buildRecipeReviewDocument({ products = [], placements = [], lines = [] } = {}) {
-  const { parents, children } = groupLines(lines);
+export function buildRecipeReviewDocument({ products = [], placements = [], lines = [], recipes: recipeMasters = [] } = {}) {
+  const { parents, children, recipeByInventory } = groupLines(lines, recipeMasters);
   const productByIdentity = new Map(products.map((product) => [`${product.recordType}:${product.nativeId}`, product]));
   const mapped = new Set(placements.map((placement) => placement.foodicsProductIdentity));
   const catalogueParents = [...parents.keys()]
@@ -99,16 +139,44 @@ export function buildRecipeReviewDocument({ products = [], placements = [], line
     .sort();
 
   const recipes = catalogueParents.map((parent) => {
-    const graph = reachable(parent, children);
+    const { seen: graph, hasCycle } = reachable(parent, children);
     const graphLines = [...graph].flatMap((identity) => parents.get(identity) || []);
-    const directLines = (parents.get(parent) || []).filter((line) => line.priorityTier === 0).map(reviewLine);
+    const directSource = (parents.get(parent) || []).filter((line) => line.priorityTier === 0);
+    const directLines = directSource.map((line) => reviewLine(line, parents, recipeByInventory));
+    const nestedSource = graphLines.filter((line) => line.parentIdentity !== parent);
+    const nestedLines = nestedSource
+      .map((line) => ({ ...reviewLine(line, parents, recipeByInventory), parentIdentity: line.parentIdentity }))
+      .sort((left, right) => left.observationKey.localeCompare(right.observationKey));
+    const dependencies = [...graph].flatMap((identity) => (parents.get(identity) || []).flatMap((line) => {
+      const child = resolveChildRecipe(line, parents, recipeByInventory);
+      return child ? [{ parentIdentity: identity, childIdentity: child, observationKey: line.observationKey }] : [];
+    })).sort((left, right) => `${left.parentIdentity}|${left.childIdentity}|${left.observationKey}`
+      .localeCompare(`${right.parentIdentity}|${right.childIdentity}|${right.observationKey}`));
+    const shownSource = [...directSource, ...nestedSource];
     const missingUnit = graphLines.some((line) => line.lineUnitStatus === "MISSING");
     const conversionConflict = graphLines.some((line) => line.lineToStorageConversionStatus === "CONFLICTING");
+    const missingQuantity = shownSource.some((line) => typeof parsePositiveQuantity(line.observedQuantity) !== "number");
+    const cycle = findDependencyCycle(dependencies, parent);
     const blockingReasons = [];
     if (missingUnit) blockingReasons.push("missing_unit");
     if (conversionConflict) blockingReasons.push("conversion_conflict");
+    if (missingQuantity) blockingReasons.push("missing_quantity");
+    if (hasCycle) blockingReasons.push("circular_preparation");
+    if (cycle) blockingReasons.push("recipe_cycle");
     blockingReasons.push("missing_effective_version", "missing_nac_ingredient");
     const product = productByIdentity.get(parent);
+    const nestedPreparations = [...graph].filter((identity) => identity !== parent).sort();
+    const ingredientParents = new Map();
+    for (const line of graphLines) {
+      if (!line.childFoodicsInventoryIdentity) continue;
+      const set = ingredientParents.get(line.childFoodicsInventoryIdentity) || new Set();
+      set.add(line.parentIdentity);
+      ingredientParents.set(line.childFoodicsInventoryIdentity, set);
+    }
+    const sharedIngredients = [...ingredientParents.entries()]
+      .filter(([, parentSet]) => parentSet.size > 1)
+      .map(([identity]) => identity)
+      .sort();
     return {
       productIdentity: parent,
       productName: product?.name || null,
@@ -116,9 +184,15 @@ export function buildRecipeReviewDocument({ products = [], placements = [], line
       recipeIdentity: parent,
       approvalStatus: "unapproved",
       operational: false,
-      reviewable: !missingUnit && !conversionConflict,
+      reviewable: !missingUnit && !conversionConflict && !missingQuantity && !hasCycle && !cycle,
       blockingReasons,
       lines: directLines,
+      nestedLines,
+      dependencies,
+      dependencyCycle: cycle,
+      graphComplete: true,
+      nestedPreparations,
+      sharedIngredients,
       nestedBlockers: graphLines
         .filter((line) => line.parentIdentity !== parent && (line.lineUnitStatus === "MISSING" || line.lineToStorageConversionStatus === "CONFLICTING"))
         .map((line) => ({

@@ -1,5 +1,6 @@
 import {
   areUnitsCompatible,
+  compareDecimal,
   convertToCanonicalQuantity,
   normalizeMeasurementUnit,
 } from "../inventoryIntelligence";
@@ -14,18 +15,30 @@ export function normalizeRecipeUnit(value) {
   return normalizeMeasurementUnit(value);
 }
 
+function isValidDecimal(value) {
+  if (value == null || typeof value === "boolean" || typeof value === "object") return false;
+  const raw = String(value).trim();
+  if (!raw) return false;
+  try {
+    compareDecimal(raw, "0");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveRecipeLineUom({
   quantity,
   unit,
   baseUom,
   verifiedConversionFactor = null,
 } = {}) {
-  const quantityOriginal = quantity == null || quantity === "" ? null : String(quantity);
+  const quantityOriginal = quantity == null || String(quantity).trim() === "" ? null : String(quantity).trim();
   const uomOriginal = unit == null || String(unit).trim() === "" ? null : String(unit);
   const target = normalizeRecipeUnit(baseUom);
   const source = normalizeRecipeUnit(uomOriginal);
 
-  if (quantityOriginal == null) {
+  if (quantityOriginal == null || !isValidDecimal(quantityOriginal)) {
     return {
       quantityOriginal,
       uomOriginal,
@@ -38,11 +51,22 @@ export function resolveRecipeLineUom({
 
   if (verifiedConversionFactor != null && target) {
     try {
+      if (String(verifiedConversionFactor).trim() === "" || compareDecimal(verifiedConversionFactor, "0") <= 0 || !uomOriginal) {
+        return {
+          quantityOriginal,
+          uomOriginal,
+          quantityBase: null,
+          baseUom: target,
+          conversionSource: "verified_mapping",
+          conversionStatus: CONVERSION_STATUS.INCOMPATIBLE,
+        };
+      }
       const converted = convertToCanonicalQuantity({
         quantity: quantityOriginal,
         originalUnit: source || uomOriginal,
         canonicalUnit: target,
         verifiedConversionFactor,
+        allowNegative: true,
       });
       return {
         quantityOriginal,
@@ -113,6 +137,7 @@ export function resolveRecipeLineUom({
       quantity: quantityOriginal,
       originalUnit: source,
       canonicalUnit: target,
+      allowNegative: true,
     });
     return {
       quantityOriginal,

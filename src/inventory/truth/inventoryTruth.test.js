@@ -107,6 +107,48 @@ describe("UOM truth", () => {
     expect(resolveRecipeLineUom({ quantity: "1", unit: "cup", baseUom: "millilitre" }).conversionStatus).toBe(CONVERSION_STATUS.UNKNOWN);
   });
 
+  test("rejects non-finite, invalid numeric, and non-positive conversion factors", () => {
+    expect(resolveRecipeLineUom({ quantity: "NaN", unit: "g", baseUom: "gram" })).toMatchObject({
+      quantityBase: null,
+      conversionStatus: CONVERSION_STATUS.UNKNOWN,
+    });
+    expect(resolveRecipeLineUom({ quantity: "Infinity", unit: "g", baseUom: "gram" })).toMatchObject({
+      quantityBase: null,
+      conversionStatus: CONVERSION_STATUS.UNKNOWN,
+    });
+    expect(resolveRecipeLineUom({ quantity: "n/a", unit: "g", baseUom: "gram" })).toMatchObject({
+      quantityBase: null,
+      conversionStatus: CONVERSION_STATUS.UNKNOWN,
+    });
+    expect(resolveRecipeLineUom({
+      quantity: "2",
+      unit: "bottle",
+      baseUom: "millilitre",
+      verifiedConversionFactor: "0",
+    })).toMatchObject({
+      quantityBase: null,
+      conversionStatus: CONVERSION_STATUS.INCOMPATIBLE,
+    });
+    expect(resolveRecipeLineUom({
+      quantity: "2",
+      unit: "bottle",
+      baseUom: "millilitre",
+      verifiedConversionFactor: "-500",
+    })).toMatchObject({
+      quantityBase: null,
+      conversionStatus: CONVERSION_STATUS.INCOMPATIBLE,
+    });
+    expect(resolveRecipeLineUom({
+      quantity: "2",
+      unit: null,
+      baseUom: "millilitre",
+      verifiedConversionFactor: "500",
+    })).toMatchObject({
+      quantityBase: null,
+      conversionStatus: CONVERSION_STATUS.INCOMPATIBLE,
+    });
+  });
+
   test("summarizes blocked vs converted lines", () => {
     const summary = summarizeUomCoverage([
       resolveRecipeLineUom({ quantity: "1", unit: "kg", baseUom: "gram" }),
@@ -304,6 +346,34 @@ describe("cost truth", () => {
       [{ canonicalIngredientId: "honey", quantityTheoreticallyConsumed: "10" }],
       { honey: { value: "3", coverageStatus: COST_CLASS.VALID } },
     ).calculatedTheoreticalFoodCost).toBe("30");
+
+    expect(resolveCanonicalCost(ingredients[0], {
+      costState: { weighted_average_cost: "-5", last_purchase_at: "2026-07-01" },
+    })).toMatchObject({ value: null, coverageStatus: COST_CLASS.UNKNOWN });
+
+    expect(resolveCanonicalCost(ingredients[0], {
+      costState: { weighted_average_cost: "NaN", last_purchase_at: "2026-07-01" },
+    })).toMatchObject({ value: null, coverageStatus: COST_CLASS.UNKNOWN });
+
+    const unitConvertedCost = computeTheoreticalFoodCost(
+      [{ canonicalIngredientId: "honey", quantityTheoreticallyConsumed: "500", baseUom: "gram" }],
+      { honey: { value: "20", unit: "kilogram", coverageStatus: COST_CLASS.VALID } },
+    );
+    expect(unitConvertedCost.calculatedTheoreticalFoodCost).toBe("10");
+
+    const unitMismatchCost = computeTheoreticalFoodCost(
+      [{ canonicalIngredientId: "honey", quantityTheoreticallyConsumed: "500", baseUom: "gram" }],
+      { honey: { value: "20", unit: "litre", coverageStatus: COST_CLASS.VALID } },
+    );
+    expect(unitMismatchCost.calculatedTheoreticalFoodCost).toBeNull();
+    expect(unitMismatchCost.uncostedIngredientCount).toBe(1);
+
+    const negativeCost = computeTheoreticalFoodCost(
+      [{ canonicalIngredientId: "honey", quantityTheoreticallyConsumed: "10", baseUom: "gram" }],
+      { honey: { value: "-3", unit: "gram", coverageStatus: COST_CLASS.VALID } },
+    );
+    expect(negativeCost.calculatedTheoreticalFoodCost).toBeNull();
+    expect(negativeCost.uncostedIngredientCount).toBe(1);
   });
 });
 

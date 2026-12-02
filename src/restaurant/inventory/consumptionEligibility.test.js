@@ -12,19 +12,19 @@ test("recovered evidence and unapproved recipes cannot post stock", () => {
   expect(resolveConsumptionSource({ source: "recovered_evidence" })).toBe("recovered_evidence");
   expect(planEligibleKitchenConsumption({
     source: resolveConsumptionSource({ approved: true }),
-    recipe: { approved: true, catalogueItemId: "c1", versionId: "v1", lines: [{ ingredientId: "i1", quantity: "1", unit: "Gm" }] },
+    recipe: { approved: true, catalogueItemId: "c1", versionId: "v1", lines: [{ ingredientId: "i1", quantity: "1", unit: "Gm", yieldPercent: 100 }] },
     item: { id: "o1", catalogueItemId: "c1", quantity: 1 },
     triggerStatus: "preparing",
   }).post).toBe(false);
   expect(planEligibleKitchenConsumption({
     source: "synthetic_approved_fixture",
-    recipe: { approved: true, catalogueItemId: "c1", versionId: "v1", lines: [{ ingredientId: "i1", quantity: "1", unit: "Gm" }] },
+    recipe: { approved: true, catalogueItemId: "c1", versionId: "v1", lines: [{ ingredientId: "i1", quantity: "1", unit: "Gm", yieldPercent: 100 }] },
     item: { id: "o1", catalogueItemId: "c1", quantity: 1 },
     triggerStatus: "preparing",
   }).post).toBe(true);
   expect(planEligibleKitchenConsumption({
     source: "synthetic_approved_fixture",
-    recipe: { approved: true, catalogueItemId: "c1", versionId: "v1", lines: [{ ingredientId: "i1", quantity: "1", unit: "Gm" }] },
+    recipe: { approved: true, catalogueItemId: "c1", versionId: "v1", lines: [{ ingredientId: "i1", quantity: "1", unit: "Gm", yieldPercent: 100 }] },
     item: { id: "o1", catalogueItemId: "c1", quantity: 1 },
     triggerStatus: "preparing",
     handoffRequired: true,

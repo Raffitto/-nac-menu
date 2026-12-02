@@ -4,6 +4,19 @@
 import { PRODUCTION_PROJECT_REF, loadVaultAccess } from "./recipeReviewApi.js";
 import { createDraftVersionStore } from "./draftVersionStore.js";
 import { canReviewRecipeEvidence } from "./recipeReview.js";
+import { createProposalStore } from "./proposalStore.js";
+import { classifyEvidence003Rows, verifyEvidence003Package } from "./evidence003.js";
+
+function defaultLoadRegistry() {
+  return createProposalStore().load().registry || [];
+}
+
+function defaultLoadExceptionQueues() {
+  const verified = verifyEvidence003Package();
+  if (!verified.ok) return null;
+  const classified = classifyEvidence003Rows(verified);
+  return { partialUnits: classified.partialUnits, conversionConflicts: classified.conversionConflicts };
+}
 
 function tokenFrom(request) {
   const header = request.headers?.get?.("authorization") || request.headers?.authorization || "";
@@ -19,6 +32,8 @@ export async function handleDraftRequest(request, {
   verifyToken,
   loadAccess,
   store = createDraftVersionStore(),
+  loadRegistry = defaultLoadRegistry,
+  loadExceptionQueues = defaultLoadExceptionQueues,
   supabaseUrl = "",
 } = {}) {
   if (String(supabaseUrl).includes(PRODUCTION_PROJECT_REF)) {
@@ -43,14 +58,18 @@ export async function handleDraftRequest(request, {
   const body = await request.json().catch(() => ({}));
   const created = store.create({
     recipe: body.recipe,
+    registry: await loadRegistry(),
     mappings: body.mappings || {},
     actor,
     effectiveFrom: body.effectiveFrom || null,
+    exceptionQueues: await loadExceptionQueues(),
   });
   if (!created.ok) return reply(409, { ...created, writes: 0, active: false, approved: false });
   return reply(200, {
     ok: true,
     draft: created.draft,
+    readiness: created.draft.readiness,
+    errors: created.draft.errors || [],
     approval: created.approval,
     writes: 1,
     active: false,
