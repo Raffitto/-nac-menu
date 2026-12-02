@@ -1,9 +1,10 @@
 /**
  * Khobar floor geometry aligned to the live SevenRooms NAC Khobar floor plan.
  * Reference: docs/restaurant/khobar-sevenrooms-floorplan-reference.png
- * This is the layout source for service tables. It is not a second table store.
- * Coordinates are percentages of the floor canvas. Seats are omitted on purpose:
- * the floor plan does not publish verified seat capacities into this map.
+ * Capacities: SevenRooms table editor export, 29 Nov 2026, 56 tables.
+ * Coordinates are percentages of the floor canvas. Positions are not rewritten
+ * from the screenshot. minParty and maxParty are present only for an exact
+ * table-number match with that export.
  */
 export const KHOBAR_ZONES = Object.freeze([
   // Top crescent Outdoor (tables 50–60)
@@ -32,10 +33,10 @@ export const KHOBAR_TABLES = Object.freeze([
 
   // Central Outdoor — upper cluster
   { label: "35", zone: "outdoor", shape: "round", x: 40, y: 28 },
-  { label: "34", zone: "outdoor", shape: "round", x: 48, y: 27 },
+  { label: "34", zone: "outdoor", shape: "square", x: 48, y: 27, rotation: 45 },
   { label: "33", zone: "outdoor", shape: "round", x: 56, y: 26 },
-  { label: "32", zone: "outdoor", shape: "square", x: 66, y: 24 },
-  { label: "40", zone: "outdoor", shape: "square", x: 76, y: 24 },
+  { label: "32", zone: "outdoor", shape: "square", x: 66, y: 24, rotation: 45 },
+  { label: "40", zone: "outdoor", shape: "square", x: 76, y: 24, rotation: 45 },
   { label: "41", zone: "outdoor", shape: "round", x: 86, y: 26 },
 
   // Central Outdoor — lower / mid cluster
@@ -79,11 +80,84 @@ export const KHOBAR_TABLES = Object.freeze([
 
 export const FLOOR_STORAGE_KEY = "nac-khobar-floor:v2-sevenrooms";
 
+/** Exact table-number matches from the 29 Nov 2026 SevenRooms capacity export. */
+export const KHOBAR_VERIFIED_CAPACITY = Object.freeze({
+  10: { min: 1, max: 2, area: "indoor" },
+  11: { min: 1, max: 2, area: "indoor" },
+  12: { min: 1, max: 2, area: "indoor" },
+  14: { min: 1, max: 3, area: "indoor" },
+  15: { min: 4, max: 7, area: "indoor" },
+  16: { min: 2, max: 4, area: "indoor" },
+  17: { min: 2, max: 4, area: "indoor" },
+  18: { min: 2, max: 4, area: "indoor" },
+  19: { min: 1, max: 2, area: "indoor" },
+  20: { min: 1, max: 3, area: "indoor" },
+  21: { min: 1, max: 2, area: "indoor" },
+  22: { min: 1, max: 2, area: "indoor" },
+  23: { min: 1, max: 3, area: "indoor" },
+  24: { min: 4, max: 7, area: "indoor" },
+  25: { min: 3, max: 4, area: "indoor" },
+  26: { min: 1, max: 2, area: "indoor" },
+  27: { min: 1, max: 2, area: "indoor" },
+  28: { min: 4, max: 7, area: "indoor" },
+  29: { min: 1, max: 4, area: "indoor" },
+  30: { min: 1, max: 2, area: "outdoor" },
+  31: { min: 1, max: 2, area: "outdoor" },
+  32: { min: 2, max: 2, area: "outdoor" },
+  33: { min: 2, max: 4, area: "outdoor" },
+  34: { min: 2, max: 3, area: "outdoor" },
+  35: { min: 2, max: 4, area: "outdoor" },
+  36: { min: 1, max: 2, area: "outdoor" },
+  40: { min: 2, max: 3, area: "outdoor" },
+  41: { min: 2, max: 5, area: "outdoor" },
+  42: { min: 1, max: 2, area: "outdoor" },
+  43: { min: 1, max: 2, area: "outdoor" },
+  44: { min: 1, max: 2, area: "outdoor" },
+  45: { min: 2, max: 5, area: "outdoor" },
+  47: { min: 2, max: 3, area: "outdoor" },
+  48: { min: 2, max: 5, area: "outdoor" },
+  49: { min: 2, max: 5, area: "outdoor" },
+  50: { min: 1, max: 3, area: "outdoor" },
+  51: { min: 1, max: 3, area: "outdoor" },
+  52: { min: 1, max: 3, area: "outdoor" },
+  53: { min: 1, max: 3, area: "outdoor" },
+  54: { min: 1, max: 3, area: "outdoor" },
+  55: { min: 1, max: 3, area: "outdoor" },
+  56: { min: 1, max: 3, area: "outdoor" },
+  57: { min: 1, max: 3, area: "outdoor" },
+  58: { min: 1, max: 3, area: "outdoor" },
+  59: { min: 1, max: 3, area: "outdoor" },
+  60: { min: 1, max: 3, area: "outdoor" },
+  99: { min: 1, max: 2, area: "outdoor" },
+  101: { min: 1, max: 1, area: "bar" },
+  102: { min: 1, max: 1, area: "bar" },
+  103: { min: 1, max: 1, area: "bar" },
+  104: { min: 1, max: 1, area: "bar" },
+  105: { min: 1, max: 1, area: "bar" },
+  106: { min: 1, max: 1, area: "bar" },
+  1030: { min: 1, max: 1, area: "bar" },
+  1040: { min: 1, max: 1, area: "bar" },
+  1050: { min: 1, max: 1, area: "bar" },
+});
+
+const PLACED_LABELS = new Set(KHOBAR_TABLES.map((table) => table.label));
+
+/** PDF tables with no confirmed position on the Khobar floor drawing. */
+export const KHOBAR_UNPLACED_TABLES = Object.freeze(
+  Object.keys(KHOBAR_VERIFIED_CAPACITY).filter((label) => !PLACED_LABELS.has(label)),
+);
+
+export function verifiedCapacity(label) {
+  return KHOBAR_VERIFIED_CAPACITY[String(label)] || null;
+}
+
 /**
- * Demo operational covers for seating and booking inventory.
- * Not a surveyed seat audit — labelled "operational" in the service snapshot.
+ * Bookable covers. Verified PDF maxima are used when the table number matches.
+ * Unmatched tables keep the previous operational estimate and stay unverified.
  */
 export function operationalCovers(table) {
+  const verified = verifiedCapacity(table?.label);
+  if (verified) return verified.max;
   if (!table) return 4;
   if (table.shape === "booth") return 6;
   if (table.zone === "bar") return 2;
@@ -126,7 +200,7 @@ export function windowSlots(windowId) {
 export function clampZoom(scale) {
   const value = Number(scale);
   if (!Number.isFinite(value)) return 1;
-  return Math.min(2.4, Math.max(0.55, Math.round(value * 100) / 100));
+  return Math.min(2.4, Math.max(0.2, Math.round(value * 100) / 100));
 }
 
 export function loadFloorPositions(storage) {

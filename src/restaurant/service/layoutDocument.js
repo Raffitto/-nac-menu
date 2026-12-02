@@ -29,6 +29,7 @@ function tableFromReference(table) {
     y: table.y,
     w: Number.isFinite(Number(table.w)) ? Number(table.w) : defaultW,
     h: Number.isFinite(Number(table.h)) ? Number(table.h) : defaultH,
+    rotation: Number(table.rotation) || 0,
     zone: table.zone,
     active: true,
     removed: false,
@@ -43,6 +44,11 @@ export function canonicalLayoutId(table) {
 
 function migrateTable(table) {
   const next = { ...table, id: canonicalLayoutId(table) };
+  const reference = KHOBAR_TABLES.find((row) => row.label === String(next.label));
+  if (reference?.rotation && (next.rotation == null || next.rotation === 0)) {
+    next.rotation = reference.rotation;
+    if (reference.shape === "square" && next.shape === "round") next.shape = "square";
+  }
   delete next.minSeats;
   delete next.maxSeats;
   return next;

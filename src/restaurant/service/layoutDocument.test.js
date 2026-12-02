@@ -15,9 +15,12 @@ import {
   redoHistory,
   stageHistory,
   restoreLayoutVersion,
+  saveLayoutDocument,
   serviceLock,
   undoHistory,
 } from "./layoutDocument";
+import { KHOBAR_TABLES } from "../layouts/khobarFloor";
+import { separateTableTargets, tableExtent, tableKey } from "./floorHitTargets";
 
 test("the default Khobar layout uses service ids and does not invent seats", () => {
   const document = defaultLayoutDocument();
@@ -26,6 +29,7 @@ test("the default Khobar layout uses service ids and does not invent seats", () 
   expect(layout.tables.find((table) => table.label === "22")).toMatchObject({ id: "khobar:22" });
   expect(layout.tables.find((table) => table.label === "12").id).toBe("khobar:12");
   expect(layout.tables.every((table) => table.minSeats == null && table.maxSeats == null)).toBe(true);
+  expect(layout.tables.find((table) => table.label === "34")).toMatchObject({ shape: "square", rotation: 45 });
 });
 
 test("a saved layout joins service ids and drops stored seat counts", () => {
@@ -52,6 +56,20 @@ test("a saved layout joins service ids and drops stored seat counts", () => {
   expect(table.x).toBe(18);
   expect(table.minSeats).toBeUndefined();
   expect(canonicalLayoutId({ id: "layout-4", label: "9" })).toBe("layout-4");
+  const diamond = loadLayoutDocument({
+    value: JSON.stringify({
+      seq: 1,
+      activeId: "weekday",
+      layouts: [{
+        id: "weekday",
+        name: "Weekday",
+        tables: [{ id: "khobar:34", label: "34", shape: "round", x: 48, y: 27, active: true }],
+      }],
+      audit: [],
+    }),
+    getItem() { return this.value; },
+  });
+  expect(activeLayout(diamond).tables[0]).toMatchObject({ shape: "square", rotation: 45, x: 48, y: 27 });
 });
 
 test("a service table keeps its number and a busy table cannot be removed", () => {
@@ -130,4 +148,62 @@ test("a live drag undoes to the position where the drag started", () => {
   expect(done.history.present).toEqual({ x: 4 });
   expect(done.history.past).toHaveLength(1);
   expect(undoHistory(done.history).present).toEqual({ x: 1 });
+});
+
+test("a saved manager layout reloads with the same tables and still separates click targets", () => {
+  const document = defaultLayoutDocument();
+  const edited = editTable(document, "weekday", "khobar:27", { x: 44.5, y: 72.5 }, { tables: [] });
+  expect(edited.ok).toBe(true);
+  const store = {};
+  const storage = {
+    getItem: (key) => store[key] ?? null,
+    setItem: (key, value) => { store[key] = value; },
+  };
+  saveLayoutDocument(storage, edited.document);
+  const loaded = loadLayoutDocument(storage);
+  const before = activeLayout(edited.document).tables;
+  const after = activeLayout(loaded).tables;
+  expect(after.map((table) => [table.id, table.label, table.x, table.y, table.w, table.h, table.rotation]))
+    .toEqual(before.map((table) => [table.id, table.label, table.x, table.y, table.w, table.h, table.rotation]));
+  expect(after.find((table) => table.label === "27")).toMatchObject({ id: "khobar:27", x: 44.5, y: 72.5 });
+  const targets = separateTableTargets(after);
+  const extents = new Map(after.map((table) => [tableKey(table), tableExtent(table)]));
+  after.forEach((a, index) => {
+    after.slice(index + 1).forEach((b) => {
+      const pa = targets.get(tableKey(a));
+      const pb = targets.get(tableKey(b));
+      const ea = extents.get(tableKey(a));
+      const eb = extents.get(tableKey(b));
+      const overlap = Math.abs(pa.x - pb.x) < (ea.w + eb.w) / 2 && Math.abs(pa.y - pb.y) < (ea.h + eb.h) / 2;
+      expect(overlap).toBe(false);
+    });
+  });
+});
+
+test("an older saved layout without rotation or size still gets non-overlapping click targets", () => {
+  const legacy = KHOBAR_TABLES.map((reference) => ({
+    id: `khobar-${reference.label}`,
+    label: reference.label,
+    x: reference.x,
+    y: reference.y,
+    shape: reference.shape === "square" ? "round" : reference.shape,
+    zone: reference.zone,
+    active: true,
+  }));
+  const loaded = loadLayoutDocument({
+    getItem: () => JSON.stringify({ seq: 1, activeId: "weekday", layouts: [{ id: "weekday", name: "Weekday", tables: legacy }], audit: [] }),
+  });
+  const tables = activeLayout(loaded).tables;
+  expect(tables).toHaveLength(49);
+  expect(tables.find((table) => table.label === "27").id).toBe("khobar:27");
+  const targets = separateTableTargets(tables);
+  tables.forEach((a, index) => {
+    tables.slice(index + 1).forEach((b) => {
+      const pa = targets.get(tableKey(a));
+      const pb = targets.get(tableKey(b));
+      const ea = tableExtent(a);
+      const eb = tableExtent(b);
+      expect(Math.abs(pa.x - pb.x) < (ea.w + eb.w) / 2 && Math.abs(pa.y - pb.y) < (ea.h + eb.h) / 2).toBe(false);
+    });
+  });
 });
