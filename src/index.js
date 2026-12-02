@@ -47,6 +47,8 @@ const rootKind =
   typeof window !== "undefined"
     ? resolveRootAppKind({
         pathname: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
         isReviewQr,
       })
     : "public-menu";

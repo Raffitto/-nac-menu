@@ -188,6 +188,12 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   });
 
   useEffect(() => {
+    if (adminView !== "restaurant" || globalSidebarCollapsed) return undefined;
+    toggleGlobalSidebar();
+    return undefined;
+  }, [adminView]);
+
+  useEffect(() => {
     const onKeyDown = (event) => {
       if (isEditableTarget(event.target)) return;
       if (isModKey(event) && event.key.toLowerCase() === "b" && !event.shiftKey) {
@@ -422,6 +428,10 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const intelligenceFullscreen = isMobileIntelligence && adminView === "intelligence";
   const isMenuPage = adminView === "menu" || adminView === "menu-manager";
 
+  if (isAdminPlatformMode() && session && rbac.profile?.assignmentPending) {
+    return <p data-testid="rbac-checking">Checking NAC OS access…</p>;
+  }
+
   if (isAdminPlatformMode() && session && rbac.profile?.unmapped) {
     return <NacPlatformAccessGate email={rbac.profile.email} />;
   }
@@ -430,7 +440,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     <MotionConfig reducedMotion="user">
     <ActiveViewProvider activeView={adminView}>
     <motion.div
-      className={`admin-shell ${intelligenceFullscreen ? "admin-shell--intelligence-fullscreen" : ""} ${globalSidebarCollapsed ? "admin-shell--nav-collapsed" : ""} ${isMenuPage ? "admin-shell--menu-page" : ""}`.trim()}
+      className={`admin-shell ${intelligenceFullscreen ? "admin-shell--intelligence-fullscreen" : ""} ${globalSidebarCollapsed ? "admin-shell--nav-collapsed" : ""} ${isMenuPage ? "admin-shell--menu-page" : ""} ${adminView === "restaurant" ? "admin-shell--restaurant-workspace" : ""}`.trim()}
       style={scrollable && !intelligenceFullscreen ? { overflow: "auto", minHeight: "100vh" } : undefined}
     >
       <RbacBranchConstraint activeView={adminView} />

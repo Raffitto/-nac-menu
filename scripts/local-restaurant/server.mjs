@@ -15,12 +15,13 @@ import { GUEST_ORDER_MODE, OWNER_EMAILS, guestMenu, issueGuestToken, readGuestTo
 import { EGG_PREPARATIONS, splitDraftInstructions, validateOrderLine } from "./orderSelections.mjs";
 import { verifySupabaseAccessToken } from "./hostedAuth.mjs";
 import { selectStaffGrant } from "./staffGrant.mjs";
-import { createRequire } from "node:module";
+import { restaurantPoolConfig } from "./databaseTls.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/publishedCatalogue.js";
 import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
+import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
 import { khobarAutomaticStation, khobarPreparationStages, preparationLabel, stageRoleAllowed } from "../../src/restaurant/service/khobarStationRoute.js";
 import { affogatoNeedsRunnerHandoff, affogatoRequiresRunnerHandoff, canAdvanceAffogatoStage, preparationLabelWithHandoff } from "../../src/restaurant/service/affogatoHandoff.js";
 import { handoffFromDbRow } from "../../src/restaurant/service/affogatoHandoffStore.js";
@@ -84,9 +85,8 @@ import {
   verifyChecklist,
 } from "./serviceAutomation.mjs";
 
-const require = createRequire(import.meta.url);
-const { RECONSTRUCTED_LIMIT, buildPriceSnapshot, decimalToMinor, sumStoredMinor } = require("../../src/restaurant/priceSnapshot.js");
-const { inclusiveVat, percentMinor } = require("../../src/restaurant/halala.js");
+import { RECONSTRUCTED_LIMIT, buildPriceSnapshot, decimalToMinor, sumStoredMinor } from "../../src/restaurant/priceSnapshot.js";
+import { percentMinor } from "../../src/restaurant/halala.js";
 const khobarOps = khobarOperationalByLabel();
 
 const port = Number(process.env.LOCAL_API_PORT || 4193);
@@ -114,7 +114,8 @@ const usage = {
   durationMs: 0,
 };
 
-const menuPath = fileURLToPath(new URL("../../src/catalogue/guest-menu-baseline-khobar.json", import.meta.url));
+const menuPath = process.env.RESTAURANT_CATALOGUE_PATH
+  || fileURLToPath(new URL("../../src/catalogue/guest-menu-baseline-khobar.json", import.meta.url));
 let menu = loadPublishedCatalogue(menuPath);
 let menuById = new Map();
 let addonById = new Map();
@@ -394,34 +395,34 @@ async function withGuestBranch(branchId, fn) {
   }
 }
 
-async function branchPilotEnabled(branchId) {
+async function readOwnerSettings(branchId) {
+  if (!branchId) return { ok: true, row: null };
+  const client = await appPool.connect();
   try {
-    if (localDemoBypass()) return true;
-    const row = (await appPool.query(
-      `with cfg as (select set_config('nac.branch', $1, true))
-       select restaurant_pilot_enabled from restaurant_owner_settings, cfg where branch_id = $1`,
+    await client.query("begin");
+    await client.query("select set_config('nac.branch', $1, true)", [branchId]);
+    const row = (await client.query(
+      `select restaurant_pilot_enabled, guest_ordering_enabled, guest_payments_enabled
+       from restaurant_owner_settings where branch_id = $1`,
       [branchId],
-    )).rows[0];
-    return row?.restaurant_pilot_enabled === true;
-  } catch {
-    return false;
+    )).rows[0] || null;
+    await client.query("commit");
+    return { ok: true, row };
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    return { ok: false, row: null };
+  } finally {
+    client.release();
   }
 }
 
 async function ownerSwitches(branchId) {
-  try {
-    const row = (await appPool.query(
-      `with cfg as (select set_config('nac.branch', $1, true))
-       select guest_ordering_enabled, guest_payments_enabled from restaurant_owner_settings, cfg where branch_id = $1`,
-      [branchId],
-    )).rows[0];
-    return {
-      ordering: row?.guest_ordering_enabled === true,
-      payments: row?.guest_payments_enabled === true,
-    };
-  } catch {
-    return { ordering: false, payments: false };
-  }
+  const read = await readOwnerSettings(branchId);
+  if (!read.ok) return { ordering: false, payments: false, unreadable: true };
+  return {
+    ordering: read.row?.guest_ordering_enabled === true,
+    payments: read.row?.guest_payments_enabled === true,
+  };
 }
 
 async function handleGuest(res, pathname, body, req) {
@@ -612,13 +613,16 @@ function reasonFrom(error) {
   if (error?.code === "23505" && /restaurant_one_(seated_reservation|open_session)_per_table|restaurant_session_tables_pkey/.test(constraint)) {
     return "table_unavailable";
   }
+  if (error instanceof ReferenceError || /is not defined/.test(String(error?.message || ""))) {
+    return "service_action_failed";
+  }
   const message = String(error?.message || "request_failed").split("\n")[0];
   return message.replaceAll(" ", "_");
 }
 
 async function snapshot(client, branchId) {
   const tables = (await client.query(
-    `select t.id, t.branch_id, t.label, t.active, t.removed_at, t.hold, t.verified_seats,
+    `select t.id, t.branch_id, t.label, t.active, t.removed_at, t.hold, t.verified_seats, t.min_party_size,
             s.id as session_id, s.status as session_status,
             r.id as reservation_id, r.status as reservation_status
      from restaurant_tables t
@@ -829,7 +833,9 @@ function sessionMinor(sessionId) {
         sessionId: row.session_id || joinedByTable.get(row.id) || null,
         active: row.active !== false && !row.removed_at,
         removed: Boolean(row.removed_at),
-        minSeats: Number.isInteger(row.verified_seats) ? 1 : (hasOps ? 1 : null),
+        minSeats: Number.isInteger(row.min_party_size)
+          ? row.min_party_size
+          : (Number.isInteger(row.verified_seats) ? 1 : (hasOps ? 1 : null)),
         maxSeats: Number.isInteger(row.verified_seats) ? row.verified_seats : (hasOps ? covers : null),
         seats: Number.isInteger(row.verified_seats) ? row.verified_seats : (hasOps ? covers : null),
         capacity: Number.isInteger(row.verified_seats) ? "verified" : (hasOps ? "operational" : "unverified"),
@@ -2706,9 +2712,16 @@ export async function handleNodeRequest(req, res) {
     }
     const ownerControl = url.pathname === "/act" && (body.action === "setRestaurantPilot" || body.action === "setOwnerControls");
     const sessionRevoke = url.pathname === "/act" && body.action === "revokeSession";
-    if (url.pathname !== "/logout" && !sessionRevoke && !ownerControl && !(await branchPilotEnabled(session.branchId))) {
-      send(res, 403, { ok: false, reason: "pilot_disabled", paymentCaptured: false });
-      return;
+    if (url.pathname !== "/logout" && !sessionRevoke && !ownerControl && !localDemoBypass()) {
+      const pilot = await readOwnerSettings(session.branchId);
+      if (!pilot.ok) {
+        send(res, 503, { ok: false, reason: "service_unavailable", paymentCaptured: false });
+        return;
+      }
+      if (pilot.row?.restaurant_pilot_enabled !== true) {
+        send(res, 403, { ok: false, reason: "pilot_disabled", paymentCaptured: false });
+        return;
+      }
     }
     if ((url.pathname === "/passkey/register/options" || url.pathname === "/passkey/register/verify") && req.method === "POST") {
       if (session.audience !== "management" || session.mfaVerified !== true) {
@@ -3050,13 +3063,21 @@ async function loadSession(token, headers = {}) {
 export async function ensureRestaurantPool() {
   if (appPool) return appPool;
   if (process.env.RESTAURANT_DATABASE_URL) {
+    const { config } = restaurantPoolConfig(process.env.RESTAURANT_DATABASE_URL);
     appPool = new pg.Pool({
-      connectionString: process.env.RESTAURANT_DATABASE_URL,
+      ...config,
       max: 1,
       connectionTimeoutMillis: 8000,
       idleTimeoutMillis: 1000,
     });
-    await appPool.query("select 1");
+    try {
+      await appPool.query("select 1");
+    } catch (error) {
+      const failed = appPool;
+      appPool = null;
+      await failed.end().catch(() => {});
+      throw error;
+    }
     return appPool;
   }
   await assertMigrated();

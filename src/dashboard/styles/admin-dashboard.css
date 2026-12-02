@@ -149,6 +149,54 @@ body {
   min-height: 100%;
 }
 
+.admin-shell--restaurant-workspace {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.admin-shell--restaurant-workspace .admin-content {
+  padding: 0;
+  min-width: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.admin-shell--restaurant-workspace .admin-restaurant-pane,
+.admin-shell--restaurant-workspace .admin-keepalive-pane {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.admin-shell--restaurant-workspace .svc:has(.desk) {
+  height: 100%;
+}
+
+.admin-shell--restaurant-workspace .desk-body {
+  grid-template-columns: minmax(280px, 340px) 8px minmax(0, 1fr);
+  overflow: auto;
+}
+
+.admin-shell--restaurant-workspace .desk-floor > .kh-floor-wrap {
+  flex: 1 1 auto;
+  min-height: 240px;
+}
+
+.admin-shell--restaurant-workspace .desk {
+  overflow: auto;
+}
+
+.admin-shell--restaurant-workspace .desk-floor .kh-viewport {
+  min-height: 240px;
+  height: 100%;
+  flex: 1;
+}
+
+.admin-shell--restaurant-workspace .desk-floor-tools {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .admin-sidebar,
   .admin-content {

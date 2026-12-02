@@ -19,18 +19,25 @@ export function setRestaurantBranch(branchId) {
   sessionStorage.setItem(BRANCH_KEY, branchId || "");
 }
 
-function managementAccessToken() {
-  const token = readPersistedAuthSession()?.access_token || "";
-  return token.includes(".") ? token : "";
+function persistedTokenCurrent() {
+  const session = readPersistedAuthSession();
+  const token = session?.access_token || "";
+  if (!token.includes(".")) return "";
+  const expMs = Number(session.expires_at) > 1e12
+    ? Number(session.expires_at)
+    : Number(session.expires_at) * 1000;
+  if (Number.isFinite(expMs) && expMs <= Date.now()) return "";
+  return token;
 }
 
 async function authorizationHeader() {
-  const management = managementAccessToken();
-  if (management) return `Bearer ${management}`;
-  if (usesHostedRestaurantAuth()) {
-    const token = supabase ? (await supabase.auth.getSession()).data?.session?.access_token : "";
-    return token ? `Bearer ${token}` : "";
+  if (usesHostedRestaurantAuth() && supabase) {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token || "";
+    if (token.includes(".")) return `Bearer ${token}`;
   }
+  const management = persistedTokenCurrent();
+  if (management) return `Bearer ${management}`;
   return devToken() ? `Bearer ${devToken()}` : "";
 }
 

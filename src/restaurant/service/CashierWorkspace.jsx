@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { nextPaymentAttempt } from "./paymentAttempt";
 import {
   discountExplanation,
   guestName,
@@ -16,6 +17,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const openSessions = state.sessions.filter((row) => row.status === "open");
   const [selectedId, setSelectedId] = useState(null);
   const [amount, setAmount] = useState("");
+  const paymentAttempts = useRef(new Map());
+  function attemptKey(scope, tender, amountValue, dueValue) {
+    const next = nextPaymentAttempt(paymentAttempts.current.get(scope), {
+      tender,
+      billId: scope,
+      amount: amountValue,
+      due: dueValue,
+    });
+    paymentAttempts.current.set(scope, next);
+    return next.key;
+  }
   const selected = openSessions.find((row) => row.id === selectedId) || openSessions[0] || null;
   const order = selected ? state.orders.find((row) => row.sessionId === selected.id) : null;
   const sessionBills = selected ? state.bills.filter((row) => row.sessionId === selected.id) : [];
@@ -48,7 +60,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     const result = dispatch(
       state.developmentDatabase ? "recordSimulatedPayment" : "pay",
       state.developmentDatabase
-        ? { billId: bill.id, sessionId: selected.id, amount, tender: tender.id, idempotencyKey: `${tender.id}:${bill.id}:${amount}:${crypto.randomUUID()}` }
+        ? { billId: bill.id, sessionId: selected.id, amount, tender: tender.id, idempotencyKey: attemptKey(bill.id, tender.id, amount, due) }
         : [selected.id, paymentCall(amount, tender.id)],
       state.developmentDatabase
         ? `${tender.name} recorded in TEST MODE. No payment was captured.`
@@ -155,7 +167,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                             sessionId: selected.id,
                             amount: check.outstanding,
                             tender,
-                            idempotencyKey: `${tender}:${check.id}:${crypto.randomUUID()}`,
+                            idempotencyKey: attemptKey(check.id, tender, check.outstanding, check.outstanding),
                           }, `${tender === "cash" ? "Cash" : "Card"} recorded on check ${index + 1}. TEST MODE. No payment was captured.`)}
                         >
                           {tender === "cash" ? "Record simulated cash" : "Record simulated card"}

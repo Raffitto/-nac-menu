@@ -165,6 +165,27 @@ function loadEnvUserDirectory() {
   }
 }
 
+function explicitBranchIds(entry) {
+  if (!Array.isArray(entry?.branchIds)) return [];
+  return [...new Set(entry.branchIds.map(normalizeBranchId).filter(Boolean))];
+}
+
+function databaseAssignmentEntry(email, assignment) {
+  if (!assignment || typeof assignment !== "object") return null;
+  const role = Object.values(RBAC_ROLES).includes(assignment.role) ? assignment.role : null;
+  const branchIds = explicitBranchIds({
+    branchIds: assignment.branchIds || assignment.branch_ids,
+  });
+  if (!role || !branchIds.length) return null;
+  return {
+    id: "database-assignment",
+    name: email,
+    role,
+    emails: [email],
+    branchIds,
+  };
+}
+
 function normalizeEmail(email) {
   return String(email || "")
     .trim()
@@ -316,6 +337,7 @@ export function canAccessAllBranches(profile) {
 
 export function allowedBranchIds(profile) {
   if (!profile?.authenticated) return [...CANONICAL_BRANCH_IDS];
+  if (Array.isArray(profile.branchIds) && profile.branchIds.length) return [...profile.branchIds];
   if (canAccessAllBranches(profile)) return [...CANONICAL_BRANCH_IDS];
   if (profile.branchScope) return [profile.branchScope];
   return [];
@@ -325,8 +347,12 @@ export function resolveEffectiveBranch(profile, requestedBranch) {
   if (!profile?.authenticated) {
     return normalizeBranchId(requestedBranch);
   }
+  const requested = normalizeBranchId(requestedBranch);
+  if (Array.isArray(profile.branchIds) && profile.branchIds.length) {
+    return profile.branchIds.includes(requested) ? requested : profile.branchIds[0];
+  }
   if (canAccessAllBranches(profile)) {
-    return normalizeBranchId(requestedBranch);
+    return requested;
   }
   return profile.branchScope || null;
 }
@@ -369,7 +395,7 @@ export function buildExportBranchOptions(profile) {
  * Resolve RBAC profile from Supabase session (or dev override).
  * @param {import('@supabase/supabase-js').Session|null} session
  */
-export function resolveRbacProfile(session) {
+export function resolveRbacProfile(session, databaseAssignment = null) {
   const devRole = process.env.REACT_APP_RBAC_DEV_ROLE;
   const devBranch = normalizeBranchId(process.env.REACT_APP_RBAC_DEV_BRANCH);
   if (devRole && process.env.NODE_ENV !== "production") {
@@ -393,7 +419,9 @@ export function resolveRbacProfile(session) {
     };
   }
 
-  const entry = directoryEntryForEmail(email);
+  const directoryEntry = directoryEntryForEmail(email);
+  const assignmentEntry = databaseAssignmentEntry(email, databaseAssignment);
+  const entry = directoryEntry || assignmentEntry;
   if (!entry) {
     return {
       authenticated: true,
@@ -408,9 +436,12 @@ export function resolveRbacProfile(session) {
     };
   }
 
+  const branchIds = explicitBranchIds(entry);
   const branchScope = normalizeBranchId(entry.branchScope);
   const role = entry.role || RBAC_ROLES.RESTRICTED;
-  const allBranches = role === RBAC_ROLES.DEVELOPER || role === RBAC_ROLES.CEO || role === RBAC_ROLES.NETWORK_GM;
+  const allBranches =
+    branchIds.length === 0 &&
+    (role === RBAC_ROLES.DEVELOPER || role === RBAC_ROLES.CEO || role === RBAC_ROLES.NETWORK_GM);
   const permissions = [
     ...new Set([
       ...permissionsForRole(role),
@@ -424,7 +455,8 @@ export function resolveRbacProfile(session) {
     name: entry.name || email,
     role,
     permissions,
-    branchScope: allBranches ? null : branchScope,
+    branchScope: allBranches ? null : branchIds[0] || branchScope,
+    branchIds: branchIds.length ? branchIds : null,
     allBranches,
     rawEmail: email,
     userId: entry.id,

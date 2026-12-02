@@ -3,13 +3,10 @@
  * Prices, holds, and table claims are decided here. The browser cannot supply them.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { createRequire } from "node:module";
+import QRCode from "qrcode";
 import { tableAvailability } from "../../src/restaurant/guest/arrivalRules.js";
+import { inclusiveVat, equalSplit } from "../../src/restaurant/halala.js";
 import { publishEvent } from "./connectedStore.mjs";
-
-const require = createRequire(import.meta.url);
-const { inclusiveVat, equalSplit } = require("../../src/restaurant/halala.js");
-const QRCode = require("qrcode");
 
 const HOSTS = { khobar: "host.khobar@nac.test" };
 const limits = new Map();

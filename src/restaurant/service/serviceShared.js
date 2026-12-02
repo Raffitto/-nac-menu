@@ -84,6 +84,7 @@ export function reasonText(reason) {
     outstanding_balance: "This guest still has an unpaid bill. Settle it in Cashier before marking Left.",
     kitchen_open: "Kitchen tickets are still open. Finish or cancel them before marking Left.",
     table_unavailable: "That table was just seated. Choose another open table.",
+    service_action_failed: "That action could not be completed. Nothing was saved.",
     price_unresolved: "A price on this check is unresolved, so the table cannot be released.",
     station_not_on_ticket: "That station has no items on this ticket.",
     pilot_disabled: "Restaurant Pilot Mode is off. Launch with LOCAL_RESTAURANT_DEMO=1 for the local demo.",

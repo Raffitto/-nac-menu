@@ -243,9 +243,16 @@ export default function ServiceShell({
   useEffect(() => {
     if (!databaseMode || (!hostedAuth && !devToken())) return undefined;
     let stop = false;
+    setRestaurantBranch(branchId);
     devState().then((data) => {
       if (stop) return;
+      if (data?.reason === "sign_in_required" || data?.reason === "sign_in_failed") {
+        setPilotClosed(false);
+        setBanner("Sign in to NAC OS first. The restaurant does not use a separate password.");
+        return;
+      }
       if (data?.reason === "service_unavailable") {
+        setPilotClosed(false);
         setBanner("The restaurant service did not respond. Counts are not shown.");
         return;
       }
@@ -273,7 +280,7 @@ export default function ServiceShell({
     return () => {
       stop = true;
     };
-  }, [databaseMode, hostedAuth, demoAccess]);
+  }, [databaseMode, hostedAuth, demoAccess, branchId]);
 
   useEffect(() => {
     if (!demoAccess) return undefined;
@@ -535,7 +542,7 @@ export default function ServiceShell({
   }
 
   return (
-    <div className="svc svc-live" data-testid="restaurant-sim" data-branch={branchId} data-revision={revision} data-role={role}>
+    <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-branch={branchId} data-revision={revision} data-role={role}>
       <header className="svc-header">
         {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
         <div className="svc-brand">
@@ -678,6 +685,7 @@ export default function ServiceShell({
       {databaseMode && !devSession && hostedAuth ? (
         <form className="svc-card" onSubmit={async (event) => {
           event.preventDefault();
+          setRestaurantBranch(branchId);
           const result = await devState();
           if (result?.reason === "pilot_disabled") {
             setPilotClosed(true);
@@ -686,7 +694,9 @@ export default function ServiceShell({
           if (!result?.ok || !result.state) {
             setBanner(result?.reason === "sign_in_required"
               ? "Sign in to NAC OS first. The restaurant does not use a separate password."
-              : "The restaurant service did not respond. Counts are not shown.");
+              : result?.reason
+                ? reasonText(result.reason)
+                : "The restaurant service did not respond. Counts are not shown.");
             return;
           }
           setServiceLoaded(true);
