@@ -5,7 +5,10 @@ import { guestName, statusLabel, tableGroupLabel } from "../service/serviceShare
 
 function waitingRunnerHandoff(item) {
   // Snapshot must emit this label only after Kitchen completes (see preparationLabelWithHandoff).
-  return String(item?.preparation?.label || "") === "Waiting for runner handoff";
+  if (!item || item.status === "cancelled") return false;
+  if (item.preparation?.needsHandoff === false) return false;
+  return item.preparation?.needsHandoff === true
+    || String(item?.preparation?.label || "") === "Waiting for runner handoff";
 }
 
 export default function RunnerWorkspace({ restaurant, role, dispatch }) {
@@ -14,8 +17,11 @@ export default function RunnerWorkspace({ restaurant, role, dispatch }) {
   const canServe = serviceActionAllowed(workspaceRole, "markServed");
   const canHandoff = serviceActionAllowed(workspaceRole, "confirmAffogatoHandoff");
   const ready = (state.tickets || []).filter((ticket) => ticket.status === "ready");
+  const openSessionIds = new Set((state.sessions || []).filter((s) => s.status === "open").map((s) => s.id));
   const handoffItems = (state.items || state.orderItems || []).filter(waitingRunnerHandoff);
-  const openItems = (state.orders || []).flatMap((order) => (order.items || []).map((item) => ({ ...item, orderId: order.id })));
+  const openItems = (state.orders || [])
+    .filter((order) => !order.sessionId || !state.sessions?.length || openSessionIds.has(order.sessionId))
+    .flatMap((order) => (order.items || []).map((item) => ({ ...item, orderId: order.id })));
   const pendingHandoff = [
     ...handoffItems,
     ...openItems.filter(waitingRunnerHandoff),

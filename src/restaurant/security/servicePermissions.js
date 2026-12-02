@@ -23,6 +23,9 @@ const PAYMENT_ACTIONS = Object.freeze([
 const KITCHEN_ACTIONS = Object.freeze([
   "setKitchenStatus",
   "setItemStatus",
+]);
+
+const DELIVERY_ACTIONS = Object.freeze([
   "markServed",
 ]);
 
@@ -73,6 +76,9 @@ export function serviceActionAllowed(role, action) {
   if (HOST_ONLY.has(action) && !["host", "reception", "supervisor", "manager", "administrator"].includes(role)) return false;
   if (RUNNER_HANDOFF_ACTIONS.includes(action)) {
     return ["runner", "food_runner", "supervisor", "manager", "administrator"].includes(role);
+  }
+  if (DELIVERY_ACTIONS.includes(action)) {
+    return ["waiter", "runner", "food_runner", "kitchen", "bar", "chef", "barista", "supervisor", "manager", "administrator"].includes(role);
   }
   const areas = ROLE_AREAS[role];
   if (!areas) return false;

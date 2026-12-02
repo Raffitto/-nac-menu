@@ -73,6 +73,25 @@ test("a nested preparation must be approved and a cancellation reverses the same
   });
   expect(reversal.kind).toBe("reversal");
   expect(reversal.movements).toEqual(fired.movements);
+  const missingPrepQty = planKitchenConsumption({
+    item: { id: "item-3", catalogueItemId: "dish-olives", quantity: 1, modifierIds: [] },
+    recipe: { ...recipe, preparations: [{ recipeVersionId: "sauce-v1" }] },
+    recipeBook: { "sauce-v1": sauce },
+    triggerStatus: "accepted",
+  });
+  expect(missingPrepQty).toEqual({ post: false, reason: "recipe_quantity_missing", movements: [] });
+  const missingNestedYield = planKitchenConsumption({
+    item: { id: "item-4", catalogueItemId: "dish-olives", quantity: 1, modifierIds: [] },
+    recipe: parent,
+    recipeBook: {
+      "sauce-v1": {
+        ...sauce,
+        lines: [{ ingredientId: "ing-tomato", name: "Tomato", quantity: "0.050", unit: "kg" }],
+      },
+    },
+    triggerStatus: "accepted",
+  });
+  expect(missingNestedYield).toEqual({ post: false, reason: "nested_yield_missing", movements: [] });
 });
 
 test("the ledger refuses a refund restoration and a second post", async () => {

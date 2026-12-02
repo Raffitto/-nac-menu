@@ -21,7 +21,11 @@ import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/published
 import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
-import { consumptionEnabled, planKitchenConsumption } from "../../src/restaurant/inventory/kitchenConsumption.js";
+import { khobarAutomaticStation, khobarPreparationStages, preparationLabel, stageRoleAllowed } from "../../src/restaurant/service/khobarStationRoute.js";
+import { affogatoNeedsRunnerHandoff, affogatoRequiresRunnerHandoff, canAdvanceAffogatoStage, preparationLabelWithHandoff } from "../../src/restaurant/service/affogatoHandoff.js";
+import { handoffFromDbRow } from "../../src/restaurant/service/affogatoHandoffStore.js";
+import { consumptionEnabled } from "../../src/restaurant/inventory/kitchenConsumption.js";
+import { planEligibleKitchenConsumption, resolveConsumptionSource } from "../../src/restaurant/inventory/consumptionEligibility.js";
 import { coveredBalance, departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
@@ -659,6 +663,28 @@ async function snapshot(client, branchId) {
      from restaurant_order_items where branch_id = $1`,
     [branchId],
   )).rows;
+  const stageRows = (await client.query(
+    `select order_item_id, position, station_code, task, status
+     from restaurant_preparation_stages where branch_id = $1 order by position`,
+    [branchId],
+  )).rows;
+  const stagesByItem = new Map();
+  stageRows.forEach((stage) => {
+    const list = stagesByItem.get(stage.order_item_id) || [];
+    list.push(stage);
+    stagesByItem.set(stage.order_item_id, list);
+  });
+  let handoffsByItem = new Map();
+  try {
+    const handoffRows = (await client.query(
+      `select order_item_id, confirmed, confirmed_by_role, confirmed_at, event
+       from restaurant_affogato_handoffs where branch_id = $1`,
+      [branchId],
+    )).rows;
+    handoffsByItem = new Map(handoffRows.map((row) => [row.order_item_id, handoffFromDbRow(row)]));
+  } catch (error) {
+    if (error?.code !== "42P01") throw error;
+  }
   const stations = (await client.query(
     `select id, code, name, active from restaurant_stations where branch_id = $1 order by name`,
     [branchId],
@@ -853,7 +879,30 @@ function sessionMinor(sessionId) {
       sessionId: row.session_id,
       branchId: row.branch_id,
       status: row.status,
-      items: items.filter((item) => item.order_id === row.id).map(presentItem),
+      items: items.filter((item) => item.order_id === row.id).map((item) => {
+        const presented = presentItem(item);
+        const stages = stagesByItem.get(item.id);
+        if (!stages?.length) return presented;
+        const handoff = handoffsByItem.get(item.id) || null;
+        const mappedStages = stages.map((stage) => ({
+          position: stage.position,
+          station: stage.station_code,
+          task: stage.task,
+          status: stage.status,
+        }));
+        const cancelled = item.status === "cancelled" || mappedStages.some((stage) => stage.status === "cancelled");
+        return {
+          ...presented,
+          preparation: {
+            label: cancelled
+              ? "Cancelled"
+              : (preparationLabelWithHandoff(mappedStages, handoff) || preparationLabel(stages)),
+            needsHandoff: cancelled ? false : affogatoNeedsRunnerHandoff(mappedStages, handoff),
+            handoffConfirmed: cancelled ? false : handoff?.confirmed === true,
+            stages: mappedStages,
+          },
+        };
+      }),
     })),
     tickets: orders.filter((row) => sessions.some((session) => session.id === row.session_id && session.status === "open")).flatMap((row) => {
       const groups = new Map();
@@ -975,6 +1024,88 @@ function sessionMinor(sessionId) {
   return { ok: true, state, revision: version, writes: 0 };
 }
 
+async function automaticStation(client, branchId, known) {
+  if (branchId !== "khobar") return null;
+  const section = (menu.sections || []).find((row) => String(row.id) === String(known.section_id));
+  const code = khobarAutomaticStation({
+    id: known.id,
+    sku: known.sku || "",
+    name: known.name_en || known.name,
+    section: section?.name_en || "",
+  });
+  if (!code) return null;
+  const found = (await client.query(
+    `select id from restaurant_stations where branch_id = $1 and code = $2 and active is not false limit 1`,
+    [branchId, code],
+  )).rows[0];
+  return found || null;
+}
+
+async function ensurePreparationStages(client, branchId, orderId, clientKey, known) {
+  const stages = khobarPreparationStages({ id: known.id, sku: known.sku || "", name: known.name_en || known.name });
+  if (!stages || branchId !== "khobar") return;
+  const item = (await client.query(
+    "select id from restaurant_order_items where order_id = $1 and client_key = $2 and branch_id = $3",
+    [orderId, clientKey, branchId],
+  )).rows[0];
+  if (!item) return;
+  await client.query(
+    "select restaurant_init_preparation_stages($1, $2::jsonb)",
+    [item.id, JSON.stringify(stages)],
+  );
+}
+
+async function loadAffogatoHandoff(client, itemId, branchId) {
+  try {
+    const row = (await client.query(
+      `select order_item_id, confirmed, confirmed_by_role, confirmed_at, event
+       from restaurant_affogato_handoffs where order_item_id = $1 and branch_id = $2`,
+      [itemId, branchId],
+    )).rows[0];
+    return handoffFromDbRow(row);
+  } catch (error) {
+    if (error?.code === "42P01") return null;
+    throw error;
+  }
+}
+
+async function advancePreparationStage(client, { itemId, status, role, branchId }) {
+  const stages = (await client.query(
+    "select station_code, status from restaurant_preparation_stages where order_item_id = $1 and branch_id = $2 order by position",
+    [itemId, branchId],
+  )).rows;
+  if (!stages.length) return { handled: false };
+  if (status === "cancelled") {
+    await client.query("select restaurant_cancel_preparation($1)", [itemId]);
+    return { handled: false };
+  }
+  if (stages.some((stage) => stage.status === "cancelled")) throw new Error("item_not_found");
+  const current = stages.find((stage) => stage.status !== "complete" && stage.status !== "cancelled");
+  if (!current) return status === "served" ? { handled: false } : { handled: true, label: "Completed" };
+  if (!stageRoleAllowed(role, current.station_code)) throw new Error("role_forbidden");
+  if (status === "served" || status === "accepted") throw new Error("preparation_incomplete");
+  if (status !== "preparing" && status !== "ready") throw new Error("status_invalid");
+  const handoff = await loadAffogatoHandoff(client, itemId, branchId);
+  const gate = canAdvanceAffogatoStage({
+    stages: stages.map((stage) => ({ station: stage.station_code, status: stage.status })),
+    nextStation: current.station_code,
+    role,
+    handoffConfirmed: handoff?.confirmed === true,
+  });
+  if (!gate.ok) throw new Error(gate.reason);
+  const label = (await client.query(
+    "select restaurant_advance_preparation($1, $2) as label",
+    [itemId, status],
+  )).rows[0]?.label;
+  return {
+    handled: true,
+    label: preparationLabelWithHandoff(
+      stages.map((stage) => ({ station: stage.station_code, status: stage.status })),
+      handoff,
+    ) || label,
+  };
+}
+
 async function submitPricedItem(client, { orderId, known, quantity, checked, note, allergy, clientKey, branchId, course }) {
   if (!clientKey) throw new Error("client_key_required");
   const existing = (await client.query(
@@ -982,6 +1113,7 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
     [orderId, clientKey],
   )).rows[0];
   if (existing) {
+    await ensurePreparationStages(client, branchId, orderId, clientKey, known);
     return {
       ok: true,
       idempotent: true,
@@ -1008,7 +1140,7 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
      where a.branch_id = $1 and a.catalogue_item_id = any($2::text[]) and s.active = true
      limit 1`,
     [branchId, routeIds],
-  )).rows[0] || null;
+  )).rows[0] || await automaticStation(client, branchId, known);
   const inserted = (await client.query(
     `select station_code, station_name, line_minor from restaurant_submit_priced_item(
       $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14
@@ -1043,6 +1175,7 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
      where order_id = $1 and client_key = $2`,
     [orderId, clientKey, categoryName, storedCourse],
   );
+  await ensurePreparationStages(client, branchId, orderId, clientKey, known);
   return {
     ok: true,
     idempotent: false,
@@ -1093,10 +1226,18 @@ async function postKitchenConsumption(client, itemId, status, branchId) {
     const recipeBook = {};
     await loadApprovedPreparations(client, branchId, recipe, recipeBook, new Set());
     priorKeys = (await client.query(
-      "select distinct idempotency_key from restaurant_consumption_movements where order_item_id = $1",
-      [itemId],
+      "select distinct idempotency_key from restaurant_consumption_movements where order_item_id = $1 and branch_id = $2",
+      [itemId, branchId],
     )).rows.map((row) => row.idempotency_key);
-    const plan = planKitchenConsumption({
+    const stageRows = (await client.query(
+      `select station_code as station, status from restaurant_preparation_stages
+       where order_item_id = $1 and branch_id = $2 order by position`,
+      [itemId, branchId],
+    )).rows;
+    const handoff = await loadAffogatoHandoff(client, itemId, branchId);
+    const handoffRequired = affogatoRequiresRunnerHandoff(stageRows);
+    const plan = planEligibleKitchenConsumption({
+      source: resolveConsumptionSource(recipe),
       item: {
         id: item.id,
         catalogueItemId: item.catalogue_item_id,
@@ -1107,6 +1248,9 @@ async function postKitchenConsumption(client, itemId, status, branchId) {
       recipeBook,
       priorKeys,
       triggerStatus: status,
+      handoffRequired,
+      handoffConfirmed: handoff?.confirmed === true,
+      stageRecipeSplit: handoffRequired ? false : true,
     });
     if (!plan.post) return plan;
     const posted = await client.query(
@@ -1131,6 +1275,8 @@ const PRIVILEGED_WRITES = new Set([
 ]);
 
 async function act(client, email, action, payload, branchId, role, session = null) {
+  const isPrivilegedAction = PRIVILEGED_WRITES.has(action)
+    || (action === "setItemStatus" && Array.isArray(payload) && payload[1] === "cancelled");
   let grant;
   if (session?.audience === "service") {
     if (!serviceActionAllowed(session.role, action)) throw new Error(MANAGEMENT_REASON.has(action) ? "management_session_required" : "role_forbidden");
@@ -1142,7 +1288,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [email, branchId],
     )).rows[0];
     if (!pin) throw new Error("pin_revoked");
-    if (PRIVILEGED_WRITES.has(action)) {
+    if (isPrivilegedAction) {
       const live = (await client.query(
         `select role from restaurant_staff_grants
          where lower(email) = lower($1) and branch_id = $2 and revoked_at is null
@@ -1153,7 +1299,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
     }
     grant = { branch_id: branchId, role };
   } else {
-    if (session?.audience === "management" && PRIVILEGED_WRITES.has(action) && session.mfaVerified !== true) {
+    if (session?.audience === "management" && isPrivilegedAction && session.mfaVerified !== true) {
       throw new Error("mfa_required");
     }
     const rows = (await client.query(
@@ -1402,16 +1548,29 @@ async function act(client, email, action, payload, branchId, role, session = nul
     return { ok: true };
   }
   if (action === "markServed" || action === "setKitchenStatus") {
-    if (action === "setKitchenStatus") {
-      const kitchen = (await client.query("select public.restaurant_can($1, 'kitchen_read') as ok", [grant.branch_id])).rows[0].ok;
-      if (!kitchen) throw new Error("role_forbidden");
-    }
     const orderId = action === "markServed" ? (Array.isArray(payload) ? payload[0] : payload) : payload[0];
     const status = action === "markServed" ? "served" : payload[1];
     const station = action === "setKitchenStatus" ? payload[2] : null;
+    const actorRole = (await client.query(
+      "select public.restaurant_station_actor_role($1) as role",
+      [grant.branch_id],
+    )).rows[0]?.role || grant.role;
+    if (action === "setKitchenStatus") {
+      if (!["kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"].includes(actorRole)) {
+        throw new Error("role_forbidden");
+      }
+      if (station && station !== "pass" && !stageRoleAllowed(actorRole, station)) {
+        throw new Error("role_forbidden");
+      }
+      if ((!station || station === "pass") && ["bar", "barista"].includes(actorRole)) {
+        throw new Error("role_forbidden");
+      }
+    } else if (!["waiter", "food_runner", "runner", "kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"].includes(actorRole)) {
+      throw new Error("role_forbidden");
+    }
     const id = String(orderId).startsWith("order-") ? orderId : (await client.query(
-      "select id from restaurant_orders where id = $1 or session_id = $1 limit 1",
-      [orderId],
+      "select id from restaurant_orders where (id = $1 or session_id = $1) and branch_id = $2 limit 1",
+      [orderId, grant.branch_id],
     )).rows[0]?.id;
     if (!id) throw new Error("order_not_found");
     if (station && station !== "pass") {
@@ -1426,14 +1585,85 @@ async function act(client, email, action, payload, branchId, role, session = nul
     await recordItemTransitions(client, id, station && station !== "pass" ? station : null, email);
     return { ok: true };
   }
+  if (action === "confirmAffogatoHandoff") {
+    if (!serviceActionAllowed(grant.role, "confirmAffogatoHandoff")) {
+      throw new Error("runner_required");
+    }
+    const itemId = payload?.itemId || payload;
+    let recorded;
+    try {
+      recorded = (await client.query(
+        "select restaurant_confirm_affogato_handoff($1, $2) as handoff",
+        [itemId, grant.role],
+      )).rows[0]?.handoff;
+    } catch (error) {
+      const message = String(error?.message || "");
+      if (message.includes("runner_required")) throw new Error("runner_required");
+      if (message.includes("item_not_found")) throw new Error("item_not_found");
+      if (message.includes("affogato_stages_required")) throw new Error("affogato_stages_required");
+      if (message.includes("kitchen_incomplete")) throw new Error("kitchen_incomplete");
+      if (message.includes("session_not_open")) throw new Error("session_not_open");
+      if (message.includes("branch_forbidden")) throw new Error("branch_forbidden");
+      if (message.includes("role_forbidden")) throw new Error("role_forbidden");
+      throw error;
+    }
+    const handoff = handoffFromDbRow(recorded) || recorded;
+    return {
+      ok: true,
+      idempotent: recorded?.idempotent === true,
+      handoff: {
+        orderItemId: handoff?.orderItemId || itemId,
+        confirmed: true,
+        confirmedByRole: handoff?.confirmedByRole || recorded?.confirmedByRole || grant.role,
+        confirmedAt: handoff?.confirmedAt || recorded?.confirmedAt || null,
+        event: handoff?.event || "kitchen_to_bar_runner_handoff",
+      },
+    };
+  }
   if (action === "setItemStatus") {
-    const kitchen = (await client.query("select public.restaurant_can($1, 'kitchen_read') as ok", [grant.branch_id])).rows[0].ok;
-    if (!kitchen) throw new Error("role_forbidden");
+    const actorRole = (await client.query(
+      "select public.restaurant_station_actor_role($1) as role",
+      [grant.branch_id],
+    )).rows[0]?.role || grant.role;
     const [itemId, status] = payload;
+    if (status !== "cancelled" && !["kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"].includes(actorRole)) {
+      throw new Error("role_forbidden");
+    }
+    const staged = await advancePreparationStage(client, { itemId, status, role: actorRole, branchId: grant.branch_id });
+    if (staged.handled) {
+      const order = (await client.query(
+        "select order_id from restaurant_order_items where id = $1 and branch_id = $2",
+        [itemId, grant.branch_id],
+      )).rows[0];
+      if (order?.order_id) await recordItemTransitions(client, order.order_id, null, email, itemId);
+      return { ok: true, preparation: staged.label, consumption: { post: false, reason: "stage_recipe_not_split" } };
+    }
+    if (status !== "cancelled") {
+      const itemRow = (await client.query(
+        "select order_id, station_code from restaurant_order_items where id = $1 and branch_id = $2",
+        [itemId, grant.branch_id],
+      )).rows[0];
+      if (!itemRow) throw new Error("item_not_found");
+      if (["bar", "barista"].includes(actorRole) && itemRow.station_code !== "bar") {
+        throw new Error("role_forbidden");
+      }
+      if (["kitchen", "chef"].includes(actorRole) && itemRow.station_code === "bar") {
+        throw new Error("role_forbidden");
+      }
+    }
     await client.query("select restaurant_set_item_status($1, $2)", [itemId, status]);
-    const order = (await client.query("select order_id from restaurant_order_items where id = $1", [itemId])).rows[0];
+    const order = (await client.query(
+      "select order_id from restaurant_order_items where id = $1 and branch_id = $2",
+      [itemId, grant.branch_id],
+    )).rows[0];
     if (order?.order_id) await recordItemTransitions(client, order.order_id, null, email, itemId);
-    const consumption = await postKitchenConsumption(client, itemId, status, grant.branch_id);
+    const hasStages = (await client.query(
+      "select 1 from restaurant_preparation_stages where order_item_id = $1 and branch_id = $2 limit 1",
+      [itemId, grant.branch_id],
+    )).rowCount > 0;
+    const consumption = hasStages
+      ? { post: false, reason: "stage_recipe_not_split" }
+      : await postKitchenConsumption(client, itemId, status, grant.branch_id);
     return { ok: true, consumption };
   }
   if (action === "changeItemCourse") {

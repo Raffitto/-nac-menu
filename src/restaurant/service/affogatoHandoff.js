@@ -13,6 +13,7 @@ export function affogatoRequiresRunnerHandoff(stages = []) {
 /** True only after Kitchen completes and before runner confirms the physical pass. */
 export function affogatoNeedsRunnerHandoff(stages = [], handoff = null) {
   if (!affogatoRequiresRunnerHandoff(stages)) return false;
+  if (stages.some((stage) => stage.status === "cancelled")) return false;
   const kitchen = stages.find((stage) => (stage.station || stage.station_code) === "kitchen");
   if ((kitchen?.status || "waiting") !== "complete") return false;
   return handoff?.confirmed !== true;
@@ -26,6 +27,9 @@ export function canAdvanceAffogatoStage({
 } = {}) {
   if (!affogatoRequiresRunnerHandoff(stages)) {
     return { ok: true, reason: null };
+  }
+  if (stages.some((stage) => stage.status === "cancelled")) {
+    return { ok: false, reason: "item_not_found" };
   }
   if (nextStation !== "bar") return { ok: true, reason: null };
   // Station role is enforced by the server. This gate only blocks premature Bar work.
@@ -56,6 +60,7 @@ export function recordAffogatoHandoff({
 
 export function preparationLabelWithHandoff(stages = [], handoff = null) {
   if (!stages.length) return null;
+  if (stages.some((stage) => stage.status === "cancelled")) return "Cancelled";
   const kitchen = stages.find((stage) => (stage.station || stage.station_code) === "kitchen");
   const bar = stages.find((stage) => (stage.station || stage.station_code) === "bar");
   const kitchenStatus = kitchen?.status || "waiting";

@@ -88,6 +88,11 @@ test("service PIN roles cannot open management or another station's money", () =
   expect(serviceActionAllowed("cashier", "recordSimulatedPayment")).toBe(true);
   expect(serviceActionAllowed("cashier", "setKitchenStatus")).toBe(false);
   expect(serviceActionAllowed("reception", "reserve")).toBe(true);
+  expect(serviceActionAllowed("waiter", "markServed")).toBe(true);
+  expect(serviceActionAllowed("runner", "markServed")).toBe(true);
+  expect(serviceActionAllowed("food_runner", "markServed")).toBe(true);
+  expect(serviceActionAllowed("cashier", "markServed")).toBe(false);
+  expect(serviceActionAllowed("host", "markServed")).toBe(false);
 });
 
 test("management MFA rejects a missing, wrong, or expired code", () => {

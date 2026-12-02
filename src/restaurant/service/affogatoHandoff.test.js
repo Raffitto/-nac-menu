@@ -23,4 +23,14 @@ test("Bar cannot start Affogato before a runner handoff", () => {
   expect(affogatoNeedsRunnerHandoff(stages, handoff.handoff)).toBe(false);
   expect(preparationLabelWithHandoff(stages, handoff.handoff)).toBe("Ready for Bar");
   expect(canAdvanceAffogatoStage({ stages, nextStation: "bar", role: "barista", handoffConfirmed: true }).ok).toBe(true);
+  const cancelled = [
+    { station: "kitchen", status: "complete" },
+    { station: "bar", status: "cancelled" },
+  ];
+  expect(affogatoNeedsRunnerHandoff(cancelled, null)).toBe(false);
+  expect(preparationLabelWithHandoff(cancelled, null)).toBe("Cancelled");
+  expect(canAdvanceAffogatoStage({ stages: cancelled, nextStation: "bar", role: "barista", handoffConfirmed: true })).toEqual({
+    ok: false,
+    reason: "item_not_found",
+  });
 });
