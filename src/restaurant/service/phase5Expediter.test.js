@@ -47,6 +47,9 @@ test("the expediter shows a recorded course and can accept, prepare, ready, and 
   expect(devIntelligence).toHaveBeenCalledWith(expect.objectContaining({ action: "expediteItem", step: "accept", itemId: "line-1" }));
   fireEvent.click(screen.getByRole("button", { name: /^Prepare, Olives, line / }));
   fireEvent.click(screen.getByRole("button", { name: /^Ready, Olives, line / }));
+  fireEvent.click(screen.getByRole("button", { name: /^Recall, Olives, line / }));
+  expect(devIntelligence).toHaveBeenCalledWith(expect.objectContaining({ action: "expediteItem", step: "recall", itemId: "line-1" }));
+  expect(await screen.findByText(/Recalled to the queue/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /^Remake, Olives, line / }));
   expect(await screen.findByText(/No charge was added/)).toBeInTheDocument();
   expect(devIntelligence).not.toHaveBeenCalledWith(expect.objectContaining({ step: "collect" }));

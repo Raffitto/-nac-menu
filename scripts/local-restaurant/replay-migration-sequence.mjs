@@ -73,7 +73,16 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (!Array.isArray(order.steps) || order.steps.length < 39) throw new Error(`expected at least 39 steps, found ${order.steps?.length}`);
+  if (!Array.isArray(order.steps) || order.steps.length < 44) throw new Error(`expected at least 44 steps, found ${order.steps?.length}`);
+  if (
+    !order.steps[39]?.source?.includes("phase621-unrouted-cancel.sql")
+    || !order.steps[40]?.source?.includes("phase622-khobar-bar.sql")
+    || !order.steps[41]?.source?.includes("phase623-ingredient-mapping-proposals.sql")
+    || !order.steps[42]?.source?.includes("phase624-affogato-handoff.sql")
+    || !order.steps[43]?.source?.includes("phase625-recall-rpc.sql")
+  ) {
+    throw new Error("steps 40-44 out of order in staging/restaurant-migrations/order.json");
+  }
   for (const step of order.steps) {
     if (step.order === 1) continue;
     console.log(`step ${step.order} ${path.basename(step.source)}`);
@@ -119,6 +128,43 @@ psql("postgres", `drop database if exists ${database}`);
   if (authenticated === "1") {
     const authExec = query(database, "select has_function_privilege('authenticated', 'public.restaurant_record_simulated_payment(text,text,integer,text)', 'execute')");
     if (authExec !== "f") throw new Error(`authenticated can execute a restaurant payment (${authExec})`);
+  }
+  const minParty = query(database, "select count(*) from information_schema.columns where table_name = 'restaurant_tables' and column_name = 'min_party_size'");
+  if (minParty !== "1") throw new Error("min_party_size missing");
+  const updateResFn = query(database, "select pg_get_functiondef('public.restaurant_update_reservation(uuid,integer,integer,date,text)'::regprocedure)");
+  if (!updateResFn.includes("restaurant-covers:")) throw new Error("restaurant_update_reservation cover-cap lock missing");
+  const setItemFn = query(database, "select pg_get_functiondef('public.restaurant_set_item_status(uuid,text)'::regprocedure)");
+  if (!setItemFn.includes("nac_normalize_branch_id")) throw new Error("phase622 did not supersede phase621 on restaurant_set_item_status");
+  const statusUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status', 'update')");
+  const statusAtUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status_at', 'update')");
+  const collectedUpdatePriv = query(database, "select has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'collected_at', 'update')");
+  if (statusUpdatePriv !== "f" || statusAtUpdatePriv !== "f") throw new Error(`api role retained direct status update (${statusUpdatePriv},${statusAtUpdatePriv})`);
+  if (collectedUpdatePriv !== "t") throw new Error(`api role lost collected_at update (${collectedUpdatePriv})`);
+  const recallPub = query(database, "select has_function_privilege('public', 'public.restaurant_recall_order_item(uuid)', 'execute')");
+  const recallApi = query(database, "select has_function_privilege('nac_restaurant_api', 'public.restaurant_recall_order_item(uuid)', 'execute')");
+  if (recallPub !== "f" || recallApi !== "t") throw new Error(`recall RPC grants unexpected (pub=${recallPub}, api=${recallApi})`);
+  for (const fnSig of [
+    "public.restaurant_recall_order_item(uuid)",
+    "public.restaurant_set_station_status(text,text,text)",
+    "public.restaurant_set_item_status(uuid,text)",
+    "public.restaurant_set_order_status(text,text)",
+    "public.restaurant_confirm_affogato_handoff(uuid,text)",
+  ]) {
+    if (query(database, `select has_function_privilege('public', '${fnSig}', 'execute')`) !== "f") {
+      throw new Error(`public can execute ${fnSig}`);
+    }
+    if (anon === "1" && query(database, `select has_function_privilege('anon', '${fnSig}', 'execute')`) !== "f") {
+      throw new Error(`anon can execute ${fnSig}`);
+    }
+    if (authenticated === "1" && query(database, `select has_function_privilege('authenticated', '${fnSig}', 'execute')`) !== "f") {
+      throw new Error(`authenticated can execute ${fnSig}`);
+    }
+  }
+  const propRls = query(database, "select relrowsecurity::text from pg_class where relname = 'inventory_ingredient_mapping_proposals'");
+  const auditRls = query(database, "select relrowsecurity::text from pg_class where relname = 'inventory_ingredient_mapping_audit'");
+  if (propRls !== "true" || auditRls !== "true") throw new Error(`phase623 RLS off (${propRls},${auditRls})`);
+  if (query(database, "select has_table_privilege('nac_restaurant_api', 'public.inventory_ingredient_mapping_proposals', 'select')") !== "f") {
+    throw new Error("api role can read inventory_ingredient_mapping_proposals");
   }
   console.log("replay-ok");
 } finally {

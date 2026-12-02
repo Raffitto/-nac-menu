@@ -41,6 +41,11 @@
     { "order": 36, "source": "scripts/local-restaurant/phase617-integrity.sql", "note": "PIN lockout, grant revocation, payment identity, and local RLS. Not applied to production. Work migrations are not in this database." },
     { "order": 37, "source": "scripts/local-restaurant/phase618-service-reliability.sql", "note": "Service-date holds, verified seat caps, and host-only reservation edits. Not applied to production." },
     { "order": 38, "source": "scripts/local-restaurant/phase620-staging-consumption.sql", "note": "Staging kitchen consumption ledger. Disabled unless nac.consumption is staging. Not applied to production." },
-    { "order": 39, "source": "scripts/local-restaurant/phase619-api-allowlist.sql", "note": "The restaurant API role keeps an explicit restaurant allowlist. Other roles are not changed. Not applied to production." }
+    { "order": 39, "source": "scripts/local-restaurant/phase619-api-allowlist.sql", "note": "The restaurant API role keeps an explicit restaurant allowlist. Other roles are not changed. Not applied to production." },
+    { "order": 40, "source": "scripts/local-restaurant/phase621-unrouted-cancel.sql", "note": "Managers may cancel unrouted priced items; superseded by Step 41 for branch and revocation checks. Not applied to production." },
+    { "order": 41, "source": "scripts/local-restaurant/phase622-khobar-bar.sql", "note": "Khobar Bar station, preparation stages, and station actor role enforcement. Not applied to production." },
+    { "order": 42, "source": "scripts/local-restaurant/phase623-ingredient-mapping-proposals.sql", "note": "Owner-only ingredient mapping proposal and audit tables with RLS enabled. Not applied to production." },
+    { "order": 43, "source": "scripts/local-restaurant/phase624-affogato-handoff.sql", "note": "Affogato runner handoff confirmation ledger and preparation gate. Not applied to production." },
+    { "order": 44, "source": "scripts/local-restaurant/phase625-recall-rpc.sql", "note": "Narrowly authorized order-item recall RPC; revokes direct status and status_at updates from nac_restaurant_api. Not applied to production." }
   ]
 }
