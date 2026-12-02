@@ -204,8 +204,8 @@ export default function ServiceShell({
         setBanner(confirmed
           ? (success || "Saved in the local development database.")
           : (financial
-            ? `Not confirmed. ${reasonText(result?.reason)} No payment was recorded.`
-            : reasonText(result?.reason)));
+            ? `Not confirmed. ${mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved.")} No payment was recorded.`
+            : mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved.")));
         return result;
       });
     }
@@ -224,7 +224,9 @@ export default function ServiceShell({
         setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
         setRevision(revisionRef.current);
       }
-      setBanner(result?.ok ? (success || "Manager approval saved. The cashier session was not changed.") : reasonText(result?.reason));
+      setBanner(result?.ok
+        ? (success || "Manager approval saved. The cashier session was not changed.")
+        : mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved."));
       return result;
     });
   }
@@ -405,12 +407,14 @@ export default function ServiceShell({
     try {
       const options = await devJson("/passkey/register/options", {});
       if (options.ok === false) {
-        setBanner(reasonText(options.reason));
+        setBanner(mappedReasonText(options.reason, "Passkey registration could not be started."));
         return;
       }
       const credential = await startRegistration({ optionsJSON: options });
       const saved = await devJson("/passkey/register/verify", { response: credential });
-      setBanner(saved.ok ? "Passkey registered for this device. Only the public key was stored." : reasonText(saved.reason));
+      setBanner(saved.ok
+        ? "Passkey registered for this device. Only the public key was stored."
+        : mappedReasonText(saved.reason, "Passkey registration failed."));
     } catch {
       setBanner("Passkey registration was cancelled or this browser could not create one.");
     }
@@ -652,7 +656,7 @@ export default function ServiceShell({
                   }
                 }
                 if (result?.ok === false) {
-                  setBanner(reasonText(result.reason || "service_unavailable"));
+                  setBanner(mappedReasonText(result.reason || "service_unavailable", "That action could not be completed. Nothing was saved."));
                   return;
                 }
               }

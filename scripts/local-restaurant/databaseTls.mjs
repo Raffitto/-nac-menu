@@ -63,8 +63,12 @@ export function restaurantPoolConfig(databaseUrl, env = process.env) {
 
   const target = assertStagingDatabaseUrl(databaseUrl);
   if (!target.ok) throw new DatabaseTargetError(target.reason);
-  if (env.NODE_TLS_REJECT_UNAUTHORIZED === "0") throw new DatabaseTargetError("database_tls_insecure");
-  if (String(env.PGOPTIONS || "").trim()) throw new DatabaseTargetError("database_options_forbidden");
+  if (env?.NODE_TLS_REJECT_UNAUTHORIZED === "0" || process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+    throw new DatabaseTargetError("database_tls_insecure");
+  }
+  if (String(env?.PGOPTIONS || "").trim() || String(process.env.PGOPTIONS || "").trim()) {
+    throw new DatabaseTargetError("database_options_forbidden");
+  }
   const sslmode = String(parsed.searchParams.get("sslmode") || "").toLowerCase();
   const sslFlag = String(parsed.searchParams.get("ssl") || "").toLowerCase();
   if (INSECURE_SSLMODES.has(sslmode) || INSECURE_SSL_FLAGS.has(sslFlag)) {

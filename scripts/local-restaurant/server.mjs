@@ -1178,19 +1178,67 @@ async function loadAffogatoHandoff(client, itemId, branchId) {
   }
 }
 
+const ITEM_STATUS_RANK = Object.freeze({
+  queued: 1,
+  accepted: 2,
+  preparing: 3,
+  ready: 4,
+  served: 5,
+});
+
+function evaluateItemTransition(row, targetStatus) {
+  if (!row || row.status === "cancelled") return { state: "ignored" };
+  if (targetStatus === "cancelled") {
+    return row.finalized_at ? { state: "blocked_finalized" } : { state: "eligible" };
+  }
+  if (row.has_open_stage) return { state: "blocked_open_stage" };
+  if (row.finalized_at) return { state: "blocked_finalized" };
+  if (targetStatus !== "served" && (row.collected_at || row.delivered_at)) {
+    return { state: "blocked_transition" };
+  }
+  if (targetStatus === "served") {
+    if (row.delivered_at) return { state: "blocked_transition" };
+    if (row.collected_at && row.status !== "ready") return { state: "blocked_transition" };
+  }
+  const currentRank = ITEM_STATUS_RANK[row.status] || 0;
+  const targetRank = ITEM_STATUS_RANK[targetStatus] || 0;
+  if (!currentRank || !targetRank || currentRank > targetRank) {
+    return { state: "blocked_transition" };
+  }
+  if (currentRank === targetRank) {
+    return { state: "already_at_target" };
+  }
+  return { state: "eligible" };
+}
+
 async function advancePreparationStage(client, { itemId, status, role, branchId }) {
   const stages = (await client.query(
     "select station_code, status from restaurant_preparation_stages where order_item_id = $1 and branch_id = $2 order by position",
     [itemId, branchId],
   )).rows;
   if (!stages.length) return { handled: false };
+  const itemRow = (await client.query(
+    `select i.status, i.collected_at, i.delivered_at, b.finalized_at, s.status as session_status
+     from restaurant_order_items i
+     join restaurant_orders o on o.id = i.order_id
+     join restaurant_sessions s on s.id = o.session_id
+     left join restaurant_bills b on b.id = i.bill_id
+     where i.id = $1 and i.branch_id = $2`,
+    [itemId, branchId],
+  )).rows[0];
+  if (!itemRow || itemRow.status === "cancelled") throw new Error("item_not_found");
+  if (itemRow.session_status !== "open") throw new Error("session_not_open");
+  if (itemRow.finalized_at) throw new Error("bill_finalized");
   if (status === "cancelled") {
     await client.query("select restaurant_cancel_preparation($1)", [itemId]);
     return { handled: false };
   }
   if (stages.some((stage) => stage.status === "cancelled")) throw new Error("item_not_found");
   const current = stages.find((stage) => stage.status !== "complete" && stage.status !== "cancelled");
-  if (!current) return status === "served" ? { handled: false } : { handled: true, label: "Completed" };
+  if (!current) return { handled: false };
+  if (itemRow.collected_at || itemRow.delivered_at || itemRow.status === "ready" || itemRow.status === "served") {
+    throw new Error("transition_not_allowed");
+  }
   if (!stageRoleAllowed(role, current.station_code)) throw new Error("role_forbidden");
   if (status === "served" || status === "accepted") throw new Error("preparation_incomplete");
   if (status !== "preparing" && status !== "ready") throw new Error("status_invalid");
@@ -1677,21 +1725,75 @@ async function act(client, email, action, payload, branchId, role, session = nul
     } else if (!["waiter", "food_runner", "runner", "kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"].includes(actorRole)) {
       throw new Error("role_forbidden");
     }
-    const id = String(orderId).startsWith("order-") ? orderId : (await client.query(
-      "select id from restaurant_orders where (id = $1 or session_id = $1) and branch_id = $2 limit 1",
+    const ord = (await client.query(
+      `select o.id, s.status as session_status
+       from restaurant_orders o
+       join restaurant_sessions s on s.id = o.session_id
+       where (o.id = $1 or o.session_id = $1) and o.branch_id = $2
+       limit 1`,
       [orderId, grant.branch_id],
-    )).rows[0]?.id;
-    if (!id) throw new Error("order_not_found");
-    if (station && station !== "pass") {
-      const updated = Number((await client.query(
-        "select restaurant_set_station_status($1, $2, $3) as updated",
-        [id, station, status],
-      )).rows[0]?.updated || 0);
-      if (!updated) throw new Error("station_not_on_ticket");
-    } else {
-      await client.query("select restaurant_set_order_status($1, $2)", [id, status]);
+    )).rows[0];
+    if (!ord) throw new Error("order_not_found");
+    if (ord.session_status !== "open") throw new Error("session_not_open");
+    const id = ord.id;
+    const scopedStation = station && station !== "pass" ? station : null;
+    const scopedRows = (await client.query(
+      `select i.id, i.status, i.collected_at, i.delivered_at, i.station_code, i.line_minor, b.finalized_at,
+              exists (
+                select 1 from restaurant_preparation_stages stage
+                where stage.order_item_id = i.id and stage.status in ('waiting', 'preparing')
+              ) as has_open_stage
+       from restaurant_order_items i
+       left join restaurant_bills b on b.id = i.bill_id
+       where i.order_id = $1 and i.branch_id = $2 and i.status <> 'cancelled'
+         and ($3::text is null or i.station_code = $3)
+       order by i.id`,
+      [id, grant.branch_id, scopedStation],
+    )).rows.filter((row) => {
+      if (scopedStation || status === "cancelled") return true;
+      if (row.line_minor != null && !row.station_code) return false;
+      if (["bar", "barista"].includes(actorRole) && row.station_code !== "bar") return false;
+      if (["kitchen", "chef"].includes(actorRole) && row.station_code === "bar") return false;
+      return true;
+    });
+    if (scopedStation && scopedRows.length === 0) throw new Error("station_not_on_ticket");
+    let eligible = 0;
+    let blockedFinalized = 0;
+    let blockedTransition = 0;
+    let blockedOpenStage = 0;
+    let alreadyAtTarget = 0;
+    for (const row of scopedRows) {
+      const verdict = evaluateItemTransition(row, status);
+      if (verdict.state === "eligible") eligible += 1;
+      else if (verdict.state === "blocked_finalized") blockedFinalized += 1;
+      else if (verdict.state === "blocked_transition") blockedTransition += 1;
+      else if (verdict.state === "blocked_open_stage") blockedOpenStage += 1;
+      else if (verdict.state === "already_at_target") alreadyAtTarget += 1;
     }
-    await recordItemTransitions(client, id, station && station !== "pass" ? station : null, email);
+    if (status === "cancelled") {
+      if (blockedFinalized > 0) throw new Error("bill_finalized");
+    } else if (eligible === 0) {
+      if (blockedFinalized > 0) throw new Error("bill_finalized");
+      if (blockedTransition > 0 || alreadyAtTarget > 0) throw new Error("transition_not_allowed");
+      if (blockedOpenStage > 0) throw new Error("preparation_incomplete");
+      if (scopedStation) throw new Error("station_not_on_ticket");
+    }
+    let updated = 0;
+    if (scopedStation) {
+      updated = Number((await client.query(
+        "select restaurant_set_station_status($1, $2, $3) as updated",
+        [id, scopedStation, status],
+      )).rows[0]?.updated || 0);
+      if (!updated) throw new Error("transition_not_allowed");
+    } else {
+      updated = Number((await client.query(
+        "select restaurant_set_order_status($1, $2) as updated",
+        [id, status],
+      )).rows[0]?.updated || 0);
+    }
+    if (updated > 0) {
+      await recordItemTransitions(client, id, scopedStation, email);
+    }
     return { ok: true };
   }
   if (action === "confirmAffogatoHandoff") {
@@ -1735,24 +1837,29 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [grant.branch_id],
     )).rows[0]?.role || grant.role;
     const [itemId, status] = payload;
+    if (!["accepted", "preparing", "ready", "served", "cancelled"].includes(status)) {
+      throw new Error("status_invalid");
+    }
     if (status !== "cancelled" && !["kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"].includes(actorRole)) {
       throw new Error("role_forbidden");
     }
+    const itemRow = (await client.query(
+      `select i.order_id, i.station_code, i.status, i.collected_at, i.delivered_at, b.finalized_at, s.status as session_status
+       from restaurant_order_items i
+       join restaurant_orders o on o.id = i.order_id
+       join restaurant_sessions s on s.id = o.session_id
+       left join restaurant_bills b on b.id = i.bill_id
+       where i.id = $1 and i.branch_id = $2`,
+      [itemId, grant.branch_id],
+    )).rows[0];
+    if (!itemRow || itemRow.status === "cancelled") throw new Error("item_not_found");
+    if (itemRow.session_status !== "open") throw new Error("session_not_open");
     const staged = await advancePreparationStage(client, { itemId, status, role: actorRole, branchId: grant.branch_id });
     if (staged.handled) {
-      const order = (await client.query(
-        "select order_id from restaurant_order_items where id = $1 and branch_id = $2",
-        [itemId, grant.branch_id],
-      )).rows[0];
-      if (order?.order_id) await recordItemTransitions(client, order.order_id, null, email, itemId);
+      await recordItemTransitions(client, itemRow.order_id, null, email, itemId);
       return { ok: true, preparation: staged.label, consumption: { post: false, reason: "stage_recipe_not_split" } };
     }
     if (status !== "cancelled") {
-      const itemRow = (await client.query(
-        "select order_id, station_code from restaurant_order_items where id = $1 and branch_id = $2",
-        [itemId, grant.branch_id],
-      )).rows[0];
-      if (!itemRow) throw new Error("item_not_found");
       if (["bar", "barista"].includes(actorRole) && itemRow.station_code !== "bar") {
         throw new Error("role_forbidden");
       }
@@ -1760,12 +1867,13 @@ async function act(client, email, action, payload, branchId, role, session = nul
         throw new Error("role_forbidden");
       }
     }
+    const verdict = evaluateItemTransition(itemRow, status);
+    if (verdict.state === "blocked_finalized") throw new Error("bill_finalized");
+    if (verdict.state === "blocked_transition" || verdict.state === "already_at_target") {
+      throw new Error("transition_not_allowed");
+    }
     await client.query("select restaurant_set_item_status($1, $2)", [itemId, status]);
-    const order = (await client.query(
-      "select order_id from restaurant_order_items where id = $1 and branch_id = $2",
-      [itemId, grant.branch_id],
-    )).rows[0];
-    if (order?.order_id) await recordItemTransitions(client, order.order_id, null, email, itemId);
+    await recordItemTransitions(client, itemRow.order_id, null, email, itemId);
     const hasStages = (await client.query(
       "select 1 from restaurant_preparation_stages where order_item_id = $1 and branch_id = $2 limit 1",
       [itemId, grant.branch_id],

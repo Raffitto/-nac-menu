@@ -12,7 +12,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(44);
+  expect(order.steps).toHaveLength(45);
   expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(order.steps[35].source).toContain("phase617-integrity.sql");
   expect(order.steps[36].source).toContain("phase618-service-reliability.sql");
@@ -23,6 +23,12 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(order.steps[41].source).toContain("phase623-ingredient-mapping-proposals.sql");
   expect(order.steps[42].source).toContain("phase624-affogato-handoff.sql");
   expect(order.steps[43].source).toContain("phase625-recall-rpc.sql");
+  expect(order.steps[44].source).toContain("phase626-status-transition-guards.sql");
+  const phase626 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase626-status-transition-guards.sql"), "utf8");
+  expect(phase626).toContain("transition_not_allowed");
+  expect(phase626).toContain("bill_finalized");
+  expect(phase626).toContain("session_not_open");
+  expect(phase626).toContain("for update");
   expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase621-unrouted-cancel.sql"), "utf8")).toContain("p_status <> 'cancelled'");
   const phase618 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase618-service-reliability.sql"), "utf8");
   expect(phase618).toContain("booked_on date");

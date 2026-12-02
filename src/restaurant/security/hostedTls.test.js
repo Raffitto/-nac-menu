@@ -142,6 +142,14 @@ describe("hosted PostgreSQL TLS verification", () => {
     }
     expect(() => restaurantPoolConfig(HOSTED_URL, { NODE_TLS_REJECT_UNAUTHORIZED: "0" })).toThrow("database_tls_insecure");
     expect(() => restaurantPoolConfig(HOSTED_URL, { PGOPTIONS: "-c search_path=public" })).toThrow("database_options_forbidden");
+    const prevPgOptions = process.env.PGOPTIONS;
+    process.env.PGOPTIONS = "-c statement_timeout=0";
+    try {
+      expect(() => restaurantPoolConfig(HOSTED_URL, {})).toThrow("database_options_forbidden");
+    } finally {
+      if (prevPgOptions === undefined) delete process.env.PGOPTIONS;
+      else process.env.PGOPTIONS = prevPgOptions;
+    }
     expect(restaurantPoolConfig(HOSTED_URL, {}).config.options).toBe("");
   });
 

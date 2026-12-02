@@ -73,15 +73,16 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (!Array.isArray(order.steps) || order.steps.length < 44) throw new Error(`expected at least 44 steps, found ${order.steps?.length}`);
+  if (!Array.isArray(order.steps) || order.steps.length < 45) throw new Error(`expected at least 45 steps, found ${order.steps?.length}`);
   if (
     !order.steps[39]?.source?.includes("phase621-unrouted-cancel.sql")
     || !order.steps[40]?.source?.includes("phase622-khobar-bar.sql")
     || !order.steps[41]?.source?.includes("phase623-ingredient-mapping-proposals.sql")
     || !order.steps[42]?.source?.includes("phase624-affogato-handoff.sql")
     || !order.steps[43]?.source?.includes("phase625-recall-rpc.sql")
+    || !order.steps[44]?.source?.includes("phase626-status-transition-guards.sql")
   ) {
-    throw new Error("steps 40-44 out of order in staging/restaurant-migrations/order.json");
+    throw new Error("steps 40-45 out of order in staging/restaurant-migrations/order.json");
   }
   for (const step of order.steps) {
     if (step.order === 1) continue;
@@ -152,8 +153,23 @@ psql("postgres", `drop database if exists ${database}`);
     throw new Error(`api role retained direct order_item column update (${statusUpdatePriv},${statusAtUpdatePriv},${collectedUpdatePriv},${collectedByUpdatePriv},${deliveredUpdatePriv},${deliveredByUpdatePriv})`);
   }
   const setOrderFn = query(database, "select pg_get_functiondef('public.restaurant_set_order_status(text,text)'::regprocedure)");
-  if (setOrderFn.includes("'queued'")) {
+  if (/p_status\s+not\s+in\s*\([^)]*'queued'/.test(setOrderFn)) {
     throw new Error("restaurant_set_order_status still permits queued");
+  }
+  if (!setOrderFn.includes("transition_not_allowed") || !setOrderFn.includes("bill_finalized") || !setOrderFn.includes("session_not_open")) {
+    throw new Error("phase626 status transition guards missing from restaurant_set_order_status");
+  }
+  const setStationFn = query(database, "select pg_get_functiondef('public.restaurant_set_station_status(text,text,text)'::regprocedure)");
+  if (!setStationFn.includes("transition_not_allowed") || !setStationFn.includes("bill_finalized")) {
+    throw new Error("phase626 status transition guards missing from restaurant_set_station_status");
+  }
+  const setItemGuardedFn = query(database, "select pg_get_functiondef('public.restaurant_set_item_status(uuid,text)'::regprocedure)");
+  if (!setItemGuardedFn.includes("transition_not_allowed") || !setItemGuardedFn.includes("bill_finalized") || !setItemGuardedFn.includes("session_not_open")) {
+    throw new Error("phase626 status transition guards missing from restaurant_set_item_status");
+  }
+  const advPrepFn = query(database, "select pg_get_functiondef('public.restaurant_advance_preparation(uuid,text)'::regprocedure)");
+  if (!advPrepFn.includes("transition_not_allowed") || !advPrepFn.includes("bill_finalized")) {
+    throw new Error("phase626 status transition guards missing from restaurant_advance_preparation");
   }
   const recallPub = query(database, "select has_function_privilege('public', 'public.restaurant_recall_order_item(uuid)', 'execute')");
   const recallApi = query(database, "select has_function_privilege('nac_restaurant_api', 'public.restaurant_recall_order_item(uuid)', 'execute')");
