@@ -3,7 +3,7 @@ import { serviceStep, settingDecision, timeChangeAllowed, verifiedSeatChange } f
 
 const MANAGER = new Set(["manager", "administrator"]);
 const HOST = new Set(["manager", "administrator", "host"]);
-const KITCHEN = new Set(["kitchen", "manager", "administrator"]);
+const KITCHEN = new Set(["kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"]);
 const FLOOR = new Set(["runner", "waiter", "kitchen", "manager", "administrator"]);
 
 function clean(value, max = 80) {
@@ -117,18 +117,20 @@ export async function handlePhase4(client, session, body) {
         [body.itemId, branchId, session.email],
       );
     } else {
-      const recalled = await client.query(
-        `update restaurant_order_items
-         set status = 'queued', status_at = now()
-         where id = $1 and branch_id = $2 and collected_at is null and status = any($3::text[])
-         returning id`,
-        [body.itemId, branchId, ["accepted", "preparing", "ready"]],
-      );
-      if (!recalled.rowCount) return { ok: false, reason: "recall_not_allowed", financialWrites: 0 };
-      await client.query(
-        "select public.restaurant_audit($1, 'item_recalled', $2, $3::jsonb)",
-        [branchId, body.itemId, JSON.stringify({ previous_state: item.status, resulting_state: "queued" })],
-      );
+      await client.query("savepoint phase4_recall");
+      try {
+        await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
+        await client.query("select public.restaurant_recall_order_item($1)", [body.itemId]);
+        await client.query("release savepoint phase4_recall");
+      } catch (error) {
+        await client.query("rollback to savepoint phase4_recall");
+        const reason = String(error?.message || "recall_not_allowed")
+          .split("\n")[0]
+          .replace(/^error:\s*/i, "")
+          .trim()
+          .slice(0, 80) || "recall_not_allowed";
+        return { ok: false, reason, financialWrites: 0 };
+      }
     }
     return { ...decision, actor: session.email };
   }

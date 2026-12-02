@@ -447,6 +447,17 @@ begin
     execute format('revoke all on function %s from public', fn);
     execute format('grant execute on function %s to nac_restaurant_api', fn);
   end loop;
-  alter role nac_restaurant_api nosuperuser nobypassrls nocreaterole;
+  begin
+    alter role nac_restaurant_api nosuperuser nobypassrls nocreaterole;
+  exception
+    when insufficient_privilege then
+      if exists (
+        select 1 from pg_roles
+        where rolname = 'nac_restaurant_api'
+          and (rolsuper or rolbypassrls or rolcreaterole)
+      ) then
+        raise;
+      end if;
+  end;
 end
 $grants$;

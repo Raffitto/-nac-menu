@@ -168,6 +168,8 @@ declare
   res public.restaurant_reservations;
   next_date date;
   seats integer;
+  cap integer;
+  used integer;
 begin
   select * into res from public.restaurant_reservations where id = p_reservation_id for update;
   if not found then raise exception 'reservation_not_found'; end if;
@@ -177,13 +179,26 @@ begin
   if res.status not in ('booked', 'arrived') then raise exception 'reservation_closed'; end if;
   if p_party_size is null or p_party_size < 1 or p_party_size > 99 then raise exception 'party_size_invalid'; end if;
   next_date := coalesce(p_date, res.service_date);
+  if next_date is distinct from res.service_date or p_party_size > res.party_size then
+    perform pg_advisory_xact_lock(hashtext('restaurant-covers:' || res.branch_id || ':' || coalesce(next_date::text, 'undated')));
+    cap := public.restaurant_floor_cover_cap(res.branch_id);
+    if cap is not null then
+      select coalesce(sum(party_size), 0) into used
+      from public.restaurant_reservations
+      where branch_id = res.branch_id
+        and id <> res.id
+        and status in ('booked', 'arrived', 'seated')
+        and service_date is not distinct from next_date;
+      if used + p_party_size > cap then raise exception 'slot_full'; end if;
+    end if;
+  end if;
   if res.table_id is not null then
-    select verified_seats into seats from public.restaurant_tables where id = res.table_id;
+    select verified_seats into seats from public.restaurant_tables where id = res.table_id for update;
     if seats is not null and p_party_size > seats then raise exception 'table_capacity'; end if;
     if exists (
       select 1 from public.restaurant_reservations other
       where other.table_id = res.table_id and other.id <> res.id and other.status in ('booked', 'arrived', 'seated')
-        and other.service_date is not distinct from next_date
+        and (other.status = 'seated' or other.service_date is not distinct from next_date)
     ) then
       raise exception 'table_unavailable';
     end if;
@@ -216,7 +231,8 @@ as $function$
 declare
   session public.restaurant_sessions;
   destination public.restaurant_tables;
-  service_date date;
+  -- Not named service_date: that clashes with restaurant_reservations.service_date.
+  booked_on date;
 begin
   select * into session from public.restaurant_sessions where id = p_session_id and status = 'open' for update;
   if not found then raise exception 'session_not_open'; end if;
@@ -229,7 +245,9 @@ begin
   ) then
     raise exception 'release_combination_first';
   end if;
-  select service_date into service_date from public.restaurant_reservations where id = session.reservation_id;
+  select r.service_date into booked_on
+  from public.restaurant_reservations r
+  where r.id = session.reservation_id;
   select * into destination from public.restaurant_tables where id = p_to_table for update;
   if not found or destination.branch_id <> session.branch_id or destination.id = session.table_id
      or destination.active = false or destination.removed_at is not null or destination.hold is not null then
@@ -240,7 +258,7 @@ begin
        select 1 from public.restaurant_reservations r
        where r.table_id = destination.id and r.status in ('booked', 'arrived', 'seated')
          and r.id is distinct from session.reservation_id
-         and (r.status = 'seated' or r.service_date is not distinct from service_date)
+         and (r.status = 'seated' or r.service_date is not distinct from booked_on)
      ) then
     raise exception 'table_unavailable';
   end if;

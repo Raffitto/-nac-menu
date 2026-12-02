@@ -2,6 +2,7 @@
 -- No capacities, service periods, settings, or guest merges are inserted.
 
 alter table public.restaurant_tables add column if not exists verified_seats integer;
+alter table public.restaurant_tables add column if not exists min_party_size integer;
 alter table public.restaurant_reservations add column if not exists duration_minutes integer;
 alter table public.restaurant_order_items add column if not exists category_name text;
 alter table public.restaurant_order_items add column if not exists channel_name text;

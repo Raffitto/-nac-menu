@@ -4,7 +4,7 @@ import { remakeRequest } from "../../src/restaurant/pro/operations.js";
 import { stageOpenCheck, stagePreviousVisit } from "../../src/restaurant/pro/phase5.js";
 
 const MANAGER = new Set(["manager", "administrator"]);
-const KITCHEN = new Set(["kitchen", "manager", "administrator"]);
+const KITCHEN = new Set(["kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"]);
 const FLOOR = new Set(["runner", "waiter", "kitchen", "manager", "administrator"]);
 const CASHIER = new Set(["cashier", "manager", "administrator"]);
 const MONEY = ["line_minor", "unit_minor", "base_unit_minor", "tax_minor"];
@@ -246,17 +246,8 @@ async function expediteItem(client, session, body) {
         [body.itemId, session.branchId, session.email],
       );
     } else if (step === "recall") {
-      const recalled = await client.query(
-        `update restaurant_order_items
-         set status = 'queued', status_at = now()
-         where id = $1 and branch_id = $2 and collected_at is null and status = any($3::text[])
-         returning id`,
-        [body.itemId, session.branchId, ["accepted", "preparing", "ready"]],
-      );
-      if (!recalled.rowCount) {
-        await client.query("rollback to savepoint phase5_expedite");
-        return { ok: false, reason: "recall_not_allowed", financialWrites: 0 };
-      }
+      await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
+      await client.query("select public.restaurant_recall_order_item($1)", [body.itemId]);
     } else {
       await client.query("select set_config('request.jwt.claim.email', $1, true)", [session.email]);
       await client.query("select restaurant_set_item_status($1, $2)", [body.itemId, decision.nextStatus]);

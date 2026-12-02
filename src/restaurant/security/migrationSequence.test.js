@@ -12,12 +12,26 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(39);
+  expect(order.steps).toHaveLength(44);
   expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(order.steps[35].source).toContain("phase617-integrity.sql");
   expect(order.steps[36].source).toContain("phase618-service-reliability.sql");
   expect(order.steps[37].source).toContain("phase620-staging-consumption.sql");
   expect(order.steps[38].source).toContain("phase619-api-allowlist.sql");
+  expect(order.steps[39].source).toContain("phase621-unrouted-cancel.sql");
+  expect(order.steps[40].source).toContain("phase622-khobar-bar.sql");
+  expect(order.steps[41].source).toContain("phase623-ingredient-mapping-proposals.sql");
+  expect(order.steps[42].source).toContain("phase624-affogato-handoff.sql");
+  expect(order.steps[43].source).toContain("phase625-recall-rpc.sql");
+  expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase621-unrouted-cancel.sql"), "utf8")).toContain("p_status <> 'cancelled'");
+  const phase618 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase618-service-reliability.sql"), "utf8");
+  expect(phase618).toContain("booked_on date");
+  expect(phase618).toContain("restaurant-covers:");
+  const phase619 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase619-api-allowlist.sql"), "utf8");
+  expect(phase619).not.toMatch(/delivered_at,\s*delivered_by,\s*status,\s*status_at/);
+  const phase625 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase625-recall-rpc.sql"), "utf8");
+  expect(phase625).toContain("restaurant_recall_order_item(p_item_id uuid)");
+  expect(phase625).toContain("revoke update (status, status_at) on public.restaurant_order_items from nac_restaurant_api");
   const devAccess = fs.readFileSync(
     process.env.LOCAL_RESTAURANT_MIGRATIONS
       ? `${process.env.LOCAL_RESTAURANT_MIGRATIONS}/20261109211000_restaurant_dev_access.sql`

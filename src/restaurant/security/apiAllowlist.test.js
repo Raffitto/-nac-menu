@@ -170,3 +170,245 @@ test("allowlist preserves SELECT-only and RPC grants for phase622 and phase624 w
     await admin.end();
   }
 });
+
+test("phase625 revokes direct status updates and enforces recall RPC authorization and phase623 RLS", async () => {
+  const env = readLocalEnv();
+  const admin = new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user: "postgres",
+    password: env.LOCAL_DB_PASSWORD,
+    connectionTimeoutMillis: 2000,
+  });
+  await admin.connect();
+  try {
+    await admin.query("begin");
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase622-khobar-bar.sql"), "utf8"));
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase623-ingredient-mapping-proposals.sql"), "utf8"));
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase624-affogato-handoff.sql"), "utf8"));
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase625-recall-rpc.sql"), "utf8"));
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase619-api-allowlist.sql"), "utf8"));
+
+    const privs = await admin.query(`
+      select
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status', 'update') as status_upd,
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'status_at', 'update') as status_at_upd,
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'collected_at', 'update') as collected_upd,
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'delivered_at', 'update') as delivered_upd,
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'course', 'update') as course_upd,
+        has_column_privilege('nac_restaurant_api', 'public.restaurant_order_items', 'channel_name', 'update') as channel_upd,
+        has_function_privilege('public', 'public.restaurant_recall_order_item(uuid)', 'execute') as pub_recall,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_recall_order_item(uuid)', 'execute') as api_recall,
+        has_table_privilege('nac_restaurant_api', 'public.inventory_ingredient_mapping_proposals', 'select') as prop_sel,
+        has_table_privilege('nac_restaurant_api', 'public.inventory_ingredient_mapping_audit', 'select') as audit_sel
+    `);
+    expect(privs.rows[0]).toEqual({
+      status_upd: false,
+      status_at_upd: false,
+      collected_upd: true,
+      delivered_upd: true,
+      course_upd: true,
+      channel_upd: true,
+      pub_recall: false,
+      api_recall: true,
+      prop_sel: false,
+      audit_sel: false,
+    });
+
+    for (const roleName of ["anon", "authenticated"]) {
+      const exists = await admin.query("select 1 from pg_roles where rolname = $1", [roleName]);
+      if (exists.rowCount) {
+        const denied = await admin.query(
+          `select has_function_privilege($1, 'public.restaurant_recall_order_item(uuid)', 'execute') as r`,
+          [roleName],
+        );
+        expect(denied.rows[0].r).toBe(false);
+      }
+    }
+
+    await admin.query(`
+      insert into restaurant_staff_grants (email, branch_id, role, revoked_at)
+      values ('manager.khobar@nac.test', 'khobar', 'manager', null),
+             ('kitchen.khobar@nac.test', 'khobar', 'kitchen', null),
+             ('waiter.khobar@nac.test', 'khobar', 'waiter', null),
+             ('barista.khobar@nac.test', 'khobar', 'barista', null),
+             ('revoked.kitchen@nac.test', 'khobar', 'kitchen', now())
+      on conflict do nothing
+    `);
+    await admin.query(
+      `insert into restaurant_tables (id, branch_id, label, active)
+       values ('khobar:ws3-625', 'khobar', 'WS3-625', true)
+       on conflict (id) do nothing`,
+    );
+    await admin.query(
+      `insert into restaurant_stations (branch_id, code, name, active)
+       values ('khobar', 'kitchen', 'Kitchen', true),
+              ('khobar', 'bar', 'Bar', true)
+       on conflict (branch_id, code) do update set active = true`,
+    );
+    const table = { id: "khobar:ws3-625" };
+    const kitchen = (await admin.query("select id from restaurant_stations where branch_id = 'khobar' and code = 'kitchen' and active = true")).rows[0];
+    const bar = (await admin.query("select id from restaurant_stations where branch_id = 'khobar' and code = 'bar' and active = true")).rows[0];
+    const guestId = "00000000-0000-4000-8000-000000000625";
+    const resId = "00000000-0000-4000-8000-000000000626";
+    const sessId = "session-ws3-recall-1";
+    const ordId = "order-ws3-recall-1";
+    const billOpenId = "bill-ws3-open-1";
+    const billFinalId = "bill-ws3-final-1";
+
+    await admin.query("select set_config('request.jwt.claim.email', 'manager.khobar@nac.test', true)");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('nac.tenant', 'nac-local', true)");
+    await admin.query("insert into restaurant_guests (id, branch_id, name) values ($1, 'khobar', 'Recall Guest') on conflict do nothing", [guestId]);
+    await admin.query(
+      `insert into restaurant_reservations (id, branch_id, guest_id, party_size, status, table_id, revision)
+       values ($1, 'khobar', $2, 2, 'seated', $3, 0)`,
+      [resId, guestId, table.id],
+    );
+    await admin.query(
+      `insert into restaurant_sessions (id, branch_id, reservation_id, table_id, status)
+       values ($1, 'khobar', $2, $3, 'open')`,
+      [sessId, resId, table.id],
+    );
+    await admin.query(
+      "insert into restaurant_orders (id, session_id, branch_id, status) values ($1, $2, 'khobar', 'open')",
+      [ordId, sessId],
+    );
+    await admin.query(
+      "insert into restaurant_bills (id, session_id, branch_id, status, finalized_at) values ($1, $2, 'khobar', 'open', null), ($3, $2, 'khobar', 'closed_paid', now())",
+      [billOpenId, sessId, billFinalId],
+    );
+    const kItem = (await admin.query(
+      `select id from restaurant_submit_priced_item($1, 'olives-625', 'Olives', 1, null, null, 'k-625', 1600, '[]'::jsonb, 1600, 1600, 'SAR', null, $2)`,
+      [ordId, kitchen.id],
+    )).rows[0];
+    const bItem = (await admin.query(
+      `select id from restaurant_submit_priced_item($1, 'espresso-625', 'Espresso', 1, null, null, 'b-625', 1800, '[]'::jsonb, 1800, 1800, 'SAR', null, $2)`,
+      [ordId, bar.id],
+    )).rows[0];
+    await admin.query("update restaurant_order_items set status = 'preparing', bill_id = $2 where id = $1", [kItem.id, billOpenId]);
+    await admin.query("update restaurant_order_items set status = 'ready', bill_id = $2 where id = $1", [bItem.id, billOpenId]);
+
+    await admin.query("savepoint as_api");
+    await admin.query("set local role nac_restaurant_api");
+    await expect(
+      admin.query("update public.restaurant_order_items set status = 'queued' where id = $1", [kItem.id]),
+    ).rejects.toThrow(/permission denied/i);
+    await admin.query("rollback to savepoint as_api");
+
+    const expectRecallError = async (email, branch, itemId, pattern) => {
+      await admin.query("savepoint recall_neg");
+      await admin.query("set local role nac_restaurant_api");
+      await admin.query("select set_config('nac.branch', $1, true)", [branch]);
+      await admin.query("select set_config('request.jwt.claim.email', $1, true)", [email]);
+      await expect(
+        admin.query("select public.restaurant_recall_order_item($1)", [itemId]),
+      ).rejects.toThrow(pattern);
+      await admin.query("rollback to savepoint recall_neg");
+    };
+
+    await expectRecallError("kitchen.khobar@nac.test", "riyadh", kItem.id, /branch_forbidden/);
+    await expectRecallError("waiter.khobar@nac.test", "khobar", kItem.id, /role_forbidden/);
+    await expectRecallError("revoked.kitchen@nac.test", "khobar", kItem.id, /role_forbidden/);
+    await expectRecallError("barista.khobar@nac.test", "khobar", kItem.id, /role_forbidden/);
+    await expectRecallError("kitchen.khobar@nac.test", "khobar", bItem.id, /role_forbidden/);
+
+    // Finalized bill rejected
+    await admin.query("savepoint final_bill");
+    await admin.query("update restaurant_order_items set bill_id = $2 where id = $1", [kItem.id, billFinalId]);
+    await expectRecallError("kitchen.khobar@nac.test", "khobar", kItem.id, /bill_finalized/);
+    await admin.query("rollback to savepoint final_bill");
+
+    // Collected item rejected
+    await admin.query("savepoint collected_item");
+    await admin.query("update restaurant_order_items set collected_at = now() where id = $1", [kItem.id]);
+    await expectRecallError("kitchen.khobar@nac.test", "khobar", kItem.id, /recall_not_allowed/);
+    await admin.query("rollback to savepoint collected_item");
+
+    // Delivered item rejected
+    await admin.query("savepoint delivered_item");
+    await admin.query("update restaurant_order_items set delivered_at = now() where id = $1", [kItem.id]);
+    await expectRecallError("kitchen.khobar@nac.test", "khobar", kItem.id, /recall_not_allowed/);
+    await admin.query("rollback to savepoint delivered_item");
+
+    // Closed session rejected
+    await admin.query("savepoint closed_sess");
+    await admin.query("update restaurant_sessions set status = 'closed' where id = $1", [sessId]);
+    await expectRecallError("kitchen.khobar@nac.test", "khobar", kItem.id, /session_not_open/);
+    await admin.query("rollback to savepoint closed_sess");
+
+    // Positive recall by kitchen actor as nac_restaurant_api preserves money and writes audit
+    await admin.query("savepoint recall_ok");
+    await admin.query("set local role nac_restaurant_api");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('request.jwt.claim.email', 'kitchen.khobar@nac.test', true)");
+    const recalled = await admin.query("select public.restaurant_recall_order_item($1) as status", [kItem.id]);
+    expect(recalled.rows[0].status).toBe("queued");
+    await admin.query("release savepoint recall_ok");
+    await admin.query("reset role");
+
+    const after = (await admin.query(
+      "select status, line_minor, unit_minor, base_unit_minor, tax_minor from restaurant_order_items where id = $1",
+      [kItem.id],
+    )).rows[0];
+    expect(after).toEqual({
+      status: "queued",
+      line_minor: 1600,
+      unit_minor: 1600,
+      base_unit_minor: 1600,
+      tax_minor: null,
+    });
+    const audit = (await admin.query(
+      "select action, actor_email, detail from restaurant_audit_events where entity_id = $1 and action = 'item_recalled'",
+      [String(kItem.id)],
+    )).rows[0];
+    expect(audit.actor_email).toBe("kitchen.khobar@nac.test");
+    expect(audit.detail).toMatchObject({ previous_state: "preparing", resulting_state: "queued" });
+
+    // phase623 RLS: owner can write/read; nac_restaurant_api and anon/authenticated cannot read
+    await admin.query(
+      `insert into public.inventory_ingredient_mapping_proposals (
+         id, record_type, native_foodics_id, status, confidence, name, branch_id
+       ) values (
+         '00000000-0000-4000-8000-000000000623', 'ingredient', 'foodics-623', 'proposed', 'high', 'Olives', 'khobar'
+       )`,
+    );
+    expect((await admin.query("select count(*)::int as rows from public.inventory_ingredient_mapping_proposals where id = '00000000-0000-4000-8000-000000000623'")).rows[0].rows).toBe(1);
+    await admin.query("savepoint phase623_api");
+    await admin.query("set local role nac_restaurant_api");
+    await expect(
+      admin.query("select * from public.inventory_ingredient_mapping_proposals"),
+    ).rejects.toThrow(/permission denied/i);
+    await admin.query("rollback to savepoint phase623_api");
+    for (const roleName of ["anon", "authenticated"]) {
+      const exists = await admin.query("select 1 from pg_roles where rolname = $1", [roleName]);
+      if (exists.rowCount) {
+        await admin.query("savepoint phase623_role");
+        await admin.query(`set local role ${roleName}`);
+        try {
+          const rows = await admin.query("select * from public.inventory_ingredient_mapping_proposals");
+          expect(rows.rowCount).toBe(0);
+        } catch (err) {
+          expect(String(err.message)).toMatch(/permission denied/i);
+        }
+        await admin.query("rollback to savepoint phase623_role");
+      }
+    }
+
+    // Invalid status ('queued' cannot be recalled again)
+    await expectRecallError("kitchen.khobar@nac.test", "khobar", kItem.id, /recall_not_allowed/);
+
+    // Positive bar recall by barista
+    await admin.query("savepoint recall_bar");
+    await admin.query("set local role nac_restaurant_api");
+    await admin.query("select set_config('nac.branch', 'khobar', true)");
+    await admin.query("select set_config('request.jwt.claim.email', 'barista.khobar@nac.test', true)");
+    expect((await admin.query("select public.restaurant_recall_order_item($1) as status", [bItem.id])).rows[0].status).toBe("queued");
+    await admin.query("release savepoint recall_bar");
+    await admin.query("reset role");
+  } finally {
+    await admin.query("rollback").catch(() => {});
+    await admin.end();
+  }
+});
