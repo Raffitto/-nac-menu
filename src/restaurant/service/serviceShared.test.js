@@ -5,6 +5,7 @@ import {
   formatElapsed,
   openSessionForTable,
   paymentCall,
+  reasonText,
   reservationByTable,
   serviceSlots,
   tableGroupLabel,
@@ -79,4 +80,5 @@ test("simulated payments and discount permission stay on the shared contract", (
   expect(formatElapsed((2 * 60 * 60 * 1000) + (15 * 60 * 1000))).toBe("2h 15m");
   expect(serviceSlots()).toContain("19:30");
   expect(serviceSlots()).toContain("08:00");
+  expect(reasonText("shift_not_open")).toMatch(/shift/i);
 });

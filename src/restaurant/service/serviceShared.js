@@ -87,6 +87,7 @@ export function reasonText(reason) {
     price_unresolved: "A price on this check is unresolved, so the table cannot be released.",
     station_not_on_ticket: "That station has no items on this ticket.",
     pilot_disabled: "Restaurant Pilot Mode is off. Launch with LOCAL_RESTAURANT_DEMO=1 for the local demo.",
+    shift_not_open: "No shift is open yet. A manager must open the shift before recording payments.",
   };
   if (messages[reason]) return messages[reason];
   const text = String(reason || "unknown").replaceAll("_", " ");

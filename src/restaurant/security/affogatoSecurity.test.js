@@ -1,3 +1,4 @@
+import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import pg from "pg";
@@ -150,6 +151,31 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
       );
 
       // 2. Service PIN waiter initializes Affogato stages via SECURITY DEFINER function.
+      // Non-managers CANNOT supply custom/bar-only stage shapes or non-Affogato items (MEDIUM-3).
+      await setActor(admin, "pin-waiter-khobar", "khobar");
+      await expectSqlReject(
+        admin,
+        "bar_only_stage_bypass",
+        "select restaurant_init_preparation_stages($1, $2::jsonb)",
+        [affogatoId, JSON.stringify([{ position: 1, station: "bar", task: "Coffee" }])],
+        /role_forbidden/,
+      );
+      await expectSqlReject(
+        admin,
+        "non_affogato_stage_init",
+        "select restaurant_init_preparation_stages($1, $2::jsonb)",
+        [olivesId, JSON.stringify([{ position: 1, station: "kitchen", task: "Ice cream and cookie pieces" }, { position: 2, station: "bar", task: "Coffee" }])],
+        /role_forbidden/,
+      );
+      await setActor(admin, "pin-manager-khobar", "khobar");
+      await expectSqlReject(
+        admin,
+        "pin_manager_custom_stages",
+        "select restaurant_init_preparation_stages($1, $2::jsonb)",
+        [affogatoId, JSON.stringify([{ position: 1, station: "bar", task: "Coffee" }])],
+        /role_forbidden/,
+      );
+
       await setActor(admin, "pin-waiter-khobar", "khobar");
       const stages = [
         { position: 1, station: "kitchen", task: "Ice cream and cookie pieces" },
@@ -371,6 +397,22 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
       )).rows[0].n;
       expect(handoffAfterCancel).toBe(0);
 
+      // 12. HIGH-1: PUBLIC / anon / authenticated MUST NOT have execute privilege on status mutators.
+      for (const roleName of ["public", "anon", "authenticated"]) {
+        if (roleName !== "public") {
+          const exists = await admin.query("select 1 from pg_roles where rolname = $1", [roleName]);
+          if (!exists.rowCount) continue;
+        }
+        const privs = await admin.query(
+          `select
+             has_function_privilege($1, 'public.restaurant_set_station_status(text,text,text)', 'execute') as station_exec,
+             has_function_privilege($1, 'public.restaurant_set_item_status(uuid,text)', 'execute') as item_exec,
+             has_function_privilege($1, 'public.restaurant_set_order_status(text,text)', 'execute') as order_exec`,
+          [roleName],
+        );
+        expect(privs.rows[0]).toEqual({ station_exec: false, item_exec: false, order_exec: false });
+      }
+
       await admin.query("reset role");
       await admin.query("rollback");
     } finally {
@@ -449,5 +491,140 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
     screen.getByText("Item controls").click();
     expect(screen.getByRole("button", { name: /^Prepare, Affogato/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^Ready, Affogato/ })).toBeDisabled();
+  });
+
+  test("server rejects manager-role service PIN on privileged writes/cancellations and rejects demoted or locked PIN sessions", () => {
+    const env = readLocalEnv();
+    const runner = `
+      import { createHash, randomBytes } from "node:crypto";
+      import pg from "pg";
+      import { handleWebRequest } from "./scripts/local-restaurant/server.mjs";
+      import { signManagementJwt, MANAGEMENT_AUDIENCE } from "./src/restaurant/security/identityBridge.js";
+
+      const admin = new pg.Client({
+        host: "127.0.0.1",
+        port: Number(process.env.LOCAL_DB_PORT),
+        database: process.env.LOCAL_DB_NAME,
+        user: "postgres",
+        password: process.env.LOCAL_DB_PASSWORD,
+      });
+      await admin.connect();
+      const suffix = randomBytes(4).toString("hex");
+      const empId = "synthetic-pin-mgr-" + suffix + "@nac.test";
+      const token = "pin-tok-" + randomBytes(16).toString("hex");
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const results = {};
+
+      async function call(pathname, bearer, body) {
+        const res = await handleWebRequest(new Request("http://127.0.0.1:4193" + pathname, {
+          method: body ? "POST" : "GET",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + bearer,
+          },
+          body: body ? JSON.stringify(body) : undefined,
+        }));
+        return { status: res.status, body: await res.json() };
+      }
+
+      try {
+        await admin.query(
+          "insert into restaurant_staff_grants (email, branch_id, role, revoked_at) values ($1, 'khobar', 'manager', null)",
+          [empId],
+        );
+        await admin.query(
+          "insert into restaurant_service_pins (employee_id, branch_id, role, pin_hash, pin_salt, locked_until, revoked_at) values ($1, 'khobar', 'manager', 'h', 's', null, null)",
+          [empId],
+        );
+        await admin.query(
+          "insert into restaurant_service_sessions (token_hash, employee_id, branch_id, role, audience, mfa_verified, expires_at) values ($1, $2, 'khobar', 'manager', 'service', false, now() + interval '1 hour')",
+          [tokenHash, empId],
+        );
+
+        // Even with a live manager grant, a service PIN session MUST be rejected on privileged actions.
+        results.pinCancelOrder = await call("/act", token, { action: "cancelOrder", payload: { billId: "nonexistent", reason: "test" } });
+        results.pinDiscountBill = await call("/act", token, { action: "discountBill", payload: { billId: "nonexistent", basis: "amount", value: 1, reason: "test", idempotencyKey: "k1" } });
+        results.pinCancelItem = await call("/act", token, { action: "setItemStatus", payload: ["11111111-1111-4111-8111-111111111199", "cancelled"] });
+
+        // aal1 management token (no MFA) MUST be rejected with mfa_required.
+        const aal1 = signManagementJwt({
+          email: empId,
+          secret: process.env.LOCAL_JWT_SECRET,
+          kid: "local-1",
+          issuer: "nac-local-auth",
+          audience: MANAGEMENT_AUDIENCE,
+          aal: "aal1",
+        });
+        results.aal1DiscountBill = await call("/act", aal1, { action: "discountBill", payload: { billId: "nonexistent", basis: "amount", value: 1, reason: "test", idempotencyKey: "k2" } });
+        results.aal1CancelItem = await call("/act", aal1, { action: "setItemStatus", payload: ["11111111-1111-4111-8111-111111111199", "cancelled"] });
+
+        // aal2 management token passes session, MFA, and live grant checks (reaches business lookup instead of auth rejection).
+        const aal2 = signManagementJwt({
+          email: empId,
+          secret: process.env.LOCAL_JWT_SECRET,
+          kid: "local-1",
+          issuer: "nac-local-auth",
+          audience: MANAGEMENT_AUDIENCE,
+          aal: "aal2",
+        });
+        results.aal2CancelItem = await call("/act", aal2, { action: "setItemStatus", payload: ["11111111-1111-4111-8111-111111111199", "cancelled"] });
+
+        // Expired lockout does NOT block active PIN session.
+        await admin.query(
+          "update restaurant_service_pins set locked_until = now() - interval '1 minute' where employee_id = $1 and branch_id = 'khobar'",
+          [empId],
+        );
+        results.expiredLockFlags = await call("/connected/intelligence", token, { action: "flags" });
+
+        // Active lockout immediately rejects existing PIN session.
+        await admin.query(
+          "update restaurant_service_pins set locked_until = now() + interval '15 minutes' where employee_id = $1 and branch_id = 'khobar'",
+          [empId],
+        );
+        results.lockedState = await call("/state", token);
+        results.lockedAct = await call("/act", token, { action: "seatParty", payload: {} });
+
+        // Demoted PIN role immediately rejects existing PIN session.
+        await admin.query(
+          "update restaurant_service_pins set locked_until = null, role = 'waiter' where employee_id = $1 and branch_id = 'khobar'",
+          [empId],
+        );
+        results.demotedState = await call("/state", token);
+        results.demotedAct = await call("/act", token, { action: "seatParty", payload: {} });
+
+        process.stdout.write(JSON.stringify(results));
+      } finally {
+        await admin.query("delete from restaurant_service_sessions where token_hash = $1", [tokenHash]).catch(() => {});
+        await admin.query("delete from restaurant_service_pins where employee_id = $1", [empId]).catch(() => {});
+        await admin.query("delete from restaurant_staff_grants where email = $1", [empId]).catch(() => {});
+        await admin.end();
+      }
+      process.exit(0);
+    `;
+
+    const stdout = execFileSync(process.execPath, ["--input-type=module", "-e", runner], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        ...env,
+        NODE_ENV: "development",
+        LOCAL_RESTAURANT_DEMO: "1",
+        LOCAL_JWT_SECRET: env.LOCAL_JWT_SECRET || "synthetic-local-jwt-secret",
+      },
+      encoding: "utf8",
+    });
+    const out = JSON.parse(stdout);
+    expect(out.pinCancelOrder).toEqual({ status: 400, body: { ok: false, reason: "management_session_required" } });
+    expect(out.pinDiscountBill).toEqual({ status: 400, body: { ok: false, reason: "management_session_required" } });
+    expect(out.pinCancelItem).toEqual({ status: 400, body: { ok: false, reason: "management_session_required" } });
+    expect(out.aal1DiscountBill).toEqual({ status: 400, body: { ok: false, reason: "mfa_required" } });
+    expect(out.aal1CancelItem).toEqual({ status: 400, body: { ok: false, reason: "mfa_required" } });
+    expect(out.aal2CancelItem.body.reason).not.toMatch(/management_session_required|mfa_required|role_forbidden|branch_forbidden/);
+    expect(out.expiredLockFlags.status).toBe(200);
+    expect(out.expiredLockFlags.body.ok).toBe(true);
+    expect(out.lockedState).toEqual({ status: 403, body: { ok: false, reason: "pin_locked", paymentCaptured: false } });
+    expect(out.lockedAct).toEqual({ status: 403, body: { ok: false, reason: "pin_locked", paymentCaptured: false } });
+    expect(out.demotedState).toEqual({ status: 403, body: { ok: false, reason: "role_forbidden", paymentCaptured: false } });
+    expect(out.demotedAct).toEqual({ status: 403, body: { ok: false, reason: "role_forbidden", paymentCaptured: false } });
   });
 });

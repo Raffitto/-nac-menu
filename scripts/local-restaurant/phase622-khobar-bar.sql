@@ -113,6 +113,9 @@ declare
   ord public.restaurant_orders;
   sess public.restaurant_sessions;
   actor text;
+  is_manager_grant boolean := false;
+  is_canonical_affogato boolean := false;
+  is_affogato_item boolean := false;
   inserted integer := 0;
   stage jsonb;
   pos integer;
@@ -136,6 +139,38 @@ begin
     return 0;
   end if;
   if jsonb_typeof(p_stages) <> 'array' then raise exception 'stages_invalid'; end if;
+
+  select exists (
+    select 1 from public.restaurant_staff_grants g
+    where lower(g.email) = public.nac_auth_email()
+      and g.revoked_at is null
+      and (g.branch_id = item.branch_id or (g.branch_id = '*' and g.role = 'administrator'))
+      and g.role in ('supervisor', 'manager', 'administrator')
+  ) into is_manager_grant;
+
+  is_affogato_item := lower(coalesce(item.catalogue_item_id, '')) in (
+    'f70639bb-93bf-4097-aec5-6dbf60c136d4',
+    '976fbef8-f531-409c-99ce-4f6522383894',
+    'a2c89e95-c087-422f-b360-22cf94f15f77'
+  ) or (
+    nullif(trim(coalesce(item.catalogue_item_id, '')), '') is null
+    and lower(trim(coalesce(item.item_name, ''))) = 'affogato'
+  );
+
+  is_canonical_affogato := jsonb_array_length(p_stages) = 2
+    and (p_stages -> 0 ->> 'position') ~ '^[0-9]+$'
+    and (p_stages -> 0 ->> 'position')::integer = 1
+    and (p_stages -> 0 ->> 'station') = 'kitchen'
+    and trim(coalesce(p_stages -> 0 ->> 'task', '')) = 'Ice cream and cookie pieces'
+    and (p_stages -> 1 ->> 'position') ~ '^[0-9]+$'
+    and (p_stages -> 1 ->> 'position')::integer = 2
+    and (p_stages -> 1 ->> 'station') = 'bar'
+    and trim(coalesce(p_stages -> 1 ->> 'task', '')) = 'Coffee';
+
+  if not is_manager_grant and (not is_affogato_item or not is_canonical_affogato) then
+    raise exception 'role_forbidden';
+  end if;
+
   for stage in select * from jsonb_array_elements(p_stages) loop
     pos := (stage ->> 'position')::integer;
     st_code := stage ->> 'station';
@@ -221,6 +256,9 @@ begin
   return updated;
 end;
 $function$;
+
+revoke all on function public.restaurant_set_station_status(text, text, text) from public;
+grant execute on function public.restaurant_set_station_status(text, text, text) to nac_restaurant_api;
 
 insert into public.restaurant_item_stations (branch_id, catalogue_item_id, station_id)
 select 'khobar', v.id, s.id
@@ -458,6 +496,9 @@ begin
 end;
 $function$;
 
+revoke all on function public.restaurant_set_item_status(uuid, text) from public;
+grant execute on function public.restaurant_set_item_status(uuid, text) to nac_restaurant_api;
+
 create or replace function public.restaurant_set_order_status(p_order_id text, p_status text)
 returns integer
 language plpgsql
@@ -549,4 +590,7 @@ begin
   return updated;
 end;
 $function$;
+
+revoke all on function public.restaurant_set_order_status(text, text) from public;
+grant execute on function public.restaurant_set_order_status(text, text) to nac_restaurant_api;
 

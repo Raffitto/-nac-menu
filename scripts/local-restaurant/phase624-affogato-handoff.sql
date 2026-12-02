@@ -314,6 +314,9 @@ begin
 end;
 $function$;
 
+revoke all on function public.restaurant_set_item_status(uuid, text) from public;
+grant execute on function public.restaurant_set_item_status(uuid, text) to nac_restaurant_api;
+
 create or replace function public.restaurant_set_order_status(p_order_id text, p_status text)
 returns integer
 language plpgsql
@@ -410,3 +413,6 @@ begin
   return updated;
 end;
 $function$;
+
+revoke all on function public.restaurant_set_order_status(text, text) from public;
+grant execute on function public.restaurant_set_order_status(text, text) to nac_restaurant_api;

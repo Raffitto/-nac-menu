@@ -1279,28 +1279,24 @@ async function act(client, email, action, payload, branchId, role, session = nul
     || (action === "setItemStatus" && Array.isArray(payload) && payload[1] === "cancelled");
   let grant;
   if (session?.audience === "service") {
+    if (isPrivilegedAction) {
+      throw new Error("management_session_required");
+    }
     if (!serviceActionAllowed(session.role, action)) throw new Error(MANAGEMENT_REASON.has(action) ? "management_session_required" : "role_forbidden");
     email = session.email;
     role = grantRoleForService(session.role);
     if (!email || !role) throw new Error("role_forbidden");
     const pin = (await client.query(
-      "select role from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
+      "select role, locked_until from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
       [email, branchId],
     )).rows[0];
     if (!pin) throw new Error("pin_revoked");
-    if (isPrivilegedAction) {
-      const live = (await client.query(
-        `select role from restaurant_staff_grants
-         where lower(email) = lower($1) and branch_id = $2 and revoked_at is null
-           and role in ('manager', 'administrator')`,
-        [email, branchId],
-      )).rows[0];
-      if (!live) throw new Error("grant_revoked");
-    }
+    if (pin.role !== session.role) throw new Error("role_forbidden");
+    if (pin.locked_until && new Date(pin.locked_until).getTime() > Date.now()) throw new Error("pin_locked");
     grant = { branch_id: branchId, role };
   } else {
-    if (session?.audience === "management" && isPrivilegedAction && session.mfaVerified !== true) {
-      throw new Error("mfa_required");
+    if (isPrivilegedAction && (session?.audience !== "management" || session?.mfaVerified !== true)) {
+      throw new Error(session?.audience === "management" ? "mfa_required" : "management_session_required");
     }
     const rows = (await client.query(
       `select role, branch_id from restaurant_staff_grants
@@ -3032,6 +3028,13 @@ async function loadSession(token, headers = {}) {
     if (error?.code !== "42883") throw error;
   }
   if (!service || service.audience !== "service") return null;
+  const pin = (await withGuestBranch(service.branch_id, (client) => client.query(
+    "select role, locked_until from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
+    [service.employee_id, service.branch_id],
+  ))).rows[0];
+  if (!pin) return { error: "pin_revoked" };
+  if (pin.role !== service.role) return { error: "role_forbidden" };
+  if (pin.locked_until && new Date(pin.locked_until).getTime() > Date.now()) return { error: "pin_locked" };
   return {
     email: service.employee_id,
     role: service.role,

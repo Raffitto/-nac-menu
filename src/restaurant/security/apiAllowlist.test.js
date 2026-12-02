@@ -126,7 +126,13 @@ test("allowlist preserves SELECT-only and RPC grants for phase622 and phase624 w
         has_table_privilege('nac_restaurant_api', 'public.restaurant_affogato_handoffs', 'update') as handoff_upd,
         has_table_privilege('nac_restaurant_api', 'public.restaurant_affogato_handoffs', 'delete') as handoff_del,
         has_function_privilege('nac_restaurant_api', 'public.restaurant_advance_preparation(uuid,text)', 'execute') as adv_exec,
-        has_function_privilege('nac_restaurant_api', 'public.restaurant_confirm_affogato_handoff(uuid,text)', 'execute') as handoff_exec
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_confirm_affogato_handoff(uuid,text)', 'execute') as handoff_exec,
+        has_function_privilege('public', 'public.restaurant_set_station_status(text,text,text)', 'execute') as pub_station,
+        has_function_privilege('public', 'public.restaurant_set_item_status(uuid,text)', 'execute') as pub_item,
+        has_function_privilege('public', 'public.restaurant_set_order_status(text,text)', 'execute') as pub_order,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_set_station_status(text,text,text)', 'execute') as api_station,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_set_item_status(uuid,text)', 'execute') as api_item,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_set_order_status(text,text)', 'execute') as api_order
     `);
     expect(check.rows[0]).toEqual({
       prep_sel: true,
@@ -139,7 +145,26 @@ test("allowlist preserves SELECT-only and RPC grants for phase622 and phase624 w
       handoff_del: false,
       adv_exec: true,
       handoff_exec: true,
+      pub_station: false,
+      pub_item: false,
+      pub_order: false,
+      api_station: true,
+      api_item: true,
+      api_order: true,
     });
+    for (const roleName of ["anon", "authenticated"]) {
+      const exists = await admin.query("select 1 from pg_roles where rolname = $1", [roleName]);
+      if (exists.rowCount) {
+        const denied = await admin.query(
+          `select
+             has_function_privilege($1, 'public.restaurant_set_station_status(text,text,text)', 'execute') as s,
+             has_function_privilege($1, 'public.restaurant_set_item_status(uuid,text)', 'execute') as i,
+             has_function_privilege($1, 'public.restaurant_set_order_status(text,text)', 'execute') as o`,
+          [roleName],
+        );
+        expect(denied.rows[0]).toEqual({ s: false, i: false, o: false });
+      }
+    }
   } finally {
     await admin.query("rollback").catch(() => {});
     await admin.end();

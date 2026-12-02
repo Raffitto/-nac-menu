@@ -75,3 +75,28 @@ test("a manager saves a route to a recorded active station", () => {
     expect.any(String),
   );
 });
+
+test("KitchenWorkspace syncs stationCode when initialStation changes", () => {
+  const { rerender } = render(
+    <KitchenWorkspace
+      restaurant={restaurant()}
+      dispatch={() => ({ ok: true })}
+      currentTime={Date.parse("2026-11-19T12:00:00Z")}
+      onRole={() => {}}
+      initialStation="kitchen"
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Kitchen" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Bar" })).toHaveAttribute("aria-pressed", "false");
+  rerender(
+    <KitchenWorkspace
+      restaurant={restaurant()}
+      dispatch={() => ({ ok: true })}
+      currentTime={Date.parse("2026-11-19T12:00:00Z")}
+      onRole={() => {}}
+      initialStation="bar"
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Bar" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Kitchen" })).toHaveAttribute("aria-pressed", "false");
+});

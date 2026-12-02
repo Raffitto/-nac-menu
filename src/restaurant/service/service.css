@@ -887,6 +887,11 @@
 .desk-numbers button {
   min-height: 44px;
 }
+.desk-overview,
+.desk-floors,
+.desk-numbers {
+  flex: 0 0 auto;
+}
 .desk-floors,
 .desk-numbers {
   display: flex;
@@ -919,8 +924,9 @@
   border-radius: 0;
   background: transparent;
 }
-.desk-floor .kh-floor-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.desk-floor .kh-viewport { flex: 1; height: auto; min-height: min(68vh, 720px); border-radius: 0; background: #1b242c; }
+.desk-floor .kh-floor-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.desk-floor .kh-viewport { flex: 1; height: auto; min-height: 0; border-radius: 0; background: #1b242c; }
+.desk-floor .desk-numbers { position: relative; z-index: 2; padding: 6px 8px; }
 .desk-group {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr) auto auto;
@@ -1311,10 +1317,16 @@
 @media (max-width: 800px) {
   .svc-live { height: auto; max-height: none; overflow: auto; }
   .svc-live .svc-header { flex-wrap: wrap; }
+  .svc:has(.desk) { height: auto; min-height: 100dvh; overflow: visible; }
+  .svc:has(.desk) .desk { flex: 0 0 auto; height: auto; }
   .desk { height: auto; }
   .desk-top, .desk-body, .desk-waiter .desk-body { grid-template-columns: 1fr; }
+  .desk-body { overflow: visible; }
+  .desk-resize { display: none; }
   .desk-list { max-height: 360px; border-right: 0; border-bottom: 1px solid #26313b; }
-  .desk-floor .kh-viewport { height: 68vh; max-height: 640px; min-height: 280px; }
+  .desk-floor { overflow: visible; }
+  .desk-floor .kh-floor-wrap { flex: 0 0 auto; }
+  .desk-floor .kh-viewport { flex: 0 0 auto; height: 68vh; max-height: 640px; min-height: 280px; }
   .desk-tools, .desk-date { justify-content: flex-start; }
 }
 

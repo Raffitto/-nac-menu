@@ -86,6 +86,9 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
     if (code && !views.has(code)) views.set(code, ticket.stationName || stationLabel(code));
   });
   const [stationCode, setStationCode] = useState(initialStation || views.keys().next().value || "kitchen");
+  useEffect(() => {
+    if (initialStation) setStationCode(initialStation);
+  }, [initialStation]);
   const [pendingTicket, setPendingTicket] = useState("");
   const [remakeMessage, setRemakeMessage] = useState("");
   const [soundOn, setSoundOn] = useState(false);
