@@ -1276,7 +1276,8 @@ const PRIVILEGED_WRITES = new Set([
 
 async function act(client, email, action, payload, branchId, role, session = null) {
   const isPrivilegedAction = PRIVILEGED_WRITES.has(action)
-    || (action === "setItemStatus" && Array.isArray(payload) && payload[1] === "cancelled");
+    || (action === "setItemStatus" && Array.isArray(payload) && payload[1] === "cancelled")
+    || (action === "setKitchenStatus" && Array.isArray(payload) && payload[1] === "cancelled");
   let grant;
   if (session?.audience === "service") {
     if (isPrivilegedAction) {

@@ -545,6 +545,7 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
         results.pinCancelOrder = await call("/act", token, { action: "cancelOrder", payload: { billId: "nonexistent", reason: "test" } });
         results.pinDiscountBill = await call("/act", token, { action: "discountBill", payload: { billId: "nonexistent", basis: "amount", value: 1, reason: "test", idempotencyKey: "k1" } });
         results.pinCancelItem = await call("/act", token, { action: "setItemStatus", payload: ["11111111-1111-4111-8111-111111111199", "cancelled"] });
+        results.pinCancelKitchen = await call("/act", token, { action: "setKitchenStatus", payload: ["nonexistent-order", "cancelled"] });
 
         // aal1 management token (no MFA) MUST be rejected with mfa_required.
         const aal1 = signManagementJwt({
@@ -557,6 +558,7 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
         });
         results.aal1DiscountBill = await call("/act", aal1, { action: "discountBill", payload: { billId: "nonexistent", basis: "amount", value: 1, reason: "test", idempotencyKey: "k2" } });
         results.aal1CancelItem = await call("/act", aal1, { action: "setItemStatus", payload: ["11111111-1111-4111-8111-111111111199", "cancelled"] });
+        results.aal1CancelKitchen = await call("/act", aal1, { action: "setKitchenStatus", payload: ["nonexistent-order", "cancelled"] });
 
         // aal2 management token passes session, MFA, and live grant checks (reaches business lookup instead of auth rejection).
         const aal2 = signManagementJwt({
@@ -568,6 +570,7 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
           aal: "aal2",
         });
         results.aal2CancelItem = await call("/act", aal2, { action: "setItemStatus", payload: ["11111111-1111-4111-8111-111111111199", "cancelled"] });
+        results.aal2CancelKitchen = await call("/act", aal2, { action: "setKitchenStatus", payload: ["nonexistent-order", "cancelled"] });
 
         // Expired lockout does NOT block active PIN session.
         await admin.query(
@@ -617,9 +620,12 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
     expect(out.pinCancelOrder).toEqual({ status: 400, body: { ok: false, reason: "management_session_required" } });
     expect(out.pinDiscountBill).toEqual({ status: 400, body: { ok: false, reason: "management_session_required" } });
     expect(out.pinCancelItem).toEqual({ status: 400, body: { ok: false, reason: "management_session_required" } });
+    expect(out.pinCancelKitchen).toEqual({ status: 400, body: { ok: false, reason: "management_session_required" } });
     expect(out.aal1DiscountBill).toEqual({ status: 400, body: { ok: false, reason: "mfa_required" } });
     expect(out.aal1CancelItem).toEqual({ status: 400, body: { ok: false, reason: "mfa_required" } });
+    expect(out.aal1CancelKitchen).toEqual({ status: 400, body: { ok: false, reason: "mfa_required" } });
     expect(out.aal2CancelItem.body.reason).not.toMatch(/management_session_required|mfa_required|role_forbidden|branch_forbidden/);
+    expect(out.aal2CancelKitchen.body.reason).not.toMatch(/management_session_required|mfa_required|role_forbidden|branch_forbidden/);
     expect(out.expiredLockFlags.status).toBe(200);
     expect(out.expiredLockFlags.body.ok).toBe(true);
     expect(out.lockedState).toEqual({ status: 403, body: { ok: false, reason: "pin_locked", paymentCaptured: false } });
