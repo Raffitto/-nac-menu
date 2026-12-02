@@ -102,6 +102,109 @@ const adminPool = new pg.Pool({
   password: process.env.LOCAL_DB_PASSWORD,
 });
 let appPool = null;
+const sseSubscribers = new Set();
+let sseListener = null;
+let sseListenerPromise = null;
+
+function sseClientConfig() {
+  if (process.env.RESTAURANT_DATABASE_URL) {
+    return restaurantPoolConfig(process.env.RESTAURANT_DATABASE_URL).config;
+  }
+  return {
+    host: dbHost,
+    port: dbPort,
+    database: dbName,
+    user: "nac_restaurant_api",
+    password: process.env.LOCAL_API_ROLE_PASSWORD,
+  };
+}
+
+function dropSseSubscriber(sub) {
+  if (!sseSubscribers.delete(sub)) return;
+  if (sseSubscribers.size === 0 && sseListener) {
+    const idle = sseListener;
+    sseListener = null;
+    sseListenerPromise = null;
+    idle.end().catch(() => {});
+  }
+}
+
+function broadcastSseNotice(message) {
+  let notice = null;
+  try {
+    notice = JSON.parse(message.payload);
+  } catch {
+    notice = { id: message.payload, branchId: message.payload };
+  }
+  const chunk = `id: ${notice.id}\ndata: ${JSON.stringify(notice)}\n\n`;
+  for (const sub of [...sseSubscribers]) {
+    if (sub.closed || sub.res.writableEnded || sub.res.destroyed) {
+      dropSseSubscriber(sub);
+      continue;
+    }
+    if (notice?.branchId !== sub.branchId) continue;
+    try {
+      sub.res.write(chunk);
+    } catch {
+      sub.cleanup();
+    }
+  }
+}
+
+async function ensureSseListener() {
+  if (sseListener) return sseListener;
+  if (sseListenerPromise) return sseListenerPromise;
+  sseListenerPromise = (async () => {
+    const client = new pg.Client(sseClientConfig());
+    const teardown = () => {
+      if (sseListener === client) {
+        sseListener = null;
+        sseListenerPromise = null;
+      }
+      for (const sub of [...sseSubscribers]) {
+        if (sseListener === null) {
+          sub.cleanup();
+          try {
+            if (!sub.res.writableEnded) sub.res.end();
+          } catch {}
+        }
+      }
+      client.end().catch(() => {});
+    };
+    client.on("notification", broadcastSseNotice);
+    client.on("error", teardown);
+    client.on("end", () => {
+      if (sseListener === client) {
+        sseListener = null;
+        sseListenerPromise = null;
+      }
+    });
+    try {
+      await client.connect();
+      await client.query("listen restaurant_service");
+      if (sseSubscribers.size === 0) {
+        await client.end().catch(() => {});
+        sseListenerPromise = null;
+        return null;
+      }
+      sseListener = client;
+      return client;
+    } catch (error) {
+      sseListener = null;
+      sseListenerPromise = null;
+      await client.end().catch(() => {});
+      throw error;
+    }
+  })();
+  return sseListenerPromise;
+}
+
+export function sseConnectionStats() {
+  return {
+    subscriberCount: sseSubscribers.size,
+    hasListener: Boolean(sseListener),
+  };
+}
 const loginAttempts = new Map();
 const SESSION_HOURS = 12;
 const usage = {
@@ -2765,36 +2868,39 @@ export async function handleNodeRequest(req, res) {
         connection: "keep-alive",
       });
       res.write(": connected\n\n");
-      const listener = new pg.Client({
-        host: dbHost,
-        port: dbPort,
-        database: dbName,
-        user: "nac_restaurant_api",
-        password: process.env.LOCAL_API_ROLE_PASSWORD,
-      });
+      const sub = {
+        branchId: session.branchId,
+        res,
+        closed: false,
+        cleanup: () => {},
+      };
+      sub.cleanup = () => {
+        if (sub.closed) return;
+        sub.closed = true;
+        res.removeListener?.("close", sub.cleanup);
+        res.removeListener?.("error", sub.cleanup);
+        req.socket?.removeListener?.("close", sub.cleanup);
+        dropSseSubscriber(sub);
+      };
+      sseSubscribers.add(sub);
+      res.once?.("close", sub.cleanup);
+      res.once?.("error", sub.cleanup);
+      req.socket?.once?.("close", sub.cleanup);
+      if (req.destroyed || res.destroyed || res.writableEnded) {
+        sub.cleanup();
+        return;
+      }
       try {
-        await listener.connect();
-        await listener.query("listen restaurant_service");
+        await ensureSseListener();
       } catch {
-        listener.end().catch(() => {});
+        sub.cleanup();
         res.end();
         return;
       }
-      const onNote = (message) => {
-        let notice = null;
-        try {
-          notice = JSON.parse(message.payload);
-        } catch {
-          notice = { id: message.payload, branchId: message.payload };
-        }
-        if (notice?.branchId !== session.branchId) return;
-        res.write(`id: ${notice.id}\ndata: ${JSON.stringify(notice)}\n\n`);
-      };
-      listener.on("notification", onNote);
-      req.on("close", () => {
-        listener.removeListener("notification", onNote);
-        listener.end().catch(() => {});
-      });
+      if (sub.closed || req.destroyed || res.destroyed || res.writableEnded) {
+        sub.cleanup();
+        return;
+      }
       return;
     }
     if (url.pathname === "/logout" && req.method === "POST") {

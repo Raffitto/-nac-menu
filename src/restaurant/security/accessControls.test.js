@@ -151,3 +151,19 @@ test("passwordless demo login stays on loopback when a LAN flag is set", () => {
     lanEnabled: true,
   })).toBe(true);
 });
+
+test("SSE /events shares one LISTEN client and cleans up on response close", () => {
+  const server = fs.readFileSync(path.join(process.cwd(), "scripts/local-restaurant/server.mjs"), "utf8");
+  const eventsStart = server.indexOf('if (url.pathname === "/events" && req.method === "GET")');
+  const eventsEnd = server.indexOf('if (url.pathname === "/logout"', eventsStart);
+  expect(eventsStart).toBeGreaterThan(-1);
+  expect(eventsEnd).toBeGreaterThan(eventsStart);
+  const eventsBlock = server.slice(eventsStart, eventsEnd);
+  expect(eventsBlock).toContain("await ensureSseListener()");
+  expect(eventsBlock).toContain('res.once?.("close", sub.cleanup)');
+  expect(eventsBlock).toContain('req.socket?.once?.("close", sub.cleanup)');
+  expect(eventsBlock).not.toContain("new pg.Client");
+  expect(eventsBlock).not.toContain('req.on("close"');
+  expect(server).toContain("if (sseSubscribers.size === 0 && sseListener)");
+  expect(server).toContain("if (notice?.branchId !== sub.branchId) continue;");
+});
