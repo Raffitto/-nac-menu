@@ -246,7 +246,14 @@ test("opening stock changes once and a repeated post does not deduct again", asy
   await admin.connect();
   try {
     await admin.query("begin");
-    const item = (await admin.query("select id, branch_id from restaurant_order_items limit 1")).rows[0];
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('fixture-consumption-table', 'khobar', 'Consumption')");
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('fixture-consumption-session', 'khobar', 'fixture-consumption-table', 'open')");
+    await admin.query("insert into restaurant_orders (id, session_id, branch_id, status) values ('fixture-consumption-order', 'fixture-consumption-session', 'khobar', 'open')");
+    const item = (await admin.query(
+      `insert into restaurant_order_items (order_id, branch_id, item_name, quantity, status)
+       values ('fixture-consumption-order', 'khobar', 'Olives', 1, 'queued')
+       returning id, branch_id`,
+    )).rows[0];
     await admin.query("select set_config('nac.consumption', 'staging', true)");
     await admin.query("select set_config('nac.branch', $1, true)", [item.branch_id]);
     await admin.query(

@@ -25,6 +25,13 @@ test("mapped financial rows share one tenant and an unmapped row aborts", async 
   });
   await admin.connect();
   try {
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('fixture-tenant-backfill-table', 'khobar', 'Backfill')");
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('fixture-tenant-backfill-session', 'khobar', 'fixture-tenant-backfill-table', 'open')");
+    await admin.query("insert into restaurant_bills (id, session_id, branch_id, status, tenant_id) values ('fixture-tenant-backfill-bill', 'fixture-tenant-backfill-session', 'khobar', 'open', 'nac-local')");
+    await admin.query(
+      `insert into restaurant_payments (branch_id, bill_id, method, amount_minor, actor_email, test_mode, idempotency_key, tenant_id)
+       values ('khobar', 'fixture-tenant-backfill-bill', 'cash', 100, 'cashier.khobar@nac.test', true, 'fixture-tenant-backfill-pay', 'nac-local')`,
+    );
     const counts = await admin.query(`
       select
         (select count(*)::int from restaurant_bills where tenant_id is null) bills,
@@ -48,6 +55,10 @@ test("mapped financial rows share one tenant and an unmapped row aborts", async 
     await admin.query("rollback");
   } finally {
     await admin.query("rollback").catch(() => {});
+    await admin.query("delete from restaurant_payments where bill_id = 'fixture-tenant-backfill-bill'").catch(() => {});
+    await admin.query("delete from restaurant_bills where id = 'fixture-tenant-backfill-bill'").catch(() => {});
+    await admin.query("delete from restaurant_sessions where id = 'fixture-tenant-backfill-session'").catch(() => {});
+    await admin.query("delete from restaurant_tables where id = 'fixture-tenant-backfill-table'").catch(() => {});
     await admin.end();
   }
 });

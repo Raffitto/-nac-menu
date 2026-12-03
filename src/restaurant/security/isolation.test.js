@@ -57,6 +57,9 @@ test("the api role cannot cross a branch or update a bill directly", async () =>
 
     await api.query("select set_config('nac.branch', 'khobar', true)");
     await api.query("select set_config('nac.tenant', 'nac-local', true)");
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('fixture-isolation-table', 'khobar', 'Isolation')");
+    await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('fixture-isolation-session', 'khobar', 'fixture-isolation-table', 'open')");
+    await admin.query("insert into restaurant_bills (id, session_id, branch_id, status) values ('fixture-isolation-bill', 'fixture-isolation-session', 'khobar', 'open')");
     const bill = (await api.query(
       "select id from restaurant_bills where branch_id = 'khobar' limit 1",
     )).rows[0];
@@ -88,6 +91,9 @@ test("the api role cannot cross a branch or update a bill directly", async () =>
   } finally {
     await api.query("rollback").catch(() => {});
     await api.end();
+    await admin.query("delete from restaurant_bills where id = 'fixture-isolation-bill'").catch(() => {});
+    await admin.query("delete from restaurant_sessions where id = 'fixture-isolation-session'").catch(() => {});
+    await admin.query("delete from restaurant_tables where id = 'fixture-isolation-table'").catch(() => {});
     await admin.end();
   }
 });

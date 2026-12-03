@@ -52,6 +52,11 @@ test("phase 5 service handler rolls back and does not add a charge", async () =>
     await client.query("select set_config('nac.branch', 'khobar', true)");
     await client.query("select set_config('nac.tenant', 'nac-local', true)");
     expect(await handlePhase5Service(client, { role: "manager", branchId: "khobar", email: "manager.khobar@nac.test" }, { action: "unknown" })).toBeNull();
+    await client.query(
+      `insert into restaurant_stations (branch_id, code, name, active)
+       values ('khobar', 'grill', 'Grill', false)
+       on conflict (branch_id, code) do update set active = false`,
+    );
     const stationsBefore = (await client.query("select count(*)::int as rows from restaurant_stations where branch_id = 'khobar'")).rows[0].rows;
     const paymentsBefore = (await client.query("select count(*)::int as rows from restaurant_payments where branch_id = 'khobar'")).rows[0].rows;
     const table = (await client.query(
