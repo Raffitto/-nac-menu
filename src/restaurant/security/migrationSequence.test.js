@@ -31,6 +31,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(phase628).toContain("public.ask_nac_vault_role()");
   expect(phase628).toContain("public.inventory_can_approve(text)");
   expect(phase628).toContain("public.get_review_events_summary(text, int)");
+  expect(phase628).not.toMatch(/'public\.ask_nac_vault_storage_upload_debug/);
   expect(phase628).toContain("not like 'public.restaurant_%'");
   expect(phase628).not.toMatch(/\bto anon\b/i);
   const phase627 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase627-definer-execute.sql"), "utf8");

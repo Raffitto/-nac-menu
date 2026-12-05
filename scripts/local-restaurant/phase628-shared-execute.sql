@@ -3,6 +3,9 @@
 -- authenticated receives only the functions the shared menu, inventory,
 -- dashboard, and Ask NAC migrations already granted to that role, plus the
 -- menu RLS helpers those policies call. anon receives nothing.
+-- ask_nac_vault_storage_upload_debug(text, text) is intentionally omitted.
+-- It is security definer, takes another person's email, and does not check
+-- the caller. Execute stays with the owner.
 -- A missing function is skipped, so a restaurant-only database stays valid.
 -- Not applied to production.
 
@@ -38,7 +41,6 @@ declare
     'public.ask_nac_drive_connection_owned(uuid)',
     'public.ask_nac_vault_storage_path_upload_allowed(text)',
     'public.ask_nac_vault_storage_object_write_allowed(text, text)',
-    'public.ask_nac_vault_storage_upload_debug(text, text)',
     'public.ask_nac_has_any_branch_access()',
     'public.ask_nac_external_context_branch_allowed(text, boolean)',
     'public.ask_nac_external_context_can_write(text, boolean)',

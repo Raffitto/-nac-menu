@@ -159,8 +159,13 @@ test("phase628 restores shared authenticated execute and keeps restaurant operat
       create function public.phase628_not_shared()
       returns integer language sql security definer set search_path to public as $fn$ select 1 $fn$
     `);
+    await admin.query(`
+      create function public.ask_nac_vault_storage_upload_debug(p_email text, p_object_name text)
+      returns jsonb language sql security definer set search_path to public as $fn$ select '{}'::jsonb $fn$
+    `);
     await admin.query("grant execute on function public.ask_nac_vault_role() to anon, authenticated");
     await admin.query("grant execute on function public.phase628_not_shared() to anon, authenticated");
+    await admin.query("grant execute on function public.ask_nac_vault_storage_upload_debug(text, text) to anon, authenticated");
     await admin.query("grant execute on function public.nac_menu_staff_branch() to anon, authenticated");
     await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase627-definer-execute.sql"), "utf8"));
     const stripped = await admin.query(`
@@ -179,6 +184,8 @@ test("phase628 restores shared authenticated execute and keeps restaurant operat
         has_function_privilege('anon', 'public.ask_nac_vault_role()', 'execute') as anon_vault,
         has_function_privilege('authenticated', 'public.phase628_not_shared()', 'execute') as auth_probe,
         has_function_privilege('anon', 'public.phase628_not_shared()', 'execute') as anon_probe,
+        has_function_privilege('authenticated', 'public.ask_nac_vault_storage_upload_debug(text, text)', 'execute') as auth_debug,
+        has_function_privilege('anon', 'public.ask_nac_vault_storage_upload_debug(text, text)', 'execute') as anon_debug,
         has_function_privilege('authenticated', 'public.restaurant_set_item_status(uuid,text)', 'execute') as auth_item,
         has_function_privilege('anon', 'public.restaurant_set_order_status(text,text)', 'execute') as anon_order,
         has_function_privilege('nac_restaurant_api', 'public.restaurant_set_item_status(uuid,text)', 'execute') as api_item,
@@ -192,6 +199,8 @@ test("phase628 restores shared authenticated execute and keeps restaurant operat
       anon_vault: false,
       auth_probe: false,
       anon_probe: false,
+      auth_debug: false,
+      anon_debug: false,
       auth_item: false,
       anon_order: false,
       api_item: true,
@@ -201,6 +210,7 @@ test("phase628 restores shared authenticated execute and keeps restaurant operat
     await admin.query("rollback").catch(() => {});
     await admin.query("drop function if exists public.ask_nac_vault_role()").catch(() => {});
     await admin.query("drop function if exists public.phase628_not_shared()").catch(() => {});
+    await admin.query("drop function if exists public.ask_nac_vault_storage_upload_debug(text, text)").catch(() => {});
     for (const roleName of created.reverse()) {
       await admin.query(`drop role if exists ${roleName}`);
     }
