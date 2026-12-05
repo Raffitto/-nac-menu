@@ -12,4 +12,14 @@ test("staging setup refuses production databases and hosted targets", () => {
   expect(example).toContain("REACT_APP_NAC_STAGING=1");
   expect(example).not.toContain("service_role");
   expect(fs.readFileSync(path.resolve("netlify.toml"), "utf8")).not.toContain("REACT_APP_NAC_STAGING");
+  const replay = fs.readFileSync(path.resolve("scripts/local-restaurant/replay-migration-sequence.mjs"), "utf8");
+  expect(replay).toContain("Refusing hosted target");
+  expect(replay).toContain("Refusing --through");
+  expect(replay).toContain("phase627-definer-execute.sql");
+  expect(replay).toContain("nac_accept_");
+  expect(procedure).toContain("phase627-definer-execute.sql");
+  const hostedExample = fs.readFileSync(path.resolve("scripts/local-restaurant/hosted.env.example"), "utf8");
+  expect(hostedExample).toContain("https://stfwvpnmguzbrkwqvmov.supabase.co");
+  expect(hostedExample).toContain("nac_restaurant_api.stfwvpnmguzbrkwqvmov");
+  expect(hostedExample).not.toMatch(/REACT_APP_[A-Z0-9_]*(DATABASE|SERVICE_ROLE|PASSWORD)/);
 });

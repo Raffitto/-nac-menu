@@ -69,7 +69,7 @@ test("proposal API rejects waiters and forged roles", async () => {
     headers: { authorization: "Bearer token" },
   });
   const forbidden = await handleProposalRequest(request, {
-    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
+    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
     verifyToken: async () => ({ email: "waiter@nac.test" }),
     loadAccess: async () => ({ role: "waiter", branchIds: ["khobar"] }),
     store,
@@ -79,7 +79,7 @@ test("proposal API rejects waiters and forged roles", async () => {
     method: "GET",
     headers: { authorization: "Bearer token" },
   }), {
-    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
+    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
     verifyToken: async () => ({ email: "spy@nac.test" }),
     loadAccess: async () => ({ role: "waiter", branchIds: ["khobar"] }),
     store,

@@ -15,9 +15,10 @@ import {
   verifyEvidence003Package,
 } from "./evidence003.js";
 
-export { EVIDENCE_SHA256, SHARED_EVIDENCE_ROOT, readAuthoritativeEvidence };
+import { PRODUCTION_PROJECT_REF, recipeProjectRefusal } from "../../restaurant/security/stagingTarget.js";
 
-export const PRODUCTION_PROJECT_REF = "zeyhvjuraqnlbdycgrme";
+export { EVIDENCE_SHA256, SHARED_EVIDENCE_ROOT, readAuthoritativeEvidence };
+export { PRODUCTION_PROJECT_REF };
 
 export async function loadVaultAccess(token, supabaseUrl, anonKey, fetchImpl = fetch) {
   const headers = {
@@ -60,9 +61,8 @@ export async function handleRecipeReviewRequest(request, {
   readEvidence,
   supabaseUrl = "",
 } = {}) {
-  if (String(supabaseUrl).includes(PRODUCTION_PROJECT_REF)) {
-    return reply(503, { ok: false, reason: "production_database" });
-  }
+  const project = recipeProjectRefusal(supabaseUrl);
+  if (project) return reply(503, { ok: false, reason: project.reason });
   if (request.method !== "GET") {
     return reply(405, { ok: false, reason: "method_not_allowed" });
   }

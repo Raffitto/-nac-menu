@@ -1,4 +1,16 @@
 export const PRODUCTION_PROJECT_REF = "zeyhvjuraqnlbdycgrme";
+export const STAGING_PROJECT_REF = "stfwvpnmguzbrkwqvmov";
+const STAGING_API_HOST = `${STAGING_PROJECT_REF}.supabase.co`;
+const STAGING_DATABASE_HOST = `db.${STAGING_PROJECT_REF}.supabase.co`;
+const FRONTEND_SECRET_NAMES = [
+  "REACT_APP_DATABASE_URL",
+  "REACT_APP_RESTAURANT_DATABASE_URL",
+  "REACT_APP_SUPABASE_SERVICE_ROLE",
+  "REACT_APP_SUPABASE_SERVICE_ROLE_KEY",
+  "REACT_APP_SERVICE_ROLE",
+  "REACT_APP_SERVICE_ROLE_KEY",
+  "REACT_APP_SUPABASE_DB_PASSWORD",
+];
 
 function decodePercentTokens(text) {
   return String(text || "").replace(/(?:%[0-9a-fA-F]{2})+/g, (seq) => {
@@ -28,7 +40,11 @@ export function containsProductionProjectRef(value) {
   return false;
 }
 
-/** Reject production project refs in SUPABASE_URL, including percent-encoded forms. */
+/**
+ * Accept only https://stfwvpnmguzbrkwqvmov.supabase.co.
+ * Production is refused first, including percent-encoded forms.
+ * Any other host, including another Supabase project, is refused.
+ */
 export function assertStagingSupabaseUrl(supabaseUrl) {
   const raw = String(supabaseUrl || "").trim();
   if (!raw) return { ok: false, reason: "service_unavailable" };
@@ -42,14 +58,57 @@ export function assertStagingSupabaseUrl(supabaseUrl) {
   if (
     containsProductionProjectRef(parsed.hostname)
     || containsProductionProjectRef(parsed.username)
+    || containsProductionProjectRef(parsed.password)
     || containsProductionProjectRef(parsed.pathname)
+    || containsProductionProjectRef(parsed.search)
   ) {
     return { ok: false, reason: "production_database" };
+  }
+  const host = safeDecode(parsed.hostname || "").toLowerCase();
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || host !== STAGING_API_HOST) {
+    return { ok: false, reason: "supabase_project_forbidden" };
   }
   return { ok: true };
 }
 
-/** The hosted restaurant function may use only the staging API role. */
+/** Recipe handlers with no URL stay local. A hosted URL must be the staging project. */
+export function recipeProjectRefusal(supabaseUrl) {
+  const raw = String(supabaseUrl || "").trim();
+  if (!raw) return null;
+  const target = assertStagingSupabaseUrl(raw);
+  return target.ok ? null : target;
+}
+
+/**
+ * The public menu build may keep its own Supabase URL.
+ * A hosted restaurant build may use only the staging project, and a
+ * REACT_APP_ name must never carry a database URL or service-role key.
+ */
+export function assertHostedFrontendConfig(env = {}) {
+  for (const name of FRONTEND_SECRET_NAMES) {
+    if (String(env[name] || "").trim()) return { ok: false, reason: "frontend_secret_forbidden" };
+  }
+  if (String(env.REACT_APP_RESTAURANT_HOSTED || "") !== "1") return { ok: true, hosted: false };
+  const target = assertStagingSupabaseUrl(env.REACT_APP_SUPABASE_URL || "");
+  if (!target.ok) return { ...target, hosted: true };
+  return { ok: true, hosted: true };
+}
+
+function databaseIdentity(parsed) {
+  const host = safeDecode(parsed.hostname || "").toLowerCase();
+  const username = safeDecode(parsed.username || "");
+  const role = username.split(".")[0];
+  const userRef = username.includes(".") ? username.slice(role.length + 1).toLowerCase() : "";
+  return { host, role, userRef };
+}
+
+/**
+ * The hosted restaurant function may use only nac_restaurant_api on the
+ * staging project. A hosted URL is accepted only when its database host is
+ * db.stfwvpnmguzbrkwqvmov.supabase.co, or when a pooler host carries that
+ * exact project ref on the user. Any other Supabase project is refused.
+ * The production ref is still refused first, including percent-encoded forms.
+ */
 export function assertStagingDatabaseUrl(databaseUrl) {
   const raw = String(databaseUrl || "").trim();
   if (!raw) return { ok: false, reason: "database_missing" };
@@ -67,10 +126,22 @@ export function assertStagingDatabaseUrl(databaseUrl) {
   ) {
     return { ok: false, reason: "production_database" };
   }
-  const host = parsed.hostname;
-  const supabaseHost = host.endsWith(".supabase.co") || host.endsWith(".pooler.supabase.com");
-  if (!supabaseHost) return { ok: false, reason: "database_host_forbidden" };
-  const role = safeDecode(parsed.username || "").split(".")[0];
+  const { host, role, userRef } = databaseIdentity(parsed);
   if (role !== "nac_restaurant_api") return { ok: false, reason: "database_role_forbidden" };
+  const pooler = host.endsWith(".pooler.supabase.com")
+    && host !== "pooler.supabase.com"
+    && !host.startsWith(".");
+  const direct = host === STAGING_DATABASE_HOST;
+  if (!direct && !pooler) {
+    if (host.endsWith(".supabase.co") || host.endsWith(".pooler.supabase.com")) {
+      return { ok: false, reason: "database_project_forbidden" };
+    }
+    return { ok: false, reason: "database_host_forbidden" };
+  }
+  if (direct) {
+    if (userRef && userRef !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
+    return { ok: true };
+  }
+  if (userRef !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
   return { ok: true };
 }

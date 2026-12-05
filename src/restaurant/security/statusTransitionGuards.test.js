@@ -72,6 +72,7 @@ describe("phase626 status-transition security guards", () => {
     try {
       await admin.query("begin");
       await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase626-status-transition-guards.sql"), "utf8"));
+      await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase627-definer-execute.sql"), "utf8"));
 
       await admin.query(
         `insert into restaurant_service_pins (employee_id, branch_id, role, pin_hash, pin_salt, locked_until, revoked_at)

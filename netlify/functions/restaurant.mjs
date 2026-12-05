@@ -38,7 +38,7 @@ export default async (req) => {
   process.env.SUPABASE_URL = supabaseUrl;
   process.env.SUPABASE_ANON_KEY = anonKey;
   process.env.NAC_STAGING = setting("NAC_STAGING") === "1" ? "1" : "";
-  process.env.RESTAURANT_CONSUMPTION = setting("RESTAURANT_CONSUMPTION") === "staging" ? "staging" : "";
+  process.env.RESTAURANT_CONSUMPTION = "";
   process.env.FOODICS_WRITES = "off";
   process.env.GUEST_NOTIFICATIONS = "off";
   process.env.PAYMENTS = "simulated";

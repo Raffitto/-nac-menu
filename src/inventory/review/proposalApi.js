@@ -1,7 +1,8 @@
 /**
  * Authenticated ingredient proposal API. Role and branch come from vault RPCs.
  */
-import { PRODUCTION_PROJECT_REF, loadVaultAccess } from "./recipeReviewApi.js";
+import { loadVaultAccess } from "./recipeReviewApi.js";
+import { recipeProjectRefusal } from "../../restaurant/security/stagingTarget.js";
 import { createProposalStore, seedProposalsIfNeeded } from "./proposalStore.js";
 import { canReviewRecipeEvidence } from "./recipeReview.js";
 
@@ -22,9 +23,8 @@ export async function handleProposalRequest(request, {
   supabaseUrl = "",
   seedPath,
 } = {}) {
-  if (String(supabaseUrl).includes(PRODUCTION_PROJECT_REF)) {
-    return reply(503, { ok: false, reason: "production_database" });
-  }
+  const project = recipeProjectRefusal(supabaseUrl);
+  if (project) return reply(503, { ok: false, reason: project.reason });
   const token = tokenFrom(request);
   const user = token ? await verifyToken(token) : null;
   if (!user?.email) return reply(401, { ok: false, reason: "session_missing" });

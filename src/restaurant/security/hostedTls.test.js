@@ -9,9 +9,9 @@ import path from "path";
 import tls from "tls";
 import pg from "pg";
 import { restaurantPoolConfig } from "../../../scripts/local-restaurant/databaseTls.mjs";
-import { PRODUCTION_PROJECT_REF, assertStagingDatabaseUrl, assertStagingSupabaseUrl } from "./stagingTarget";
+import { PRODUCTION_PROJECT_REF, STAGING_PROJECT_REF, assertStagingDatabaseUrl, assertStagingSupabaseUrl } from "./stagingTarget";
 
-const STAGING_HOST = "db.stagingtestref.supabase.co";
+const STAGING_HOST = `db.${STAGING_PROJECT_REF}.supabase.co`;
 const HOSTED_URL = `postgresql://nac_restaurant_api:pw@${STAGING_HOST}:5432/postgres`;
 const AUTH_OK = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0]);
 const READY = Buffer.from([0x5a, 0, 0, 0, 5, 0x49]);
@@ -198,8 +198,13 @@ describe("staging target guard on the hosted path", () => {
     }
     expect(assertStagingSupabaseUrl(`https://${PRODUCTION_PROJECT_REF}.supabase.co`).reason).toBe("production_database");
     expect(assertStagingSupabaseUrl(`https://%7a${PRODUCTION_PROJECT_REF.slice(1)}.supabase.co`).reason).toBe("production_database");
-    expect(assertStagingSupabaseUrl("https://stagingtestref.supabase.co")).toEqual({ ok: true });
+    expect(assertStagingSupabaseUrl("https://stagingtestref.supabase.co").reason).toBe("supabase_project_forbidden");
+    expect(assertStagingSupabaseUrl(`https://${STAGING_PROJECT_REF}.supabase.co`)).toEqual({ ok: true });
     expect(PRODUCTION_PROJECT_REF).toBe("zeyhvjuraqnlbdycgrme");
+    expect(STAGING_PROJECT_REF).toBe("stfwvpnmguzbrkwqvmov");
+    expect(assertStagingDatabaseUrl(
+      "postgresql://nac_restaurant_api:pw@db.stagingtestref.supabase.co:5432/postgres",
+    ).reason).toBe("database_project_forbidden");
   });
 
   test("roles other than nac_restaurant_api are refused", () => {
@@ -210,10 +215,13 @@ describe("staging target guard on the hosted path", () => {
     }
   });
 
-  test("the staging API role passes", () => {
-    const url = "postgresql://nac_restaurant_api.stagingtestref:pw@aws-0-eu-central-1.pooler.supabase.com:6543/postgres";
+  test("the staging API role passes only for the staging project ref", () => {
+    const url = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`;
     expect(assertStagingDatabaseUrl(url)).toEqual({ ok: true });
     expect(restaurantPoolConfig(url, {}).profile).toBe("hosted");
+    expect(assertStagingDatabaseUrl(
+      "postgresql://nac_restaurant_api.stagingtestref:pw@aws-0-eu-central-1.pooler.supabase.com:6543/postgres",
+    ).reason).toBe("database_project_forbidden");
   });
 });
 
@@ -270,5 +278,9 @@ describe("source and build contain no TLS bypass", () => {
     expect(entry).toContain("PRODUCTION_PROJECT_REF");
     expect(entry).toContain('setting("NODE_TLS_REJECT_UNAUTHORIZED") === "0"');
     expect(entry).toContain('setting("PGOPTIONS").trim()');
+    expect(entry).toContain('process.env.RESTAURANT_CONSUMPTION = ""');
+    expect(entry).toContain('process.env.FOODICS_WRITES = "off"');
+    expect(entry).toContain('process.env.GUEST_NOTIFICATIONS = "off"');
+    expect(entry).toContain('process.env.PAYMENTS = "simulated"');
   });
 });

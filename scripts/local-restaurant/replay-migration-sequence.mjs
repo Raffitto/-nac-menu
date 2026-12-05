@@ -14,11 +14,24 @@ const baselineRoot = process.env.LOCAL_RESTAURANT_MIGRATIONS
 const container = process.env.LOCAL_DB_CONTAINER || "nac-journey-db";
 const requestedDatabase = process.argv.find((arg) => arg.startsWith("--database="))?.slice("--database=".length) || "nac_migration_72";
 const keepDatabase = process.argv.includes("--keep");
+const throughArg = process.argv.find((arg) => arg.startsWith("--through="))?.slice("--through=".length);
+const throughStep = throughArg ? Number(throughArg) : 0;
+if (throughArg && (!Number.isInteger(throughStep) || throughStep < 2 || throughStep > 46)) {
+  console.error("Refusing --through. Use an integer from 2 to 46. This replay is local Docker only.");
+  process.exit(1);
+}
 if (!/^nac_(migration_72|accept_[a-z0-9_]+)$/.test(requestedDatabase) || requestedDatabase === "nac_journey") {
   console.error("Refusing database. Use nac_migration_72 or nac_accept_<name>. nac_journey is never used.");
   process.exit(1);
 }
 const database = requestedDatabase;
+for (const name of ["RESTAURANT_DATABASE_URL", "DATABASE_URL", "SUPABASE_DB_URL", "STAGING_DATABASE_URL"]) {
+  const value = String(process.env[name] || "");
+  if (/supabase\.(co|com)|zeyhvjuraqnlbdycgrme|stfwvpnmguzbrkwqvmov/i.test(value)) {
+    console.error(`Refusing hosted target in ${name}. This replay is local Docker only.`);
+    process.exit(1);
+  }
+}
 const foundation = [
   "20261109183000_restaurant_service_foundation.sql",
   "20261109193000_restaurant_service_permissions.sql",
@@ -73,7 +86,7 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (!Array.isArray(order.steps) || order.steps.length < 45) throw new Error(`expected at least 45 steps, found ${order.steps?.length}`);
+  if (!Array.isArray(order.steps) || order.steps.length !== 46) throw new Error(`expected 46 steps, found ${order.steps?.length}`);
   if (
     !order.steps[39]?.source?.includes("phase621-unrouted-cancel.sql")
     || !order.steps[40]?.source?.includes("phase622-khobar-bar.sql")
@@ -81,14 +94,19 @@ psql("postgres", `drop database if exists ${database}`);
     || !order.steps[42]?.source?.includes("phase624-affogato-handoff.sql")
     || !order.steps[43]?.source?.includes("phase625-recall-rpc.sql")
     || !order.steps[44]?.source?.includes("phase626-status-transition-guards.sql")
+    || !order.steps[45]?.source?.includes("phase627-definer-execute.sql")
   ) {
-    throw new Error("steps 40-45 out of order in staging/restaurant-migrations/order.json");
+    throw new Error("steps 40-46 out of order in staging/restaurant-migrations/order.json");
   }
   for (const step of order.steps) {
     if (step.order === 1) continue;
+    if (throughStep && step.order > throughStep) continue;
     console.log(`step ${step.order} ${path.basename(step.source)}`);
     psql(database, path.join(root, step.source), true);
   }
+  if (throughStep && throughStep < order.steps.length) {
+    console.log(`replay-through-${throughStep}-ok`);
+  } else {
   console.log("idempotent step 4, step 6, step 12");
   for (const source of [
     "scripts/local-restaurant/discountRequest.sql",
@@ -202,7 +220,40 @@ psql("postgres", `drop database if exists ${database}`);
   if (query(database, "select has_table_privilege('nac_restaurant_api', 'public.inventory_ingredient_mapping_proposals', 'select')") !== "f") {
     throw new Error("api role can read inventory_ingredient_mapping_proposals");
   }
+  const authEmail = query(database, "select has_function_privilege('nac_restaurant_api', 'public.nac_auth_email()', 'execute')");
+  if (authEmail !== "t") throw new Error("api role lost nac_auth_email");
+  const normalize = query(database, "select has_function_privilege('nac_restaurant_api', 'public.nac_normalize_branch_id(text)', 'execute')");
+  if (normalize !== "t") throw new Error("api role lost nac_normalize_branch_id");
+  for (const menuFn of [
+    "public.nac_menu_staff_branch()",
+    "public.nac_menu_staff_all_branches()",
+    "public.nac_menu_can_edit_branch(text)",
+  ]) {
+    if (query(database, `select has_function_privilege('public', '${menuFn}', 'execute')`) !== "f") {
+      throw new Error(`public can execute ${menuFn}`);
+    }
+    if (anon === "1" && query(database, `select has_function_privilege('anon', '${menuFn}', 'execute')`) !== "f") {
+      throw new Error(`anon can execute ${menuFn}`);
+    }
+    if (authenticated === "1" && query(database, `select has_function_privilege('authenticated', '${menuFn}', 'execute')`) !== "f") {
+      throw new Error(`authenticated can execute ${menuFn}`);
+    }
+  }
+  const widened = query(database, `
+    select count(*) from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.prosecdef
+      and p.proname not like 'restaurant_%'
+      and p.proname <> 'nac_auth_email'
+      and (
+        has_function_privilege('public', p.oid, 'execute')
+        or has_function_privilege('nac_restaurant_api', p.oid, 'execute')
+      )
+  `);
+  if (widened !== "0") throw new Error(`security-definer execute still widened (${widened})`);
   console.log("replay-ok");
+  }
 } finally {
   if (!keepDatabase) psql("postgres", `drop database if exists ${database} with (force)`);
   else console.log(`kept ${database}`);
