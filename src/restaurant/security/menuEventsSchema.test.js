@@ -38,7 +38,7 @@ test("phase629 creates menu_events for the guest insert and dashboard select", a
       if (!exists.rowCount) await admin.query(`create role ${roleName} nologin`);
     }
     await admin.query("begin");
-    await admin.query("drop table if exists public.menu_events");
+    await admin.query("drop table if exists public.menu_events cascade");
     await admin.query(sql);
     const columns = await admin.query(`
       select column_name from information_schema.columns
@@ -63,6 +63,135 @@ test("phase629 creates menu_events for the guest insert and dashboard select", a
       auth_select: true,
       auth_insert: false,
     });
+  } finally {
+    await admin.query("rollback").catch(() => {});
+    await admin.end();
+  }
+});
+
+test("phase630 keeps guest analytics on Khobar and hides the other branch", async () => {
+  const env = readLocalEnv();
+  const admin = new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user: "postgres",
+    password: env.LOCAL_DB_PASSWORD,
+    connectionTimeoutMillis: 3000,
+  });
+  await admin.connect();
+  const phase629 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase629-menu-events.sql"), "utf8");
+  const phase630 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase630-menu-events-branch.sql"), "utf8");
+  try {
+    for (const roleName of ["anon", "authenticated"]) {
+      const exists = await admin.query("select 1 from pg_roles where rolname = $1", [roleName]);
+      if (!exists.rowCount) await admin.query(`create role ${roleName} nologin`);
+    }
+    await admin.query("begin");
+    await admin.query(`
+      create table if not exists public.menu_staff_scope (
+        email text primary key,
+        branch_id text,
+        role text,
+        updated_at timestamptz not null default now()
+      )
+    `);
+    await admin.query(`
+      create or replace function public.nac_auth_email()
+      returns text language sql stable security definer set search_path to public
+      as $fn$ select lower(trim(coalesce(nullif(current_setting('request.jwt.claim.email', true), ''), ''))) $fn$
+    `);
+    await admin.query(`
+      create or replace function public.nac_normalize_branch_id(p text)
+      returns text language sql immutable as $fn$
+        select case
+          when lower(trim(coalesce(p, ''))) in ('khobar', 'riyadh', 'jeddah') then lower(trim(p))
+          else null
+        end
+      $fn$
+    `);
+    await admin.query(`
+      create or replace function public.nac_menu_staff_all_branches()
+      returns boolean language sql stable security definer set search_path to public
+      as $fn$
+        select exists (
+          select 1 from public.menu_staff_scope s
+          where lower(s.email) = public.nac_auth_email()
+            and s.branch_id is null
+            and s.role in ('developer', 'ceo')
+        )
+      $fn$
+    `);
+    await admin.query(`
+      create or replace function public.nac_menu_staff_branch()
+      returns text language sql stable security definer set search_path to public
+      as $fn$
+        select s.branch_id from public.menu_staff_scope s
+        where lower(s.email) = public.nac_auth_email()
+        limit 1
+      $fn$
+    `);
+    await admin.query(`
+      create or replace function public.nac_menu_can_edit_branch(p_branch text)
+      returns boolean language sql stable security definer set search_path to public
+      as $fn$
+        select case
+          when coalesce(public.nac_auth_email(), '') = '' then false
+          when public.nac_menu_staff_all_branches() then true
+          when public.nac_normalize_branch_id(p_branch) = public.nac_menu_staff_branch() then true
+          else false
+        end
+      $fn$
+    `);
+    await admin.query("drop table if exists public.menu_events cascade");
+    await admin.query(phase629);
+    await admin.query(phase630);
+    await admin.query(`
+      insert into public.menu_staff_scope (email, branch_id, role) values
+        ('khobar.staff@nac.test', 'khobar', 'manager'),
+        ('jeddah.staff@nac.test', 'jeddah', 'manager')
+      on conflict (email) do update set branch_id = excluded.branch_id, role = excluded.role
+    `);
+    await admin.query(`
+      insert into public.menu_events (event_type, branch_id, item_name_en)
+      values ('item_open', 'khobar', 'Olives'), ('item_open', 'jeddah', 'Kabsa')
+    `);
+
+    await admin.query("set local role authenticated");
+    await admin.query("select set_config('request.jwt.claim.email', 'khobar.staff@nac.test', true)");
+    const khobarJeddah = await admin.query("select count(*)::int as n from public.menu_events where branch_id = 'jeddah'");
+    const khobarOwn = await admin.query("select item_name_en from public.menu_events where branch_id = 'khobar'");
+    expect(khobarJeddah.rows[0].n).toBe(0);
+    expect(khobarOwn.rows.map((row) => row.item_name_en)).toEqual(["Olives"]);
+
+    await admin.query("select set_config('request.jwt.claim.email', 'jeddah.staff@nac.test', true)");
+    const jeddahKhobar = await admin.query("select count(*)::int as n from public.menu_events where branch_id = 'khobar'");
+    const jeddahOwn = await admin.query("select item_name_en from public.menu_events where branch_id = 'jeddah'");
+    expect(jeddahKhobar.rows[0].n).toBe(0);
+    expect(jeddahOwn.rows.map((row) => row.item_name_en)).toEqual(["Kabsa"]);
+    await admin.query("reset role");
+
+    await admin.query("set local role anon");
+    await admin.query("savepoint anon_read");
+    await expect(admin.query("select count(*) from public.menu_events")).rejects.toThrow(/permission denied/);
+    await admin.query("rollback to savepoint anon_read");
+    await admin.query(`
+      insert into public.menu_events (event_type, branch_id, session_id, metadata, employee_role, item_name_en)
+      values ('category_open', 'jeddah', 'sess-secret', '{"user_agent":"spy"}'::jsonb, 'manager', 'Dinner')
+    `);
+    await admin.query("reset role");
+    const stored = await admin.query(`
+      select branch_id, session_id, metadata, employee_role, event_type, item_name_en
+      from public.menu_events where event_type = 'category_open'
+    `);
+    expect(stored.rows).toEqual([{
+      branch_id: "khobar",
+      session_id: null,
+      metadata: null,
+      employee_role: null,
+      event_type: "category_open",
+      item_name_en: "Dinner",
+    }]);
   } finally {
     await admin.query("rollback").catch(() => {});
     await admin.end();
