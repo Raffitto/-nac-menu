@@ -428,7 +428,7 @@ describe("Workstream A: preparation classification & dependency handling", () =>
           headers: { authorization: "Bearer token" },
         }),
         {
-          supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+          supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
           verifyToken: async () => ({ email: "gm@nac.test" }),
           loadAccess: async () => ({ role: "branch_manager", branchIds: ["khobar"] }),
           store,

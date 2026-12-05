@@ -1,5 +1,7 @@
 export const PRODUCTION_PROJECT_REF = "zeyhvjuraqnlbdycgrme";
-export const STAGING_PROJECT_REF = "stfwvpnmguzbrkwqvmov";
+export const RETIRED_STAGING_PROJECT_REF = "stfwvpnmguzbrkwqvmov";
+export const STAGING_PROJECT_REF = "tilzbcxvaehcgygqdzkx";
+export const STAGING_POOLER_HOST = "aws-1-ap-southeast-2.pooler.supabase.com";
 const STAGING_API_HOST = `${STAGING_PROJECT_REF}.supabase.co`;
 const STAGING_DATABASE_HOST = `db.${STAGING_PROJECT_REF}.supabase.co`;
 const FRONTEND_SECRET_NAMES = [
@@ -32,23 +34,33 @@ function safeDecode(value) {
   return current;
 }
 
-export function containsProductionProjectRef(value) {
+function containsProjectRef(value, ref) {
   const raw = String(value || "");
-  if (!raw) return false;
-  if (raw.toLowerCase().includes(PRODUCTION_PROJECT_REF)) return true;
-  if (safeDecode(raw).toLowerCase().includes(PRODUCTION_PROJECT_REF)) return true;
+  if (!raw || !ref) return false;
+  const needle = ref.toLowerCase();
+  if (raw.toLowerCase().includes(needle)) return true;
+  if (safeDecode(raw).toLowerCase().includes(needle)) return true;
   return false;
 }
 
+export function containsProductionProjectRef(value) {
+  return containsProjectRef(value, PRODUCTION_PROJECT_REF);
+}
+
+export function containsRetiredStagingProjectRef(value) {
+  return containsProjectRef(value, RETIRED_STAGING_PROJECT_REF);
+}
+
 /**
- * Accept only https://stfwvpnmguzbrkwqvmov.supabase.co.
+ * Accept only https://tilzbcxvaehcgygqdzkx.supabase.co.
  * Production is refused first, including percent-encoded forms.
- * Any other host, including another Supabase project, is refused.
+ * The retired staging ref is refused next. Any other host is refused.
  */
 export function assertStagingSupabaseUrl(supabaseUrl) {
   const raw = String(supabaseUrl || "").trim();
   if (!raw) return { ok: false, reason: "service_unavailable" };
   if (containsProductionProjectRef(raw)) return { ok: false, reason: "production_database" };
+  if (containsRetiredStagingProjectRef(raw)) return { ok: false, reason: "retired_staging_project" };
   let parsed;
   try {
     parsed = new URL(raw);
@@ -63,6 +75,15 @@ export function assertStagingSupabaseUrl(supabaseUrl) {
     || containsProductionProjectRef(parsed.search)
   ) {
     return { ok: false, reason: "production_database" };
+  }
+  if (
+    containsRetiredStagingProjectRef(parsed.hostname)
+    || containsRetiredStagingProjectRef(parsed.username)
+    || containsRetiredStagingProjectRef(parsed.password)
+    || containsRetiredStagingProjectRef(parsed.pathname)
+    || containsRetiredStagingProjectRef(parsed.search)
+  ) {
+    return { ok: false, reason: "retired_staging_project" };
   }
   const host = safeDecode(parsed.hostname || "").toLowerCase();
   if (parsed.protocol !== "https:" || parsed.username || parsed.password || host !== STAGING_API_HOST) {
@@ -103,16 +124,17 @@ function databaseIdentity(parsed) {
 }
 
 /**
- * The hosted restaurant function may use only nac_restaurant_api on the
- * staging project. A hosted URL is accepted only when its database host is
- * db.stfwvpnmguzbrkwqvmov.supabase.co, or when a pooler host carries that
- * exact project ref on the user. Any other Supabase project is refused.
- * The production ref is still refused first, including percent-encoded forms.
+ * The hosted restaurant function may use only nac_restaurant_api on
+ * tilzbcxvaehcgygqdzkx. A hosted URL is accepted only when its database host
+ * is db.tilzbcxvaehcgygqdzkx.supabase.co, or when the user is that project on
+ * aws-1-ap-southeast-2.pooler.supabase.com. Production and the retired
+ * staging ref are refused first, including percent-encoded forms.
  */
 export function assertStagingDatabaseUrl(databaseUrl) {
   const raw = String(databaseUrl || "").trim();
   if (!raw) return { ok: false, reason: "database_missing" };
   if (containsProductionProjectRef(raw)) return { ok: false, reason: "production_database" };
+  if (containsRetiredStagingProjectRef(raw)) return { ok: false, reason: "retired_staging_project" };
   let parsed;
   try {
     parsed = new URL(raw.replace(/^postgres(ql)?:\/\//, "http://"));
@@ -126,22 +148,41 @@ export function assertStagingDatabaseUrl(databaseUrl) {
   ) {
     return { ok: false, reason: "production_database" };
   }
+  if (
+    containsRetiredStagingProjectRef(parsed.hostname)
+    || containsRetiredStagingProjectRef(parsed.username)
+    || containsRetiredStagingProjectRef(parsed.pathname)
+  ) {
+    return { ok: false, reason: "retired_staging_project" };
+  }
   const { host, role, userRef } = databaseIdentity(parsed);
   if (role !== "nac_restaurant_api") return { ok: false, reason: "database_role_forbidden" };
-  const pooler = host.endsWith(".pooler.supabase.com")
-    && host !== "pooler.supabase.com"
-    && !host.startsWith(".");
+  if (userRef && userRef !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
   const direct = host === STAGING_DATABASE_HOST;
+  const pooler = host === STAGING_POOLER_HOST;
   if (!direct && !pooler) {
-    if (host.endsWith(".supabase.co") || host.endsWith(".pooler.supabase.com")) {
-      return { ok: false, reason: "database_project_forbidden" };
-    }
+    if (host.endsWith(".supabase.co")) return { ok: false, reason: "database_project_forbidden" };
     return { ok: false, reason: "database_host_forbidden" };
   }
-  if (direct) {
-    if (userRef && userRef !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
-    return { ok: true };
+  if (pooler && userRef !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
+  return { ok: true };
+}
+
+/**
+ * A hosted function must not pair the staging API with another project's database.
+ * Both values have to name tilzbcxvaehcgygqdzkx.
+ */
+export function assertStagingCredentialPair(databaseUrl, supabaseUrl) {
+  const database = assertStagingDatabaseUrl(databaseUrl);
+  if (!database.ok) return database;
+  const api = assertStagingSupabaseUrl(supabaseUrl);
+  if (!api.ok) return api;
+  const apiRef = safeDecode(new URL(String(supabaseUrl).trim()).hostname).toLowerCase().split(".")[0];
+  const parsed = new URL(String(databaseUrl).trim().replace(/^postgres(ql)?:\/\//, "http://"));
+  const identity = databaseIdentity(parsed);
+  const databaseRef = identity.userRef || (identity.host === STAGING_DATABASE_HOST ? STAGING_PROJECT_REF : "");
+  if (apiRef !== STAGING_PROJECT_REF || databaseRef !== STAGING_PROJECT_REF) {
+    return { ok: false, reason: "credential_project_mismatch" };
   }
-  if (userRef !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
   return { ok: true };
 }

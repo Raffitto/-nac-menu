@@ -489,7 +489,7 @@ describe("draft API and store persist blocked drafts with errors and use the ver
       headers: { authorization: "Bearer t", "content-type": "application/json" },
       body: JSON.stringify(body),
     }), {
-      supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+      supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
       verifyToken: async () => ({ email: "gm@nac.test" }),
       loadAccess: async () => ({ role: "branch_manager", branchIds: ["khobar"] }),
       loadExceptionQueues: () => null,

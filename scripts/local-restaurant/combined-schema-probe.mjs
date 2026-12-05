@@ -49,14 +49,59 @@ if (!useExisting) {
 console.log("note auth.jwt stub in baseline-helpers.sql lines 5-13 is local Docker only and must not be applied on hosted Supabase");
 console.log("note staging/sql/20261128-dashboard-dependencies.sql is not applied");
 
-const files = fs.readdirSync(dashboardMigrations).filter((name) => name.endsWith(".sql")).sort();
+const platform = psql(database, `
+  create schema if not exists extensions;
+  create schema if not exists storage;
+  create table if not exists auth.users (id uuid primary key, email text);
+  alter table auth.users add column if not exists email text;
+  create or replace function auth.uid() returns uuid language sql stable as $fn$ select null::uuid $fn$;
+  create table if not exists storage.buckets (
+    id text primary key,
+    name text,
+    public boolean,
+    file_size_limit bigint,
+    allowed_mime_types text[]
+  );
+  create table if not exists storage.objects (
+    id uuid primary key default gen_random_uuid(),
+    bucket_id text,
+    name text,
+    owner uuid,
+    owner_id text
+  );
+`);
+console.log(`${platform.ok ? "ok" : "fail"} platform-stubs auth.users storage.buckets extensions ${platform.error}`);
+
 const summary = { ok: 0, skipped: 0, failed: 0 };
+const prelude = [
+  "supabase/menu_schema.sql",
+  "supabase/menu_branch_scope.sql",
+  "supabase/menu_item_placement_group.sql",
+  "scripts/local-restaurant/phase629-menu-events.sql",
+  "supabase/analytics_visibility_business_day_upgrade.sql",
+  "supabase/session_analytics_rollup.sql",
+  "supabase/google_review_snapshots.sql",
+  "supabase/foodics_import_schema.sql",
+  "supabase/unified_restaurant_intelligence.sql",
+];
+for (const rel of prelude) {
+  const result = psql(database, path.join(root, rel), true);
+  if (result.ok) summary.ok += 1;
+  else summary.failed += 1;
+  console.log(`${result.ok ? "ok" : "fail"} ${rel} ${result.error}`);
+}
+
+const files = fs.readdirSync(dashboardMigrations).filter((name) => name.endsWith(".sql")).sort();
+const datedHotfix = new Set([
+  "20260808210000_hide_khobar_seasonal_until_sunday.sql",
+  "20260807161000_correct_seasonal_selections_to_khobar.sql",
+]);
 for (const name of files) {
   const full = path.join(dashboardMigrations, name);
   const text = fs.readFileSync(full, "utf8");
-  if (text.includes(productionRef) || /cron\.schedule/i.test(text)) {
+  if (text.includes(productionRef) || /cron\.schedule/i.test(text) || datedHotfix.has(name)) {
     summary.skipped += 1;
-    console.log(`skip ${name} hosted-only`);
+    console.log(`skip ${name} ${datedHotfix.has(name) ? "past-dated-hotfix" : "hosted-only"}`);
     continue;
   }
   const result = psql(database, full, true);

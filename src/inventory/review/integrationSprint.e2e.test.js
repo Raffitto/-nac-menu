@@ -52,7 +52,7 @@ test("full manager workflow never activates recovered recipes", async () => {
     method: "GET",
     headers: { authorization: "Bearer t" },
   }), {
-    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
     verifyToken: async () => ({ email: "waiter@nac.test" }),
     loadAccess: async () => ({ role: "waiter", branchIds: ["khobar"] }),
     store,
@@ -63,7 +63,7 @@ test("full manager workflow never activates recovered recipes", async () => {
     method: "GET",
     headers: { authorization: "Bearer t" },
   }), {
-    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
     verifyToken: async () => ({ email: "gm@nac.test" }),
     loadAccess: async () => ({ role: "branch_manager", branchIds: ["riyadh"] }),
     store,
@@ -74,7 +74,7 @@ test("full manager workflow never activates recovered recipes", async () => {
     method: "GET",
     headers: { authorization: "Bearer t" },
   }), {
-    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
     verifyToken: async () => ({ email: "gm@nac.test" }),
     loadAccess: async () => ({ role: "branch_manager", branchIds: ["khobar"] }),
     store,
@@ -87,7 +87,7 @@ test("full manager workflow never activates recovered recipes", async () => {
     headers: { authorization: "Bearer t", "content-type": "application/json" },
     body: JSON.stringify({ action: "verify", proposalId: "proposal:foodics_inventory_item:ice" }),
   }), {
-    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
     verifyToken: async () => ({ email: "gm@nac.test" }),
     loadAccess: async () => ({ role: "branch_manager", branchIds: ["khobar"] }),
     store,
@@ -102,7 +102,7 @@ test("full manager workflow never activates recovered recipes", async () => {
       headers: { authorization: "Bearer t", "content-type": "application/json" },
       body: JSON.stringify({ action: "verify", proposalId: "proposal:foodics_inventory_item:ice" }),
     }), {
-      supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+      supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
       verifyToken: async () => ({ email: "gm@nac.test" }),
       loadAccess: async () => ({ role: "branch_manager", branchIds: ["khobar"] }),
       store,
@@ -117,7 +117,7 @@ test("full manager workflow never activates recovered recipes", async () => {
         confirmAmbiguous: false,
       }),
     }), {
-      supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+      supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
       verifyToken: async () => ({ email: "gm@nac.test" }),
       loadAccess: async () => ({ role: "branch_manager", branchIds: ["khobar"] }),
       store,

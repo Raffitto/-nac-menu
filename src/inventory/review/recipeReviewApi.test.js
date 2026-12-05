@@ -34,7 +34,7 @@ function request(method, token, url = "https://nac.local/recipe-review?role=ceo&
 
 function handler(access, { readEvidence = jest.fn(async () => evidence), verifyToken = async () => ({ email: "manager@nac.test" }) } = {}) {
   return handleRecipeReviewRequest(request("GET", "token"), {
-    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
+    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
     verifyToken,
     loadAccess: async () => access,
     readEvidence,
@@ -103,13 +103,13 @@ test("writes are rejected and the production project is not queried", async () =
   expect(production.status).toBe(503);
   expect(production.body.reason).toBe("production_database");
   const otherProject = await handleRecipeReviewRequest(request("GET", "token"), {
-    supabaseUrl: "https://tilzbcxvaehcgygqdzkx.supabase.co",
+    supabaseUrl: "https://stfwvpnmguzbrkwqvmov.supabase.co",
     verifyToken: async () => ({ email: "manager@nac.test" }),
     loadAccess: async () => ({ role: "ceo", branchIds: ["khobar"] }),
     readEvidence,
   });
   expect(otherProject.status).toBe(503);
-  expect(otherProject.body.reason).toBe("supabase_project_forbidden");
+  expect(otherProject.body.reason).toBe("retired_staging_project");
   expect(readEvidence).not.toHaveBeenCalled();
 });
 

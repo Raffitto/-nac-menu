@@ -201,7 +201,11 @@ describe("staging target guard on the hosted path", () => {
     expect(assertStagingSupabaseUrl("https://stagingtestref.supabase.co").reason).toBe("supabase_project_forbidden");
     expect(assertStagingSupabaseUrl(`https://${STAGING_PROJECT_REF}.supabase.co`)).toEqual({ ok: true });
     expect(PRODUCTION_PROJECT_REF).toBe("zeyhvjuraqnlbdycgrme");
-    expect(STAGING_PROJECT_REF).toBe("stfwvpnmguzbrkwqvmov");
+    expect(STAGING_PROJECT_REF).toBe("tilzbcxvaehcgygqdzkx");
+    expect(assertStagingSupabaseUrl("https://stfwvpnmguzbrkwqvmov.supabase.co").reason).toBe("retired_staging_project");
+    expect(assertStagingDatabaseUrl(
+      "postgresql://nac_restaurant_api.stfwvpnmguzbrkwqvmov:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres",
+    ).reason).toBe("retired_staging_project");
     expect(assertStagingDatabaseUrl(
       "postgresql://nac_restaurant_api:pw@db.stagingtestref.supabase.co:5432/postgres",
     ).reason).toBe("database_project_forbidden");
@@ -216,7 +220,7 @@ describe("staging target guard on the hosted path", () => {
   });
 
   test("the staging API role passes only for the staging project ref", () => {
-    const url = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`;
+    const url = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:pw@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres`;
     expect(assertStagingDatabaseUrl(url)).toEqual({ ok: true });
     expect(restaurantPoolConfig(url, {}).profile).toBe("hosted");
     expect(assertStagingDatabaseUrl(
@@ -273,8 +277,7 @@ describe("source and build contain no TLS bypass", () => {
 
   test("the hosted function enforces the staging target and refuses the TLS override", () => {
     const entry = fs.readFileSync(path.resolve("netlify/functions/restaurant.mjs"), "utf8");
-    expect(entry).toContain("assertStagingDatabaseUrl(databaseUrl)");
-    expect(entry).toContain("assertStagingSupabaseUrl(supabaseUrl)");
+    expect(entry).toContain("assertStagingCredentialPair(databaseUrl, supabaseUrl)");
     expect(entry).toContain("PRODUCTION_PROJECT_REF");
     expect(entry).toContain('setting("NODE_TLS_REJECT_UNAUTHORIZED") === "0"');
     expect(entry).toContain('setting("PGOPTIONS").trim()');

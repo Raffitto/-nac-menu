@@ -1,15 +1,24 @@
 import {
   STAGING_PROJECT_REF,
   assertHostedFrontendConfig,
+  assertStagingCredentialPair,
   assertStagingDatabaseUrl,
   assertStagingSupabaseUrl,
 } from "./stagingTarget";
 
 const STAGING_DIRECT = `postgresql://nac_restaurant_api:secret@db.${STAGING_PROJECT_REF}.supabase.co:5432/postgres`;
-const STAGING_POOLER = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`;
+const STAGING_POOLER = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres`;
+const RETIRED_REF = "stfwvpnmguzbrkwqvmov";
 
 test("the staging function rejects the production database and privileged roles", () => {
-  expect(STAGING_PROJECT_REF).toBe("stfwvpnmguzbrkwqvmov");
+  expect(STAGING_PROJECT_REF).toBe("tilzbcxvaehcgygqdzkx");
+  expect(assertStagingSupabaseUrl(`https://${RETIRED_REF}.supabase.co`).reason).toBe("retired_staging_project");
+  expect(assertStagingDatabaseUrl(
+    `postgresql://nac_restaurant_api.${RETIRED_REF}:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`,
+  ).reason).toBe("retired_staging_project");
+  expect(assertStagingDatabaseUrl(
+    `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`,
+  ).reason).toBe("database_host_forbidden");
   expect(assertStagingDatabaseUrl("")).toEqual({ ok: false, reason: "database_missing" });
   expect(assertStagingDatabaseUrl(
     "postgresql://nac_restaurant_api:secret@db.zeyhvjuraqnlbdycgrme.supabase.co:5432/postgres",
@@ -39,7 +48,7 @@ test("the staging function rejects the production database and privileged roles"
     `postgresql://nac_restaurant_api:secret@db.${STAGING_PROJECT_REF}extra.supabase.co:5432/postgres`,
   ).reason).toBe("database_project_forbidden");
   expect(assertStagingDatabaseUrl(
-    `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}.extra:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`,
+    `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}.extra:secret@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres`,
   ).reason).toBe("database_project_forbidden");
   expect(assertStagingDatabaseUrl(STAGING_DIRECT)).toEqual({ ok: true });
   expect(assertStagingDatabaseUrl(STAGING_POOLER)).toEqual({ ok: true });
@@ -71,4 +80,20 @@ test("a hosted restaurant page accepts only the staging project and no frontend 
   expect(assertHostedFrontendConfig({
     REACT_APP_RESTAURANT_DATABASE_URL: "postgresql://nac_restaurant_api:secret@127.0.0.1/postgres",
   }).reason).toBe("frontend_secret_forbidden");
+  expect(assertHostedFrontendConfig({
+    REACT_APP_RESTAURANT_HOSTED: "1",
+    REACT_APP_SUPABASE_URL: `https://${RETIRED_REF}.supabase.co`,
+  }).reason).toBe("retired_staging_project");
+  expect(assertStagingCredentialPair(
+    STAGING_POOLER,
+    `https://${STAGING_PROJECT_REF}.supabase.co`,
+  )).toEqual({ ok: true });
+  expect(assertStagingCredentialPair(
+    `postgresql://nac_restaurant_api.${RETIRED_REF}:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`,
+    `https://${STAGING_PROJECT_REF}.supabase.co`,
+  ).reason).toBe("retired_staging_project");
+  expect(assertStagingCredentialPair(
+    STAGING_POOLER,
+    `https://${RETIRED_REF}.supabase.co`,
+  ).reason).toBe("retired_staging_project");
 });

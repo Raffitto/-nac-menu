@@ -1,6 +1,6 @@
 import "./stagingCataloguePath.mjs";
 import { handleWebRequest } from "../../scripts/local-restaurant/server.mjs";
-import { PRODUCTION_PROJECT_REF, assertStagingDatabaseUrl, assertStagingSupabaseUrl } from "../../src/restaurant/security/stagingTarget.js";
+import { PRODUCTION_PROJECT_REF, assertStagingCredentialPair } from "../../src/restaurant/security/stagingTarget.js";
 
 function setting(name) {
   const env = globalThis.Netlify?.env;
@@ -24,10 +24,8 @@ export default async (req) => {
   const databaseUrl = setting("RESTAURANT_DATABASE_URL");
   const supabaseUrl = setting("SUPABASE_URL");
   const anonKey = setting("SUPABASE_ANON_KEY");
-  const target = assertStagingDatabaseUrl(databaseUrl);
+  const target = assertStagingCredentialPair(databaseUrl, supabaseUrl);
   if (!target.ok) return closed(503, target.reason);
-  const sbTarget = assertStagingSupabaseUrl(supabaseUrl);
-  if (!sbTarget.ok) return closed(503, sbTarget.reason);
   if (!anonKey) return closed(503, "service_unavailable");
   if (supabaseUrl.toLowerCase().includes(PRODUCTION_PROJECT_REF)) return closed(503, "production_database");
   if (setting("NODE_TLS_REJECT_UNAUTHORIZED") === "0") return closed(503, "database_tls_insecure");

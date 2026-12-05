@@ -19,7 +19,9 @@ test("staging setup refuses production databases and hosted targets", () => {
   expect(replay).toContain("nac_accept_");
   expect(procedure).toContain("phase627-definer-execute.sql");
   const hostedExample = fs.readFileSync(path.resolve("scripts/local-restaurant/hosted.env.example"), "utf8");
-  expect(hostedExample).toContain("https://stfwvpnmguzbrkwqvmov.supabase.co");
-  expect(hostedExample).toContain("nac_restaurant_api.stfwvpnmguzbrkwqvmov");
+  expect(hostedExample).toContain("https://tilzbcxvaehcgygqdzkx.supabase.co");
+  expect(hostedExample).toContain("nac_restaurant_api.tilzbcxvaehcgygqdzkx");
+  expect(hostedExample).toContain("aws-1-ap-southeast-2.pooler.supabase.com");
+  expect(hostedExample).not.toContain("stfwvpnmguzbrkwqvmov");
   expect(hostedExample).not.toMatch(/REACT_APP_[A-Z0-9_]*(DATABASE|SERVICE_ROLE|PASSWORD)/);
 });
