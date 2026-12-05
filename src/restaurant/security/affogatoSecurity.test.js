@@ -93,6 +93,11 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
         [orderId, closedOrderId, openSessionId, closedSessionId],
       );
 
+      await admin.query(
+        `insert into restaurant_stations (branch_id, code, name, active)
+         values ('khobar', 'kitchen', 'Kitchen', true)
+         on conflict (branch_id, code) do update set active = true`,
+      );
       const kitchenStation = (await admin.query(
         "select id, code, name from restaurant_stations where branch_id = 'khobar' and code = 'kitchen' limit 1",
       )).rows[0];
@@ -627,6 +632,7 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
           await admin.query("insert into restaurant_sessions (id, branch_id, reservation_id, table_id, status) values ($1, 'khobar', $2, $3, 'open')", [kSessId, kResId, "khobar:pinq-" + kSuffix]);
           await admin.query("insert into restaurant_orders (id, session_id, branch_id, status) values ($1, $2, 'khobar', 'open')", [kOrdId, kSessId]);
           await admin.query("insert into restaurant_bills (id, session_id, branch_id, status, finalized_at) values ($1, $2, 'khobar', 'closed_paid', now())", [kBillId, kSessId]);
+          await admin.query("insert into restaurant_stations (branch_id, code, name, active) values ('khobar', 'kitchen', 'Kitchen', true) on conflict (branch_id, code) do update set active = true");
           const kStation = (await admin.query("select id from restaurant_stations where branch_id = 'khobar' and code = 'kitchen' and active = true limit 1")).rows[0];
           const kItem = (await admin.query(
             "select id from restaurant_submit_priced_item($1, 'olives-pinq', 'Olives', 1, null, null, 'pinq', 1600, '[]'::jsonb, 1600, 1600, 'SAR', null, $2)",

@@ -13,6 +13,15 @@ function readLocalEnv() {
   return env;
 }
 
+async function ensureDrawerStaff(db) {
+  await db.query(
+    `insert into restaurant_staff_grants (email, branch_id, role)
+     values ('cashier.khobar@nac.test', 'khobar', 'cashier'),
+            ('waiter.khobar@nac.test', 'khobar', 'waiter')
+     on conflict (email, branch_id, role) do update set revoked_at = null`,
+  );
+}
+
 function client(env, user, password) {
   return new pg.Client({
     host: "127.0.0.1",
@@ -53,6 +62,7 @@ test("concurrent refunds cannot exceed the payment and the api role cannot edit 
   await right.connect();
   const before = (await admin.query("select count(*)::int as n from restaurant_payments")).rows[0].n;
   try {
+    await ensureDrawerStaff(admin);
     await admin.query("begin");
     await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-64-table', 'khobar', '64')");
     await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-64-session', 'khobar', 'synthetic-64-table', 'open')");
@@ -160,6 +170,7 @@ test("a repeated refund key returns the original row and a different key is a ne
     }
   }
   try {
+    await ensureDrawerStaff(admin);
     await wipe();
     await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-13-table', 'khobar', '13')");
     await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-13-session', 'khobar', 'synthetic-13-table', 'open')");
@@ -253,6 +264,7 @@ test("a cash reversal is a new drawer row and does not change the original", asy
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   await admin.connect();
   try {
+    await ensureDrawerStaff(admin);
     await admin.query("begin");
     await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-66-table', 'khobar', '66')");
     await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-66-session', 'khobar', 'synthetic-66-table', 'open')");
@@ -300,6 +312,7 @@ test("a card payment cannot be refunded as cash", async () => {
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   await admin.connect();
   try {
+    await ensureDrawerStaff(admin);
     await admin.query("begin");
     await admin.query("insert into restaurant_tables (id, branch_id, label) values ('synthetic-37-table', 'khobar', '37')");
     await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ('synthetic-37-session', 'khobar', 'synthetic-37-table', 'open')");
@@ -372,6 +385,7 @@ test("fifty orders cannot be accepted after the dining session closes", async ()
     }
   }
   try {
+    await ensureDrawerStaff(admin);
     await admin.query("begin");
     await admin.query("insert into restaurant_tables (id, branch_id, label) values ($1, 'khobar', '35')", [`${marker}-table`]);
     await admin.query("insert into restaurant_sessions (id, branch_id, table_id, status) values ($1, 'khobar', $2, 'open')", [`${marker}-session`, `${marker}-table`]);

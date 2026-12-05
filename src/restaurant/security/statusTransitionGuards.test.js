@@ -104,6 +104,11 @@ describe("phase626 status-transition security guards", () => {
         [`mgr-${suffix}@nac.test`, `revoked-mgr-${suffix}@nac.test`, `riyadh-chef-${suffix}@nac.test`],
       );
 
+      await admin.query(
+        `insert into restaurant_stations (branch_id, code, name, active)
+         values ('khobar', 'kitchen', 'Kitchen', true)
+         on conflict (branch_id, code) do update set active = true`,
+      );
       const kitchenStation = (await admin.query(
         "select id from restaurant_stations where branch_id = 'khobar' and code = 'kitchen' and active is not false limit 1",
       )).rows[0];
@@ -376,7 +381,8 @@ describe("phase626 status-transition security guards", () => {
         await admin.query("insert into restaurant_orders (id, session_id, branch_id, status) values ($1, $2, 'khobar', 'open')", [ordId, sessId]);
         await admin.query("insert into restaurant_bills (id, session_id, branch_id, status) values ($1, $2, 'khobar', 'open')", [billId, sessId]);
 
-        const kStation = (await admin.query("select id from restaurant_stations where branch_id = 'khobar' and code = 'kitchen' and active is not false limit 1")).rows[0];
+            await admin.query("insert into restaurant_stations (branch_id, code, name, active) values ('khobar', 'kitchen', 'Kitchen', true) on conflict (branch_id, code) do update set active = true");
+            const kStation = (await admin.query("select id from restaurant_stations where branch_id = 'khobar' and code = 'kitchen' and active is not false limit 1")).rows[0];
         const item1 = (await admin.query(
           "select id from restaurant_submit_priced_item($1, 'olives', 'Olives', 1, null, null, $2, 1600, '[]'::jsonb, 1600, 1600, 'SAR', null, $3)",
           [ordId, "i1-" + suffix, kStation.id],

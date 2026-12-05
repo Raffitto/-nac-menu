@@ -24,7 +24,17 @@ function client(env) {
   });
 }
 
+async function ensureReservationStaff(db) {
+  await db.query(
+    `insert into restaurant_staff_grants (email, branch_id, role)
+     values ('manager.khobar@nac.test', 'khobar', 'manager'),
+            ('waiter.khobar@nac.test', 'khobar', 'waiter')
+     on conflict (email, branch_id, role) do update set revoked_at = null`,
+  );
+}
+
 async function asManager(db) {
+  await ensureReservationStaff(db);
   await db.query("select set_config('request.jwt.claim.email', 'manager.khobar@nac.test', true)");
   await db.query("select set_config('nac.branch', 'khobar', true)");
   await db.query("select set_config('nac.tenant', 'nac-local', true)");
@@ -41,6 +51,7 @@ test("a future booking does not block another service date", async () => {
       "insert into restaurant_guests (branch_id, name) values ('khobar', 'Synthetic Future') returning id",
     )).rows[0];
     await admin.query("insert into restaurant_tables (id, branch_id, label, verified_seats) values ('synthetic-m175-table', 'khobar', 'M175', 4)");
+    await admin.query("insert into restaurant_tables (id, branch_id, label) values ('fixture-m175-unverified', 'khobar', 'Unverified')");
     const future = (await admin.query(
       "select id, revision from restaurant_create_reservation($1, 2, '2099-01-02', '19:00')",
       [guest.id],
@@ -87,6 +98,12 @@ test("concurrent reservations cannot exceed a fully verified floor", async () =>
   await admin.connect();
   const date = "2099-06-01";
   try {
+    await ensureReservationStaff(admin);
+    await admin.query(
+      `insert into restaurant_tables (id, branch_id, label, verified_seats)
+       values ('fixture-m175-cover', 'khobar', 'Cover', 2)
+       on conflict (id) do update set verified_seats = 2, active = true`,
+    );
     await admin.query("update restaurant_tables set verified_seats = 2 where branch_id = 'khobar' and active is not false and removed_at is null");
     const guest = (await admin.query(
       "insert into restaurant_guests (branch_id, name) values ('khobar', 'Synthetic Cover') returning id",
@@ -117,6 +134,7 @@ test("concurrent reservations cannot exceed a fully verified floor", async () =>
     await admin.query("delete from restaurant_guests where id = $1", [guest.id]);
   } finally {
     await admin.query("update restaurant_tables set verified_seats = null where branch_id = 'khobar'");
+    await admin.query("delete from restaurant_tables where id = 'fixture-m175-cover'").catch(() => {});
     await admin.query("delete from restaurant_reservations where service_date = $1::date and branch_id = 'khobar'", [date]).catch(() => {});
     await admin.end();
   }

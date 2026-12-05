@@ -35,6 +35,11 @@ test("the api role cannot cross a branch or update a bill directly", async () =>
   await admin.connect();
   await api.connect();
   try {
+    await admin.query(
+      `insert into restaurant_staff_grants (email, branch_id, role)
+       values ('waiter.khobar@nac.test', 'khobar', 'waiter')
+       on conflict (email, branch_id, role) do update set revoked_at = null`,
+    );
     const role = (await admin.query(
       "select rolsuper, rolbypassrls from pg_roles where rolname = 'nac_restaurant_api'",
     )).rows[0];

@@ -53,6 +53,24 @@ test("phase 5 service handler rolls back and does not add a charge", async () =>
     await client.query("select set_config('nac.tenant', 'nac-local', true)");
     expect(await handlePhase5Service(client, { role: "manager", branchId: "khobar", email: "manager.khobar@nac.test" }, { action: "unknown" })).toBeNull();
     await client.query(
+      `insert into restaurant_staff_grants (email, branch_id, role)
+       values ('manager.khobar@nac.test', 'khobar', 'manager'),
+              ('waiter.khobar@nac.test', 'khobar', 'waiter'),
+              ('kitchen.khobar@nac.test', 'khobar', 'kitchen'),
+              ('cashier.khobar@nac.test', 'khobar', 'cashier')
+       on conflict (email, branch_id, role) do update set revoked_at = null`,
+    );
+    await client.query(
+      `insert into restaurant_tables (id, branch_id, label, active)
+       values ('fixture-phase5-table', 'khobar', 'Phase 5', true)
+       on conflict (id) do nothing`,
+    );
+    await client.query(
+      `insert into restaurant_stations (branch_id, code, name, active)
+       values ('khobar', 'kitchen', 'Kitchen', true)
+       on conflict (branch_id, code) do update set name = excluded.name, active = true`,
+    );
+    await client.query(
       `insert into restaurant_stations (branch_id, code, name, active)
        values ('khobar', 'grill', 'Grill', false)
        on conflict (branch_id, code) do update set active = false`,

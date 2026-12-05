@@ -25,6 +25,11 @@ function client(env, user = "postgres", password = env.LOCAL_DB_PASSWORD) {
 }
 
 async function asCashier(db) {
+  await db.query(
+    `insert into restaurant_staff_grants (email, branch_id, role)
+     values ('cashier.khobar@nac.test', 'khobar', 'cashier')
+     on conflict (email, branch_id, role) do update set revoked_at = null`,
+  );
   await db.query("select set_config('request.jwt.claim.email', 'cashier.khobar@nac.test', true)");
   await db.query("select set_config('nac.branch', 'khobar', true)");
   await db.query("select set_config('nac.tenant', 'nac-local', true)");
@@ -202,6 +207,11 @@ test("concurrent discounts cannot exceed the bill", async () => {
       (order_id, branch_id, item_name, quantity, base_unit_minor, unit_minor, line_minor, currency, priced_at, status)
       values ('synthetic-m17-cap-order', 'khobar', 'Olives', 1, 1600, 1600, 1600, 'SAR', now(), 'served')`);
     await admin.query("insert into restaurant_bills (id, branch_id, session_id, status) values ('synthetic-m17-cap-bill', 'khobar', 'synthetic-m17-cap-session', 'open')");
+    await admin.query(
+      `insert into restaurant_staff_grants (email, branch_id, role)
+       values ('manager.khobar@nac.test', 'khobar', 'manager')
+       on conflict (email, branch_id, role) do update set revoked_at = null`,
+    );
     await admin.query("commit");
     async function discount(key) {
       const worker = client(env);
