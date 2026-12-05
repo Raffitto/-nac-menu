@@ -129,3 +129,81 @@ test("phase627 revokes blanket security-definer execute and keeps the restaurant
     await admin.end();
   }
 });
+
+test("phase628 restores shared authenticated execute and keeps restaurant operations closed", async () => {
+  const env = readLocalEnv();
+  const admin = new pg.Client({
+    host: "127.0.0.1",
+    port: Number(env.LOCAL_DB_PORT),
+    database: env.LOCAL_DB_NAME,
+    user: "postgres",
+    password: env.LOCAL_DB_PASSWORD,
+    connectionTimeoutMillis: 3000,
+  });
+  await admin.connect();
+  const created = [];
+  try {
+    for (const roleName of ["anon", "authenticated"]) {
+      const exists = await admin.query("select 1 from pg_roles where rolname = $1", [roleName]);
+      if (!exists.rowCount) {
+        await admin.query(`create role ${roleName} nologin`);
+        created.push(roleName);
+      }
+    }
+    await admin.query("begin");
+    await admin.query(`
+      create function public.ask_nac_vault_role()
+      returns text language sql security definer set search_path to public as $fn$ select 'none' $fn$
+    `);
+    await admin.query(`
+      create function public.phase628_not_shared()
+      returns integer language sql security definer set search_path to public as $fn$ select 1 $fn$
+    `);
+    await admin.query("grant execute on function public.ask_nac_vault_role() to anon, authenticated");
+    await admin.query("grant execute on function public.phase628_not_shared() to anon, authenticated");
+    await admin.query("grant execute on function public.nac_menu_staff_branch() to anon, authenticated");
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase627-definer-execute.sql"), "utf8"));
+    const stripped = await admin.query(`
+      select
+        has_function_privilege('authenticated', 'public.nac_menu_staff_branch()', 'execute') as auth_menu,
+        has_function_privilege('authenticated', 'public.ask_nac_vault_role()', 'execute') as auth_vault
+    `);
+    expect(stripped.rows[0]).toEqual({ auth_menu: false, auth_vault: false });
+    await admin.query(fs.readFileSync(path.resolve("scripts/local-restaurant/phase628-shared-execute.sql"), "utf8"));
+    const restored = await admin.query(`
+      select
+        has_function_privilege('authenticated', 'public.nac_menu_staff_branch()', 'execute') as auth_menu,
+        has_function_privilege('authenticated', 'public.nac_menu_can_edit_branch(text)', 'execute') as auth_edit,
+        has_function_privilege('authenticated', 'public.ask_nac_vault_role()', 'execute') as auth_vault,
+        has_function_privilege('anon', 'public.nac_menu_staff_branch()', 'execute') as anon_menu,
+        has_function_privilege('anon', 'public.ask_nac_vault_role()', 'execute') as anon_vault,
+        has_function_privilege('authenticated', 'public.phase628_not_shared()', 'execute') as auth_probe,
+        has_function_privilege('anon', 'public.phase628_not_shared()', 'execute') as anon_probe,
+        has_function_privilege('authenticated', 'public.restaurant_set_item_status(uuid,text)', 'execute') as auth_item,
+        has_function_privilege('anon', 'public.restaurant_set_order_status(text,text)', 'execute') as anon_order,
+        has_function_privilege('nac_restaurant_api', 'public.restaurant_set_item_status(uuid,text)', 'execute') as api_item,
+        has_function_privilege('nac_restaurant_api', 'public.nac_menu_staff_branch()', 'execute') as api_menu
+    `);
+    expect(restored.rows[0]).toEqual({
+      auth_menu: true,
+      auth_edit: true,
+      auth_vault: true,
+      anon_menu: false,
+      anon_vault: false,
+      auth_probe: false,
+      anon_probe: false,
+      auth_item: false,
+      anon_order: false,
+      api_item: true,
+      api_menu: false,
+    });
+  } finally {
+    await admin.query("rollback").catch(() => {});
+    await admin.query("drop function if exists public.ask_nac_vault_role()").catch(() => {});
+    await admin.query("drop function if exists public.phase628_not_shared()").catch(() => {});
+    for (const roleName of created.reverse()) {
+      await admin.query(`drop role if exists ${roleName}`);
+    }
+    await admin.end();
+  }
+});

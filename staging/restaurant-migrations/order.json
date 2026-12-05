@@ -48,6 +48,7 @@
     { "order": 43, "source": "scripts/local-restaurant/phase624-affogato-handoff.sql", "note": "Affogato runner handoff confirmation ledger and preparation gate. Not applied to production." },
     { "order": 44, "source": "scripts/local-restaurant/phase625-recall-rpc.sql", "note": "Narrowly authorized order-item recall RPC; revokes direct status and status_at updates from nac_restaurant_api. Not applied to production." },
     { "order": 45, "source": "scripts/local-restaurant/phase626-status-transition-guards.sql", "note": "Strict server-side status-transition, open-session, finalized-bill, and collected/delivered guards for order, station, item, and staged-preparation RPCs. Not applied to production." },
-    { "order": 46, "source": "scripts/local-restaurant/phase627-definer-execute.sql", "note": "Revokes phase619's blanket security-definer execute grants. Adds no privilege. Restaurant API grants stay. Not applied to production." }
+    { "order": 46, "source": "scripts/local-restaurant/phase627-definer-execute.sql", "note": "Revokes phase619's blanket security-definer execute grants. Adds no privilege. Restaurant API grants stay. Not applied to production." },
+    { "order": 47, "source": "scripts/local-restaurant/phase628-shared-execute.sql", "note": "Restores explicit authenticated execute for shared menu, inventory, dashboard, and Ask NAC functions. Does not grant anon or restaurant operations. Not applied to production." }
   ]
 }

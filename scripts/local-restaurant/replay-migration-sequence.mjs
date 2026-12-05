@@ -16,8 +16,8 @@ const requestedDatabase = process.argv.find((arg) => arg.startsWith("--database=
 const keepDatabase = process.argv.includes("--keep");
 const throughArg = process.argv.find((arg) => arg.startsWith("--through="))?.slice("--through=".length);
 const throughStep = throughArg ? Number(throughArg) : 0;
-if (throughArg && (!Number.isInteger(throughStep) || throughStep < 2 || throughStep > 46)) {
-  console.error("Refusing --through. Use an integer from 2 to 46. This replay is local Docker only.");
+if (throughArg && (!Number.isInteger(throughStep) || throughStep < 2 || throughStep > 47)) {
+  console.error("Refusing --through. Use an integer from 2 to 47. This replay is local Docker only.");
   process.exit(1);
 }
 if (!/^nac_(migration_72|accept_[a-z0-9_]+)$/.test(requestedDatabase) || requestedDatabase === "nac_journey") {
@@ -86,7 +86,7 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (!Array.isArray(order.steps) || order.steps.length !== 46) throw new Error(`expected 46 steps, found ${order.steps?.length}`);
+  if (!Array.isArray(order.steps) || order.steps.length !== 47) throw new Error(`expected 47 steps, found ${order.steps?.length}`);
   if (
     !order.steps[39]?.source?.includes("phase621-unrouted-cancel.sql")
     || !order.steps[40]?.source?.includes("phase622-khobar-bar.sql")
@@ -95,8 +95,9 @@ psql("postgres", `drop database if exists ${database}`);
     || !order.steps[43]?.source?.includes("phase625-recall-rpc.sql")
     || !order.steps[44]?.source?.includes("phase626-status-transition-guards.sql")
     || !order.steps[45]?.source?.includes("phase627-definer-execute.sql")
+    || !order.steps[46]?.source?.includes("phase628-shared-execute.sql")
   ) {
-    throw new Error("steps 40-46 out of order in staging/restaurant-migrations/order.json");
+    throw new Error("steps 40-47 out of order in staging/restaurant-migrations/order.json");
   }
   for (const step of order.steps) {
     if (step.order === 1) continue;
@@ -235,8 +236,8 @@ psql("postgres", `drop database if exists ${database}`);
     if (anon === "1" && query(database, `select has_function_privilege('anon', '${menuFn}', 'execute')`) !== "f") {
       throw new Error(`anon can execute ${menuFn}`);
     }
-    if (authenticated === "1" && query(database, `select has_function_privilege('authenticated', '${menuFn}', 'execute')`) !== "f") {
-      throw new Error(`authenticated can execute ${menuFn}`);
+    if (authenticated === "1" && query(database, `select has_function_privilege('authenticated', '${menuFn}', 'execute')`) !== "t") {
+      throw new Error(`authenticated lost shared menu helper ${menuFn}`);
     }
   }
   const widened = query(database, `

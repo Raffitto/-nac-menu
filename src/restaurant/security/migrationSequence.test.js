@@ -12,7 +12,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(46);
+  expect(order.steps).toHaveLength(47);
   expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(order.steps[35].source).toContain("phase617-integrity.sql");
   expect(order.steps[36].source).toContain("phase618-service-reliability.sql");
@@ -25,6 +25,14 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(order.steps[43].source).toContain("phase625-recall-rpc.sql");
   expect(order.steps[44].source).toContain("phase626-status-transition-guards.sql");
   expect(order.steps[45].source).toContain("phase627-definer-execute.sql");
+  expect(order.steps[46].source).toContain("phase628-shared-execute.sql");
+  const phase628 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase628-shared-execute.sql"), "utf8");
+  expect(phase628).toContain("grant execute on function %s to authenticated");
+  expect(phase628).toContain("public.ask_nac_vault_role()");
+  expect(phase628).toContain("public.inventory_can_approve(text)");
+  expect(phase628).toContain("public.get_review_events_summary(text, int)");
+  expect(phase628).toContain("not like 'public.restaurant_%'");
+  expect(phase628).not.toMatch(/\bto anon\b/i);
   const phase627 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase627-definer-execute.sql"), "utf8");
   expect(phase627).toContain("revoke execute on function");
   expect(phase627).toContain("proname not like 'restaurant_%'");
