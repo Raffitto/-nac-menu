@@ -19,7 +19,7 @@ Apply the local SQL files in this order on an empty, disposable database:
 9. `scripts/local-restaurant/serviceAutomation.sql`
 10. `scripts/local-restaurant/platformFlags.sql` without the Khobar demo inserts. Those inserts are local demo state. Production starts with no flag rows, which means every flag is off.
 
-`staging/restaurant-migrations/order.json` is the machine-readable copy of this list.
+The ten files above are only the original base. `staging/restaurant-migrations/order.json` is the full sequence: 51 steps, ending at `scripts/local-restaurant/phase632-menu-analytics-final.sql`. Step 1 is local `migrate.sh` and is not run on a hosted database. `phase619-api-allowlist.sql` is step 39, not the last step. The application pooler port is 5432.
 
 ## What must be reviewed before any production apply
 

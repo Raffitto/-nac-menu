@@ -17,6 +17,17 @@ describe("customerFacingAnalytics", () => {
     expect(isSyntheticCategoryId("__nav_aggregate__")).toBe(true);
   });
 
+  it("leaves a distinct-session funnel unclamped", () => {
+    const funnel = enforceMenuFunnelIntegrity({
+      distinct_session_hashes: true,
+      qr_scans: 1,
+      category_opens: 3,
+      item_opens: 2,
+    });
+    expect(funnel.category_opens).toBe(3);
+    expect(funnel.qr_scans).toBe(1);
+  });
+
   it("enforces monotonic menu funnel", () => {
     const f = enforceMenuFunnelIntegrity({
       qr_scans: 10,

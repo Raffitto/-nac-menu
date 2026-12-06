@@ -118,6 +118,7 @@ export function applyCanonicalMenuSessionsToPayload(payload = {}) {
  */
 export function enforceMenuFunnelIntegrity(funnel = {}) {
   const base = funnel && typeof funnel === "object" ? { ...funnel } : {};
+  if (base.distinct_session_hashes === true) return base;
   let qr = Math.max(0, Number(base.qr_scans) || 0);
   let category = Math.max(0, Number(base.category_opens) || 0);
   let item = Math.max(0, Number(base.item_opens) || 0);

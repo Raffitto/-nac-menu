@@ -16,24 +16,12 @@
 -- -----------------------------------------------------------------------------
 alter table if exists public.menu_events enable row level security;
 
--- Drop legacy policy names so re-run is idempotent
+-- Drop legacy policy names so re-run is idempotent.
+-- Branch select and insert policies live in phase630 and phase632.
+-- Do not recreate USING (true) or WITH CHECK (true).
 drop policy if exists "anon_insert_menu_events" on public.menu_events;
 drop policy if exists "authenticated_select_menu_events" on public.menu_events;
 drop policy if exists "menu_events_insert_anon_authenticated" on public.menu_events;
-
--- Anon + staff may insert tracking rows (public menu + signed-in menu testing)
-create policy "menu_events_insert_anon_authenticated"
-  on public.menu_events
-  for insert
-  to anon, authenticated
-  with check (true);
-
--- Dashboard / client fallback may read rows only when authenticated
-create policy "authenticated_select_menu_events"
-  on public.menu_events
-  for select
-  to authenticated
-  using (true);
 
 -- Defense in depth: strip table privileges from anon, then grant only INSERT
 revoke all on table public.menu_events from anon;

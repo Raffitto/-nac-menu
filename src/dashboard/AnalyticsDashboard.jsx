@@ -244,15 +244,15 @@ export default function AnalyticsDashboard() {
   const sessionOps = aggregates?.session_operational || {};
   const languageChangeCount = eventCount(byEventType, "language_change");
   const qrSessionStarts = eventCount(byEventType, "qr_session_start");
-  const todayQrSessions = Number(aggregates?.today_qr_sessions) || 0;
+  const todayQrSessions = aggregates?.today_qr_sessions == null ? null : Number(aggregates.today_qr_sessions);
 
   // Advanced session intelligence
   const avgTimeSpent = Number(aggregates?.avg_time_spent) || 0;
   const avgItemsPerSession = Number(aggregates?.avg_items_per_session) || 0;
-  const bounceSessions = Number(aggregates?.bounce_sessions) || 0;
-  const deepSessions = Number(aggregates?.deep_sessions) || 0;
-  const bouncePercent = totalSessions > 0 ? Math.round((bounceSessions / totalSessions) * 100) : 0;
-  const deepPercent = totalSessions > 0 ? Math.round((deepSessions / totalSessions) * 100) : 0;
+  const bounceSessions = aggregates?.bounce_sessions == null ? null : Number(aggregates.bounce_sessions);
+  const deepSessions = aggregates?.deep_sessions == null ? null : Number(aggregates.deep_sessions);
+  const bouncePercent = bounceSessions == null || totalSessions <= 0 ? null : Math.round((bounceSessions / totalSessions) * 100);
+  const deepPercent = deepSessions == null || totalSessions <= 0 ? null : Math.round((deepSessions / totalSessions) * 100);
   const topSearches = aggregates?.top_searches || [];
   const returningSessions = Number(aggregates?.returning_sessions) || 0;
   const returningPercent = qrSessionStarts > 0 ? Math.round((returningSessions / qrSessionStarts) * 100) : 0;
@@ -478,7 +478,7 @@ export default function AnalyticsDashboard() {
                   Today's opens
                 </div>
                 <div className="nac-an__stat-value text-3xl">
-                  {todayQrSessions.toLocaleString()}
+                  {todayQrSessions == null ? "—" : todayQrSessions.toLocaleString()}
                 </div>
                 
               </motion.div>
@@ -531,7 +531,7 @@ export default function AnalyticsDashboard() {
                   Bounce sessions
                 </div>
                 <div className="nac-an__stat-value text-3xl">
-                  {totalSessions > 0 ? `${bouncePercent}%` : "—"}
+                  {bouncePercent == null ? "—" : `${bouncePercent}%`}
                 </div>
                 
               </motion.div>
@@ -547,7 +547,7 @@ export default function AnalyticsDashboard() {
                   Deep engagement
                 </div>
                 <div className="nac-an__stat-value text-3xl">
-                  {totalSessions > 0 ? `${deepPercent}%` : "—"}
+                  {deepPercent == null ? "—" : `${deepPercent}%`}
                 </div>
                 
               </motion.div>

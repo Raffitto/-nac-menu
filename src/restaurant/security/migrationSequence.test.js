@@ -12,7 +12,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(50);
+  expect(order.steps).toHaveLength(51);
   expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(order.steps[35].source).toContain("phase617-integrity.sql");
   expect(order.steps[36].source).toContain("phase618-service-reliability.sql");
@@ -29,6 +29,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(order.steps[47].source).toContain("phase629-menu-events.sql");
   expect(order.steps[48].source).toContain("phase630-menu-events-branch.sql");
   expect(order.steps[49].source).toContain("phase631-menu-analytics-scope.sql");
+  expect(order.steps[50].source).toContain("phase632-menu-analytics-final.sql");
   const phase628 = fs.readFileSync(path.resolve("scripts/local-restaurant/phase628-shared-execute.sql"), "utf8");
   expect(phase628).toContain("grant execute on function %s to authenticated");
   expect(phase628).toContain("public.ask_nac_vault_role()");

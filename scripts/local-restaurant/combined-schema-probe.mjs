@@ -115,6 +115,10 @@ for (const name of files) {
     console.log(`fail ${name} ${result.error}`);
   }
 }
+const finalGuard = psql(database, path.join(root, "scripts/local-restaurant/phase632-menu-analytics-final.sql"), true);
+if (finalGuard.ok) summary.ok += 1;
+else summary.failed += 1;
+console.log(`${finalGuard.ok ? "ok" : "fail"} scripts/local-restaurant/phase632-menu-analytics-final.sql ${finalGuard.error}`);
 console.log(`combined-probe ok=${summary.ok} skipped=${summary.skipped} failed=${summary.failed}`);
 if (!keepDatabase) {
   psql("postgres", `drop database if exists ${database} with (force)`);

@@ -86,12 +86,22 @@ create index if not exists idx_review_links_review on public.review_session_link
 alter table public.review_session_links enable row level security;
 
 drop policy if exists review_links_anon_insert on public.review_session_links;
-create policy review_links_anon_insert on public.review_session_links
-  for insert to anon, authenticated with check (true);
-
 drop policy if exists review_links_auth_select on public.review_session_links;
-create policy review_links_auth_select on public.review_session_links
-  for select to authenticated using (true);
+drop policy if exists review_links_insert on public.review_session_links;
+create policy review_links_insert on public.review_session_links
+  for insert to anon, authenticated
+  with check (
+    menu_session_id ~ '^[0-9a-f]{64}$'
+    and (
+      (current_user = 'anon' and public.nac_normalize_branch_id(branch_id) = 'khobar')
+      or (current_user = 'authenticated' and public.nac_menu_can_edit_branch(branch_id))
+    )
+  );
+
+drop policy if exists review_links_select on public.review_session_links;
+create policy review_links_select on public.review_session_links
+  for select to authenticated
+  using (public.nac_menu_can_edit_branch(branch_id));
 
 grant insert on public.review_session_links to anon, authenticated;
 grant select on public.review_session_links to authenticated;

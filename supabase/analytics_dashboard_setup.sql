@@ -6,24 +6,11 @@
 -- ---------------------------------------------------------------------------
 grant select on public.menu_events to authenticated;
 
+-- Permissive menu_events policies are not recreated. phase632 drops them
+-- and installs branch checks. USING (true) and WITH CHECK (true) stay removed.
 drop policy if exists "authenticated_select_menu_events" on public.menu_events;
-create policy "authenticated_select_menu_events"
-  on public.menu_events
-  for select
-  to authenticated
-  using (true);
-
--- ---------------------------------------------------------------------------
--- 2) Allow inserts as authenticated too (optional: staff stays signed in while testing the guest menu)
--- ---------------------------------------------------------------------------
 drop policy if exists "anon_insert_menu_events" on public.menu_events;
 drop policy if exists "menu_events_insert_anon_authenticated" on public.menu_events;
-
-create policy "menu_events_insert_anon_authenticated"
-  on public.menu_events
-  for insert
-  to anon, authenticated
-  with check (true);
 
 -- ---------------------------------------------------------------------------
 -- 3) Server-side aggregates for the dashboard (one round trip; SECURITY DEFINER)

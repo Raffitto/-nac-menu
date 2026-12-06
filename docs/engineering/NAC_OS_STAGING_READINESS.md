@@ -43,7 +43,7 @@ On an empty disposable database:
 1. Apply `scripts/local-restaurant/baseline-helpers.sql`.
 2. Apply the restaurant baseline migrations, then `staging/restaurant-migrations/order.json`, skipping step 1.
 3. Apply the 13 reviewed Work SQL files from the verified M14/M15 handoff. Synthetic rows only.
-4. Apply `scripts/local-restaurant/phase620-staging-consumption.sql`, then `scripts/local-restaurant/phase619-api-allowlist.sql` last.
+4. Apply `staging/restaurant-migrations/order.json` through step 51, `scripts/local-restaurant/phase632-menu-analytics-final.sql`. That file is the last step. `phase619-api-allowlist.sql` is step 39. `phase620-staging-consumption.sql` is step 38. The sequence has 51 steps. The application pooler port is 5432 with `rejectUnauthorized` true and the Supabase Root 2021 CA. A local restore of a disposable database is not hosted recovery.
 5. Confirm `nac_restaurant_api` has no select on non-restaurant tables and no execute on unrelated security-definer functions.
 6. Leave `restaurant_owner_settings` empty.
 
