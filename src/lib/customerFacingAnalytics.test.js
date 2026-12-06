@@ -28,16 +28,16 @@ describe("customerFacingAnalytics", () => {
     expect(funnel.qr_scans).toBe(1);
   });
 
-  it("enforces monotonic menu funnel", () => {
+  it("does not clamp a later funnel stage below an earlier one", () => {
     const f = enforceMenuFunnelIntegrity({
       qr_scans: 10,
       category_opens: 50,
       item_opens: 40,
       addon_clicks: 99,
     });
-    expect(f.category_opens).toBe(10);
-    expect(f.item_opens).toBe(10);
-    expect(f.addon_clicks).toBe(10);
+    expect(f.category_opens).toBe(50);
+    expect(f.item_opens).toBe(40);
+    expect(f.addon_clicks).toBe(99);
   });
 
   it("uses qr_session_start funnel for sessions when SQL counted all event sessions", () => {

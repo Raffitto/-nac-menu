@@ -33,6 +33,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { usePlatformFiltersOptional } from "./context/PlatformFiltersContext";
 import { rangeExportLabel, rangeToHours } from "./utils/rangeState";
+import { QR_SESSIONS_ALL_TIME_LABEL, qrSessionsAllTime, returningSessionPercent } from "./utils/sessionFigures";
 import { businessDayExportNote, periodLabelFromHours } from "./utils/businessDay";
 import { formatDayLabel, formatHourLabel } from "./utils/formatters";
 import { loadCachedSessionAnalytics } from "../lib/sessionAnalyticsApi";
@@ -243,7 +244,7 @@ export default function AnalyticsDashboard() {
     Number(byEventType.addon_interaction) || canonicalAddonInteractionCount(byEventType);
   const sessionOps = aggregates?.session_operational || {};
   const languageChangeCount = eventCount(byEventType, "language_change");
-  const qrSessionStarts = eventCount(byEventType, "qr_session_start");
+  const qrSessionStarts = qrSessionsAllTime(aggregates);
   const todayQrSessions = aggregates?.today_qr_sessions == null ? null : Number(aggregates.today_qr_sessions);
 
   // Advanced session intelligence
@@ -254,8 +255,7 @@ export default function AnalyticsDashboard() {
   const bouncePercent = bounceSessions == null || totalSessions <= 0 ? null : Math.round((bounceSessions / totalSessions) * 100);
   const deepPercent = deepSessions == null || totalSessions <= 0 ? null : Math.round((deepSessions / totalSessions) * 100);
   const topSearches = aggregates?.top_searches || [];
-  const returningSessions = Number(aggregates?.returning_sessions) || 0;
-  const returningPercent = qrSessionStarts > 0 ? Math.round((returningSessions / qrSessionStarts) * 100) : 0;
+  const returningPercent = returningSessionPercent(aggregates);
   const modalEngagementEvents = Number(aggregates?.modal_engagement_events) || 0;
   const addOnConversionRate = itemOpenCount > 0 ? ((addOnClickCount / itemOpenCount) * 100).toFixed(1) : "0";
   const modalEngagementRate = itemOpenCount > 0 ? ((modalEngagementEvents / itemOpenCount) * 100).toFixed(1) : "0";
@@ -459,10 +459,10 @@ export default function AnalyticsDashboard() {
               >
                 <div className="flex items-center gap-2 text-xs text-white/50 mb-3">
                   <Users size={14} className="text-gold" />
-                  QR Sessions (all time)
+                  {QR_SESSIONS_ALL_TIME_LABEL}
                 </div>
                 <div className="nac-an__stat-value text-3xl">
-                  {qrSessionStarts.toLocaleString()}
+                  {qrSessionStarts == null ? "—" : qrSessionStarts.toLocaleString()}
                 </div>
                 
               </motion.div>
@@ -614,7 +614,7 @@ export default function AnalyticsDashboard() {
                   Returning sessions
                 </div>
                 <div className="nac-an__stat-value text-3xl">
-                  {qrSessionStarts > 0 ? `${returningPercent}%` : "—"}
+                  {returningPercent == null ? "—" : `${returningPercent}%`}
                 </div>
                 
               </motion.div>

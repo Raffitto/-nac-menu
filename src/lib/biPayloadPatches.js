@@ -112,7 +112,10 @@ export async function applySessionQualityToAggregates(supabase, params, aggregat
     return applyCanonicalMenuSessionsToPayload({
       ...withQuality,
       total_sessions: rollupSessions,
-      funnel: enforceMenuFunnelIntegrity(rollupFunnel),
+      funnel: {
+      ...enforceMenuFunnelIntegrity(rollupFunnel),
+      ...(rollupFunnel.distinct_session_hashes === true ? { distinct_session_hashes: true } : {}),
+    },
       _sessionFunnel: rollupFunnel,
     });
   }
@@ -129,11 +132,14 @@ export async function applySessionQualityToAggregates(supabase, params, aggregat
     avg_time_spent: patch.avg_time_spent,
     avg_items_per_session: patch.avg_items_per_session,
     total_sessions: usePatchSessions ? patchSessions : rollupSessions,
-    funnel: enforceMenuFunnelIntegrity(
-      usePatchSessions && patchSessions >= rollupQr
-        ? patch.funnel || rollupFunnel
-        : rollupFunnel,
-    ),
+    funnel: {
+      ...enforceMenuFunnelIntegrity(
+        usePatchSessions && patchSessions >= rollupQr
+          ? patch.funnel || rollupFunnel
+          : rollupFunnel,
+      ),
+      ...(rollupFunnel.distinct_session_hashes === true ? { distinct_session_hashes: true } : {}),
+    },
     _sessionFunnel: usePatchSessions ? patch.funnel || rollupFunnel : rollupFunnel,
     _sessionMetricsFromLivePatch: usePatchSessions,
     session_diagnostics: patch.session_diagnostics,

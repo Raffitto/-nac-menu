@@ -119,6 +119,10 @@ const finalGuard = psql(database, path.join(root, "scripts/local-restaurant/phas
 if (finalGuard.ok) summary.ok += 1;
 else summary.failed += 1;
 console.log(`${finalGuard.ok ? "ok" : "fail"} scripts/local-restaurant/phase632-menu-analytics-final.sql ${finalGuard.error}`);
+const rehash = psql(database, path.join(root, "scripts/local-restaurant/phase633-session-id-rehash.sql"), true);
+if (rehash.ok) summary.ok += 1;
+else summary.failed += 1;
+console.log(`${rehash.ok ? "ok" : "fail"} scripts/local-restaurant/phase633-session-id-rehash.sql ${rehash.error}`);
 console.log(`combined-probe ok=${summary.ok} skipped=${summary.skipped} failed=${summary.failed}`);
 if (!keepDatabase) {
   psql("postgres", `drop database if exists ${database} with (force)`);

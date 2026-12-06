@@ -117,28 +117,8 @@ export function applyCanonicalMenuSessionsToPayload(payload = {}) {
  * Enforce distinct-session funnel ordering: item_opens ≤ category_opens ≤ qr_scans.
  */
 export function enforceMenuFunnelIntegrity(funnel = {}) {
-  const base = funnel && typeof funnel === "object" ? { ...funnel } : {};
-  if (base.distinct_session_hashes === true) return base;
-  let qr = Math.max(0, Number(base.qr_scans) || 0);
-  let category = Math.max(0, Number(base.category_opens) || 0);
-  let item = Math.max(0, Number(base.item_opens) || 0);
-  let addon = Math.max(0, Number(base.addon_clicks) || 0);
-
-  if (qr > 0) {
-    category = Math.min(category, qr);
-    item = Math.min(item, category);
-    addon = Math.min(addon, qr);
-  } else if (category > 0) {
-    item = Math.min(item, category);
-  }
-
-  return {
-    ...base,
-    qr_scans: qr,
-    category_opens: category,
-    item_opens: item,
-    addon_clicks: addon,
-  };
+  if (!funnel || typeof funnel !== "object") return {};
+  return { ...funnel };
 }
 
 /**
@@ -166,8 +146,6 @@ export function reconcileRollupFunnelWithSessions(funnel = {}, totalSessions = 0
       normalized = enforceMenuFunnelIntegrity({
         ...normalized,
         qr_scans: sessions,
-        category_opens: Math.min(Number(normalized.category_opens) || 0, sessions),
-        item_opens: Math.min(Number(normalized.item_opens) || 0, sessions),
       });
     }
   }

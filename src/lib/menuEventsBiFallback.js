@@ -48,7 +48,7 @@ function sessionKey(row) {
   return id || null;
 }
 
-function aggregateRows(rows, referenceDate = new Date()) {
+export function aggregateRows(rows, referenceDate = new Date()) {
   const byEventType = {};
   const sessionFirstLang = new Map();
   const itemImpressions = new Map();
@@ -162,14 +162,15 @@ function aggregateRows(rows, referenceDate = new Date()) {
     })),
   );
 
-  let today_qr_sessions = 0;
-  let today_unique_sessions = new Set();
+  const todayQrSessions = new Set();
+  const todayUniqueSessions = new Set();
   for (const row of rows) {
     const t = row.created_at ? new Date(row.created_at) : null;
     if (!t || t < todayRange.start || t > todayRange.end) continue;
     const sk = sessionKey(row);
-    if (sk) today_unique_sessions.add(sk);
-    if (row.event_type === "qr_session_start") today_qr_sessions += 1;
+    if (!sk) continue;
+    todayUniqueSessions.add(sk);
+    if (row.event_type === "qr_session_start") todayQrSessions.add(sk);
   }
 
   const sessionMetrics = aggregateSessionQualityFromRows(rows);
@@ -194,9 +195,8 @@ function aggregateRows(rows, referenceDate = new Date()) {
     deep_sessions: sessionMetrics.deep_sessions,
     avg_time_spent: sessionMetrics.avg_time_spent,
     avg_items_per_session: sessionMetrics.avg_items_per_session,
-    returning_sessions: 0,
-    today_unique_sessions: today_unique_sessions.size,
-    today_qr_sessions,
+    today_unique_sessions: todayUniqueSessions.size,
+    today_qr_sessions: todayQrSessions.size,
     funnel: sessionMetrics.funnel || {
       qr_scans: sessionMetrics.total_sessions || sessions.size,
       category_opens: 0,

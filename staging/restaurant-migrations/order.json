@@ -53,6 +53,7 @@
     { "order": 48, "source": "scripts/local-restaurant/phase629-menu-events.sql", "note": "Guest menu and dashboard event table. Anon may insert. Authenticated may select. No seed rows. Not applied to hosted staging by this package alone." },
     { "order": 49, "source": "scripts/local-restaurant/phase630-menu-events-branch.sql", "note": "Staff menu_events reads follow menu branch identity. Guest inserts stay on Khobar and drop session and private fields." },
     { "order": 50, "source": "scripts/local-restaurant/phase631-menu-analytics-scope.sql", "note": "Security-definer menu analytics authorize the branch inside the function. Guest session ids are stored only as a branch-scoped hash." },
-    { "order": 51, "source": "scripts/local-restaurant/phase632-menu-analytics-final.sql", "note": "Replaces analytics bodies after later dashboard SQL. Omitted branch stays on the caller. Permissive menu_events and review_session_links policies are removed. Published session counts are distinct hashes." }
+    { "order": 51, "source": "scripts/local-restaurant/phase632-menu-analytics-final.sql", "note": "Replaces analytics bodies after later dashboard SQL. Omitted branch stays on the caller. Permissive menu_events and review_session_links policies are removed. Published session counts are distinct hashes." },
+    { "order": 52, "source": "scripts/local-restaurant/phase633-session-id-rehash.sql", "note": "Rehashes every submitted session id with the row branch, including a value that is already 64 hex. The analytics feed drops session-id metadata fields." }
   ]
 }
