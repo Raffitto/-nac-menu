@@ -16,8 +16,8 @@ const requestedDatabase = process.argv.find((arg) => arg.startsWith("--database=
 const keepDatabase = process.argv.includes("--keep");
 const throughArg = process.argv.find((arg) => arg.startsWith("--through="))?.slice("--through=".length);
 const throughStep = throughArg ? Number(throughArg) : 0;
-if (throughArg && (!Number.isInteger(throughStep) || throughStep < 2 || throughStep > 49)) {
-  console.error("Refusing --through. Use an integer from 2 to 49. This replay is local Docker only.");
+if (throughArg && (!Number.isInteger(throughStep) || throughStep < 2 || throughStep > 50)) {
+  console.error("Refusing --through. Use an integer from 2 to 50. This replay is local Docker only.");
   process.exit(1);
 }
 if (!/^nac_(migration_72|accept_[a-z0-9_]+)$/.test(requestedDatabase) || requestedDatabase === "nac_journey") {
@@ -86,7 +86,7 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (!Array.isArray(order.steps) || order.steps.length !== 49) throw new Error(`expected 49 steps, found ${order.steps?.length}`);
+  if (!Array.isArray(order.steps) || order.steps.length !== 50) throw new Error(`expected 50 steps, found ${order.steps?.length}`);
   if (
     !order.steps[39]?.source?.includes("phase621-unrouted-cancel.sql")
     || !order.steps[40]?.source?.includes("phase622-khobar-bar.sql")
@@ -98,8 +98,9 @@ psql("postgres", `drop database if exists ${database}`);
     || !order.steps[46]?.source?.includes("phase628-shared-execute.sql")
     || !order.steps[47]?.source?.includes("phase629-menu-events.sql")
     || !order.steps[48]?.source?.includes("phase630-menu-events-branch.sql")
+    || !order.steps[49]?.source?.includes("phase631-menu-analytics-scope.sql")
   ) {
-    throw new Error("steps 40-49 out of order in staging/restaurant-migrations/order.json");
+    throw new Error("steps 40-50 out of order in staging/restaurant-migrations/order.json");
   }
   for (const step of order.steps) {
     if (step.order === 1) continue;

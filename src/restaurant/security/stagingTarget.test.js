@@ -7,7 +7,7 @@ import {
 } from "./stagingTarget";
 
 const STAGING_DIRECT = `postgresql://nac_restaurant_api:secret@db.${STAGING_PROJECT_REF}.supabase.co:5432/postgres`;
-const STAGING_POOLER = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres`;
+const STAGING_POOLER = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres`;
 const RETIRED_REF = "stfwvpnmguzbrkwqvmov";
 
 test("the staging function rejects the production database and privileged roles", () => {
@@ -19,6 +19,9 @@ test("the staging function rejects the production database and privileged roles"
   expect(assertStagingDatabaseUrl(
     `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`,
   ).reason).toBe("database_host_forbidden");
+  expect(assertStagingDatabaseUrl(
+    `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres`,
+  ).reason).toBe("database_port_forbidden");
   expect(assertStagingDatabaseUrl("")).toEqual({ ok: false, reason: "database_missing" });
   expect(assertStagingDatabaseUrl(
     "postgresql://nac_restaurant_api:secret@db.zeyhvjuraqnlbdycgrme.supabase.co:5432/postgres",

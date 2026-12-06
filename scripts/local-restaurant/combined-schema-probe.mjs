@@ -79,6 +79,7 @@ const prelude = [
   "supabase/menu_item_placement_group.sql",
   "scripts/local-restaurant/phase629-menu-events.sql",
   "scripts/local-restaurant/phase630-menu-events-branch.sql",
+  "scripts/local-restaurant/phase631-menu-analytics-scope.sql",
   "supabase/analytics_visibility_business_day_upgrade.sql",
   "supabase/session_analytics_rollup.sql",
   "supabase/google_review_snapshots.sql",

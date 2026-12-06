@@ -220,7 +220,8 @@ describe("staging target guard on the hosted path", () => {
   });
 
   test("the staging API role passes only for the staging project ref", () => {
-    const url = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:pw@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres`;
+    const url = `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:pw@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres`;
+    expect(assertStagingDatabaseUrl(url.replace(":5432/", ":6543/")).reason).toBe("database_port_forbidden");
     expect(assertStagingDatabaseUrl(url)).toEqual({ ok: true });
     expect(restaurantPoolConfig(url, {}).profile).toBe("hosted");
     expect(assertStagingDatabaseUrl(
