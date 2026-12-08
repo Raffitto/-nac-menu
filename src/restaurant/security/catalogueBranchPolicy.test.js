@@ -77,6 +77,12 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
         ('ceo.menu@nac.test', null, 'ceo')
       on conflict (email) do update set branch_id = excluded.branch_id, role = excluded.role
     `);
+    await admin.query(`
+      insert into public.menu_branch_settings (branch_id, settings) values
+        ('khobar', '{"label":"khobar"}'),
+        ('jeddah', '{"label":"jeddah"}')
+      on conflict (branch_id) do update set settings = excluded.settings
+    `);
 
     await admin.query("set role authenticated");
     await admin.query("select set_config('request.jwt.claim.email', 'khobar.menu@nac.test', false)");
@@ -89,6 +95,10 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
       order by name_en
     `);
     expect(khobarCatalogue.rows.map((row) => row.name_en)).toEqual(["Khobar Cat", "Khobar Mains"]);
+    const khobarStaff = await admin.query("select count(*)::int as n from public.menu_staff_scope where branch_id = 'jeddah'");
+    expect(khobarStaff.rows[0].n).toBe(0);
+    const khobarSettings = await admin.query("select count(*)::int as n from public.menu_branch_settings where branch_id = 'jeddah'");
+    expect(khobarSettings.rows[0].n).toBe(0);
     await expect(admin.query(
       `insert into public.menu_items (section_id, name_en, name_ar, price, active, branch_id)
        values ($1, 'Planted Jeddah', 'جدة', '1', true, 'jeddah')`,
@@ -112,6 +122,8 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
       "Khobar Cat",
       "Khobar Mains",
     ]);
+    const companyStaff = await admin.query("select count(*)::int as n from public.menu_staff_scope where branch_id = 'jeddah'");
+    expect(companyStaff.rows[0].n).toBeGreaterThan(0);
     await admin.query("reset role");
 
     await admin.query("set role anon");
@@ -136,6 +148,26 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
     `);
     expect(afterRerun.rows.map((row) => row.name_en)).toEqual(["Khobar Cat", "Khobar Mains"]);
     await admin.query("reset role");
+    await admin.query("set role authenticated");
+    await admin.query("select set_config('request.jwt.claim.email', 'khobar.menu@nac.test', false)");
+    const settingsAfter = await admin.query("select count(*)::int as n from public.menu_branch_settings where branch_id = 'jeddah'");
+    expect(settingsAfter.rows[0].n).toBe(0);
+    const ownSettings = await admin.query("select branch_id from public.menu_branch_settings where branch_id = 'khobar'");
+    expect(ownSettings.rows.map((row) => row.branch_id)).toEqual(["khobar"]);
+    await admin.query("reset role");
+    const openBranchPolicies = await admin.query(`
+      select count(*)::int as n
+      from pg_policies p
+      where p.schemaname = 'public'
+        and (coalesce(p.qual, '') ~* '^[\\s()]*true[\\s()]*$'
+          or coalesce(p.with_check, '') ~* '^[\\s()]*true[\\s()]*$')
+        and (p.roles && array['anon','authenticated','public']::name[])
+        and exists (
+          select 1 from information_schema.columns c
+          where c.table_schema = 'public' and c.table_name = p.tablename and c.column_name = 'branch_id'
+        )
+    `);
+    expect(openBranchPolicies.rows[0].n).toBe(0);
 
     const raw = "raw-impression-session";
     await admin.query("set role anon");

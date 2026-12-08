@@ -339,3 +339,12 @@ DROP POLICY IF EXISTS "Authenticated full access to add ons" ON add_ons;
 DROP POLICY IF EXISTS "Authenticated full access to item addons" ON item_addons;
 DROP POLICY IF EXISTS "Authenticated full access to allergens" ON allergens;
 DROP POLICY IF EXISTS "Authenticated full access to item allergens" ON item_allergens;
+
+-- A later apply must not leave a true policy on a table that has branch_id.
+DO $scope$
+BEGIN
+  IF to_regprocedure('public.nac_menu_scope_branch_policies()') IS NOT NULL THEN
+    PERFORM public.nac_menu_scope_branch_policies();
+  END IF;
+END
+$scope$;
