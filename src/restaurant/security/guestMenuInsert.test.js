@@ -68,7 +68,9 @@ test("anonymous guest menu inserts succeed on Khobar after the full sequence", a
     );
     expect(stored.rows).toHaveLength(1);
     expect(stored.rows[0].branch_id).toBe("khobar");
-    expect(stored.rows[0].metadata).toBeNull();
+    expect(stored.rows[0].metadata).toEqual({ device_type: "mobile" });
+    expect(JSON.stringify(stored.rows[0].metadata)).not.toContain(rawSession);
+    expect(JSON.stringify(stored.rows[0].metadata)).not.toContain("jest");
     expect(stored.rows[0].keyed).toBe(true);
     expect(stored.rows[0].session_id).not.toBe(rawSession);
     expect(stored.rows[0].session_id).toMatch(/^[0-9a-f]{64}$/);

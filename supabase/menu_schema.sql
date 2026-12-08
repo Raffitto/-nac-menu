@@ -201,3 +201,13 @@ CREATE POLICY "Authenticated full access to item allergens"
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;
 GRANT ALL    ON ALL TABLES IN SCHEMA public TO authenticated;
+
+-- Authenticated catalogue access is branch-scoped in phase641.
+-- These policies must not remain, because permissive policies are OR-ed.
+DROP POLICY IF EXISTS "Authenticated full access to categories" ON categories;
+DROP POLICY IF EXISTS "Authenticated full access to sections" ON sections;
+DROP POLICY IF EXISTS "Authenticated full access to menu items" ON menu_items;
+DROP POLICY IF EXISTS "Authenticated full access to add ons" ON add_ons;
+DROP POLICY IF EXISTS "Authenticated full access to item addons" ON item_addons;
+DROP POLICY IF EXISTS "Authenticated full access to allergens" ON allergens;
+DROP POLICY IF EXISTS "Authenticated full access to item allergens" ON item_allergens;
