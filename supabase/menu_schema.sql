@@ -90,31 +90,31 @@ CREATE TABLE IF NOT EXISTS item_allergens (
 -- 2. INDEXES
 -- ============================================================
 
-CREATE INDEX idx_categories_slug       ON categories (slug);
-CREATE INDEX idx_categories_sort_order ON categories (sort_order);
-CREATE INDEX idx_categories_active     ON categories (active);
+CREATE INDEX IF NOT EXISTS idx_categories_slug       ON categories (slug);
+CREATE INDEX IF NOT EXISTS idx_categories_sort_order ON categories (sort_order);
+CREATE INDEX IF NOT EXISTS idx_categories_active     ON categories (active);
 
-CREATE INDEX idx_sections_category_id  ON sections (category_id);
-CREATE INDEX idx_sections_sort_order   ON sections (sort_order);
-CREATE INDEX idx_sections_active       ON sections (active);
+CREATE INDEX IF NOT EXISTS idx_sections_category_id  ON sections (category_id);
+CREATE INDEX IF NOT EXISTS idx_sections_sort_order   ON sections (sort_order);
+CREATE INDEX IF NOT EXISTS idx_sections_active       ON sections (active);
 
-CREATE INDEX idx_menu_items_section_id  ON menu_items (section_id);
-CREATE INDEX idx_menu_items_slug        ON menu_items (slug);
-CREATE INDEX idx_menu_items_sort_order  ON menu_items (sort_order);
-CREATE INDEX idx_menu_items_active      ON menu_items (active);
-CREATE INDEX idx_menu_items_sold_out    ON menu_items (sold_out);
+CREATE INDEX IF NOT EXISTS idx_menu_items_section_id  ON menu_items (section_id);
+CREATE INDEX IF NOT EXISTS idx_menu_items_slug        ON menu_items (slug);
+CREATE INDEX IF NOT EXISTS idx_menu_items_sort_order  ON menu_items (sort_order);
+CREATE INDEX IF NOT EXISTS idx_menu_items_active      ON menu_items (active);
+CREATE INDEX IF NOT EXISTS idx_menu_items_sold_out    ON menu_items (sold_out);
 
-CREATE INDEX idx_add_ons_slug          ON add_ons (slug);
-CREATE INDEX idx_add_ons_active        ON add_ons (active);
+CREATE INDEX IF NOT EXISTS idx_add_ons_slug          ON add_ons (slug);
+CREATE INDEX IF NOT EXISTS idx_add_ons_active        ON add_ons (active);
 
-CREATE INDEX idx_item_addons_item_id   ON item_addons (item_id);
-CREATE INDEX idx_item_addons_addon_id  ON item_addons (addon_id);
-CREATE INDEX idx_item_addons_sort      ON item_addons (sort_order);
+CREATE INDEX IF NOT EXISTS idx_item_addons_item_id   ON item_addons (item_id);
+CREATE INDEX IF NOT EXISTS idx_item_addons_addon_id  ON item_addons (addon_id);
+CREATE INDEX IF NOT EXISTS idx_item_addons_sort      ON item_addons (sort_order);
 
-CREATE INDEX idx_allergens_code        ON allergens (code);
+CREATE INDEX IF NOT EXISTS idx_allergens_code        ON allergens (code);
 
-CREATE INDEX idx_item_allergens_item_id    ON item_allergens (item_id);
-CREATE INDEX idx_item_allergens_allergen_id ON item_allergens (allergen_id);
+CREATE INDEX IF NOT EXISTS idx_item_allergens_item_id    ON item_allergens (item_id);
+CREATE INDEX IF NOT EXISTS idx_item_allergens_allergen_id ON item_allergens (allergen_id);
 
 
 -- 3. ROW LEVEL SECURITY
@@ -129,67 +129,195 @@ ALTER TABLE allergens     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE item_allergens ENABLE ROW LEVEL SECURITY;
 
 -- categories
-CREATE POLICY "Public can read active categories"
-  ON categories FOR SELECT TO anon
-  USING (active = true);
+DO $cat$
+BEGIN
+  EXECUTE 'DROP POLICY IF EXISTS "Public can read active categories" ON categories';
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'categories' AND column_name = 'branch_id'
+  ) THEN
+    EXECUTE $pol$
+      CREATE POLICY "Public can read active categories"
+        ON categories FOR SELECT TO anon
+        USING (
+          active = true
+          AND public.nac_normalize_branch_id(branch_id) = 'khobar'
+        )
+    $pol$;
+  ELSE
+    EXECUTE $pol$
+      CREATE POLICY "Public can read active categories"
+        ON categories FOR SELECT TO anon
+        USING (active = true)
+    $pol$;
+  END IF;
+END
+$cat$;
 
+DROP POLICY IF EXISTS "Authenticated full access to categories" ON categories;
 CREATE POLICY "Authenticated full access to categories"
   ON categories FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
 
 -- sections
-CREATE POLICY "Public can read active sections"
-  ON sections FOR SELECT TO anon
-  USING (active = true);
+DO $sec$
+BEGIN
+  EXECUTE 'DROP POLICY IF EXISTS "Public can read active sections" ON sections';
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'sections' AND column_name = 'branch_id'
+  ) THEN
+    EXECUTE $pol$
+      CREATE POLICY "Public can read active sections"
+        ON sections FOR SELECT TO anon
+        USING (
+          active = true
+          AND public.nac_normalize_branch_id(branch_id) = 'khobar'
+        )
+    $pol$;
+  ELSE
+    EXECUTE $pol$
+      CREATE POLICY "Public can read active sections"
+        ON sections FOR SELECT TO anon
+        USING (active = true)
+    $pol$;
+  END IF;
+END
+$sec$;
 
+DROP POLICY IF EXISTS "Authenticated full access to sections" ON sections;
 CREATE POLICY "Authenticated full access to sections"
   ON sections FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
 
 -- menu_items
-CREATE POLICY "Public can read visible menu items"
-  ON menu_items FOR SELECT TO anon
-  USING (
-    active = true
-    AND (hidden_until IS NULL OR hidden_until <= now())
-  );
+DO $items$
+BEGIN
+  EXECUTE 'DROP POLICY IF EXISTS "Public can read visible menu items" ON menu_items';
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'menu_items' AND column_name = 'branch_id'
+  ) THEN
+    EXECUTE $pol$
+      CREATE POLICY "Public can read visible menu items"
+        ON menu_items FOR SELECT TO anon
+        USING (
+          active = true
+          AND section_id IS NOT NULL
+          AND (hidden_until IS NULL OR hidden_until <= now())
+          AND public.nac_normalize_branch_id(branch_id) = 'khobar'
+        )
+    $pol$;
+  ELSE
+    EXECUTE $pol$
+      CREATE POLICY "Public can read visible menu items"
+        ON menu_items FOR SELECT TO anon
+        USING (
+          active = true
+          AND (hidden_until IS NULL OR hidden_until <= now())
+        )
+    $pol$;
+  END IF;
+END
+$items$;
 
+DROP POLICY IF EXISTS "Authenticated full access to menu items" ON menu_items;
 CREATE POLICY "Authenticated full access to menu items"
   ON menu_items FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
 
 -- add_ons
+DROP POLICY IF EXISTS "Public can read active add ons" ON add_ons;
 CREATE POLICY "Public can read active add ons"
   ON add_ons FOR SELECT TO anon
   USING (active = true);
 
+DROP POLICY IF EXISTS "Authenticated full access to add ons" ON add_ons;
 CREATE POLICY "Authenticated full access to add ons"
   ON add_ons FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
 
 -- item_addons (junction)
-CREATE POLICY "Public can read item addons"
-  ON item_addons FOR SELECT TO anon
-  USING (true);
+DO $addons$
+BEGIN
+  EXECUTE 'DROP POLICY IF EXISTS "Public can read item addons" ON item_addons';
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'menu_items' AND column_name = 'branch_id'
+  ) THEN
+    EXECUTE $pol$
+      CREATE POLICY "Public can read item addons"
+        ON item_addons FOR SELECT TO anon
+        USING (
+          EXISTS (
+            SELECT 1 FROM public.menu_items mi
+            WHERE mi.id = item_addons.item_id
+              AND mi.active = true
+              AND mi.section_id IS NOT NULL
+              AND (mi.hidden_until IS NULL OR mi.hidden_until <= now())
+              AND public.nac_normalize_branch_id(mi.branch_id) = 'khobar'
+          )
+        )
+    $pol$;
+  ELSE
+    EXECUTE $pol$
+      CREATE POLICY "Public can read item addons"
+        ON item_addons FOR SELECT TO anon
+        USING (true)
+    $pol$;
+  END IF;
+END
+$addons$;
 
+DROP POLICY IF EXISTS "Authenticated full access to item addons" ON item_addons;
 CREATE POLICY "Authenticated full access to item addons"
   ON item_addons FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
 
 -- allergens
+DROP POLICY IF EXISTS "Public can read allergens" ON allergens;
 CREATE POLICY "Public can read allergens"
   ON allergens FOR SELECT TO anon
   USING (true);
 
+DROP POLICY IF EXISTS "Authenticated full access to allergens" ON allergens;
 CREATE POLICY "Authenticated full access to allergens"
   ON allergens FOR ALL TO authenticated
   USING (true) WITH CHECK (true);
 
 -- item_allergens (junction)
-CREATE POLICY "Public can read item allergens"
-  ON item_allergens FOR SELECT TO anon
-  USING (true);
+DO $allergens$
+BEGIN
+  EXECUTE 'DROP POLICY IF EXISTS "Public can read item allergens" ON item_allergens';
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'menu_items' AND column_name = 'branch_id'
+  ) THEN
+    EXECUTE $pol$
+      CREATE POLICY "Public can read item allergens"
+        ON item_allergens FOR SELECT TO anon
+        USING (
+          EXISTS (
+            SELECT 1 FROM public.menu_items mi
+            WHERE mi.id = item_allergens.item_id
+              AND mi.active = true
+              AND mi.section_id IS NOT NULL
+              AND (mi.hidden_until IS NULL OR mi.hidden_until <= now())
+              AND public.nac_normalize_branch_id(mi.branch_id) = 'khobar'
+          )
+        )
+    $pol$;
+  ELSE
+    EXECUTE $pol$
+      CREATE POLICY "Public can read item allergens"
+        ON item_allergens FOR SELECT TO anon
+        USING (true)
+    $pol$;
+  END IF;
+END
+$allergens$;
 
+DROP POLICY IF EXISTS "Authenticated full access to item allergens" ON item_allergens;
 CREATE POLICY "Authenticated full access to item allergens"
   ON item_allergens FOR ALL TO authenticated
   USING (true) WITH CHECK (true);

@@ -133,6 +133,7 @@ for (const rel of [
   "scripts/local-restaurant/phase640-guest-menu-insert.sql",
   "scripts/local-restaurant/phase641-catalogue-branch-policy.sql",
   "scripts/local-restaurant/phase642-guest-metadata-allowlist.sql",
+  "scripts/local-restaurant/phase643-guest-catalogue-branch.sql",
 ]) {
   const step = psql(database, path.join(root, rel), true);
   if (step.ok) summary.ok += 1;

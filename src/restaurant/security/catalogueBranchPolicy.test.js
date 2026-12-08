@@ -42,22 +42,22 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
 
     const category = await admin.query(`
       insert into public.categories (slug, name_en, name_ar, branch_id)
-      values ('cat-khobar', 'Khobar', 'الخبر', 'khobar')
+      values ('cat-khobar', 'Khobar Cat', 'الخبر', 'khobar')
       returning id
     `);
     const section = await admin.query(
       `insert into public.sections (category_id, name_en, name_ar, branch_id)
-       values ($1, 'Mains', 'رئيسي', 'khobar') returning id`,
+       values ($1, 'Khobar Mains', 'رئيسي', 'khobar') returning id`,
       [category.rows[0].id],
     );
     const jeddahCategory = await admin.query(`
       insert into public.categories (slug, name_en, name_ar, branch_id)
-      values ('cat-jeddah', 'Jeddah', 'جدة', 'jeddah')
+      values ('cat-jeddah', 'Jeddah Cat', 'جدة', 'jeddah')
       returning id
     `);
     const jeddahSection = await admin.query(
       `insert into public.sections (category_id, name_en, name_ar, branch_id)
-       values ($1, 'Mains', 'رئيسي', 'jeddah') returning id`,
+       values ($1, 'Jeddah Mains', 'رئيسي', 'jeddah') returning id`,
       [jeddahCategory.rows[0].id],
     );
     await admin.query(
@@ -82,6 +82,13 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
     await admin.query("select set_config('request.jwt.claim.email', 'khobar.menu@nac.test', false)");
     const khobarSees = await admin.query("select name_en from public.menu_items order by name_en");
     expect(khobarSees.rows.map((row) => row.name_en)).toEqual(["Khobar Olives"]);
+    const khobarCatalogue = await admin.query(`
+      select name_en from public.categories where slug in ('cat-khobar', 'cat-jeddah')
+      union all
+      select name_en from public.sections where name_en in ('Khobar Mains', 'Jeddah Mains')
+      order by name_en
+    `);
+    expect(khobarCatalogue.rows.map((row) => row.name_en)).toEqual(["Khobar Cat", "Khobar Mains"]);
     await expect(admin.query(
       `insert into public.menu_items (section_id, name_en, name_ar, price, active, branch_id)
        values ($1, 'Planted Jeddah', 'جدة', '1', true, 'jeddah')`,
@@ -93,11 +100,41 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
     await admin.query("select set_config('request.jwt.claim.email', 'ceo.menu@nac.test', false)");
     const companySees = await admin.query("select name_en from public.menu_items order by name_en");
     expect(companySees.rows.map((row) => row.name_en)).toEqual(["Jeddah Kabsa", "Khobar Olives"]);
+    const companyCatalogue = await admin.query(`
+      select name_en from public.categories where slug in ('cat-khobar', 'cat-jeddah')
+      union all
+      select name_en from public.sections where name_en in ('Khobar Mains', 'Jeddah Mains')
+      order by name_en
+    `);
+    expect(companyCatalogue.rows.map((row) => row.name_en)).toEqual([
+      "Jeddah Cat",
+      "Jeddah Mains",
+      "Khobar Cat",
+      "Khobar Mains",
+    ]);
     await admin.query("reset role");
 
     await admin.query("set role anon");
     const anonSees = await admin.query("select name_en from public.menu_items order by name_en");
     expect(anonSees.rows.map((row) => row.name_en)).toEqual(["Khobar Olives"]);
+    const anonCatalogue = await admin.query(`
+      select name_en from public.categories where slug in ('cat-khobar', 'cat-jeddah')
+      union all
+      select name_en from public.sections where name_en in ('Khobar Mains', 'Jeddah Mains')
+      order by name_en
+    `);
+    expect(anonCatalogue.rows.map((row) => row.name_en)).toEqual(["Khobar Cat", "Khobar Mains"]);
+    await admin.query("reset role");
+
+    await admin.query(fs.readFileSync(path.resolve("supabase/menu_schema.sql"), "utf8"));
+    await admin.query("set role anon");
+    const afterRerun = await admin.query(`
+      select name_en from public.categories where slug in ('cat-khobar', 'cat-jeddah')
+      union all
+      select name_en from public.sections where name_en in ('Khobar Mains', 'Jeddah Mains')
+      order by name_en
+    `);
+    expect(afterRerun.rows.map((row) => row.name_en)).toEqual(["Khobar Cat", "Khobar Mains"]);
     await admin.query("reset role");
 
     const raw = "raw-impression-session";

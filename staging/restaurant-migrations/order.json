@@ -63,6 +63,7 @@
     { "order": 58, "source": "scripts/local-restaurant/phase639-review-insert-branch.sql", "note": "Drops always-true review_events insert policies and forces the branch for every non-server role. Existing rows are not rewritten." },
     { "order": 59, "source": "scripts/local-restaurant/phase640-guest-menu-insert.sql", "note": "Anonymous guest menu inserts use the request role, stay on Khobar, drop metadata, and store a keyed session pseudonym." },
     { "order": 60, "source": "scripts/local-restaurant/phase641-catalogue-branch-policy.sql", "note": "Drops authenticated catalogue policies that use true. Branch catalogue rows follow the caller. Shared add-ons stay available to a known menu identity." },
-    { "order": 61, "source": "scripts/local-restaurant/phase642-guest-metadata-allowlist.sql", "note": "Anonymous guest metadata keeps a bounded impression duration and a coarse device category." }
+    { "order": 61, "source": "scripts/local-restaurant/phase642-guest-metadata-allowlist.sql", "note": "Anonymous guest metadata keeps a bounded impression duration and a coarse device category." },
+    { "order": 62, "source": "scripts/local-restaurant/phase643-guest-catalogue-branch.sql", "note": "Anonymous category, section, and placement reads stay on visible Khobar rows." }
   ]
 }

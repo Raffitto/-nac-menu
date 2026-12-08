@@ -16,8 +16,8 @@ const requestedDatabase = process.argv.find((arg) => arg.startsWith("--database=
 const keepDatabase = process.argv.includes("--keep");
 const throughArg = process.argv.find((arg) => arg.startsWith("--through="))?.slice("--through=".length);
 const throughStep = throughArg ? Number(throughArg) : 0;
-if (throughArg && (!Number.isInteger(throughStep) || throughStep < 2 || throughStep > 61)) {
-  console.error("Refusing --through. Use an integer from 2 to 61. This replay is local Docker only.");
+if (throughArg && (!Number.isInteger(throughStep) || throughStep < 2 || throughStep > 62)) {
+  console.error("Refusing --through. Use an integer from 2 to 62. This replay is local Docker only.");
   process.exit(1);
 }
 if (!/^nac_(migration_72|accept_[a-z0-9_]+)$/.test(requestedDatabase) || requestedDatabase === "nac_journey") {
@@ -86,7 +86,7 @@ psql("postgres", `drop database if exists ${database}`);
     psql(database, file, true);
   }
   const order = JSON.parse(fs.readFileSync(path.join(root, "staging/restaurant-migrations/order.json"), "utf8"));
-  if (!Array.isArray(order.steps) || order.steps.length !== 61) throw new Error(`expected 61 steps, found ${order.steps?.length}`);
+  if (!Array.isArray(order.steps) || order.steps.length !== 62) throw new Error(`expected 62 steps, found ${order.steps?.length}`);
   if (
     !order.steps[39]?.source?.includes("phase621-unrouted-cancel.sql")
     || !order.steps[40]?.source?.includes("phase622-khobar-bar.sql")
@@ -110,8 +110,9 @@ psql("postgres", `drop database if exists ${database}`);
     || !order.steps[58]?.source?.includes("phase640-guest-menu-insert.sql")
     || !order.steps[59]?.source?.includes("phase641-catalogue-branch-policy.sql")
     || !order.steps[60]?.source?.includes("phase642-guest-metadata-allowlist.sql")
+    || !order.steps[61]?.source?.includes("phase643-guest-catalogue-branch.sql")
   ) {
-    throw new Error("steps 40-61 out of order in staging/restaurant-migrations/order.json");
+    throw new Error("steps 40-62 out of order in staging/restaurant-migrations/order.json");
   }
   for (const step of order.steps) {
     if (step.order === 1) continue;
