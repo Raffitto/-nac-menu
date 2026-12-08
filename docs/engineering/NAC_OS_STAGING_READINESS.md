@@ -4,7 +4,7 @@ Local candidate only. Nothing was deployed, pushed, or applied to hosted Supabas
 
 ## 1. Checkpoint
 
-The current local candidate is the commit that adds step 56, `scripts/local-restaurant/phase637-review-event-pseudonym.sql`. `ef93d32c` is an older checkpoint, not this candidate.
+The current local candidate adds step 57, `scripts/local-restaurant/phase638-review-events-table.sql`. The shared and store copies of `STAGING_PREPARATION.md` name that commit. Older checkpoints are not this candidate.
 
 Full Jest: 409 suites, 2953 passed, 1 todo. Build `local-1795724314078`.
 
@@ -43,13 +43,13 @@ On an empty disposable database:
 1. Apply `scripts/local-restaurant/baseline-helpers.sql`.
 2. Apply the restaurant baseline migrations, then `staging/restaurant-migrations/order.json`, skipping step 1.
 3. Apply the 13 reviewed Work SQL files from the verified M14/M15 handoff. Synthetic rows only.
-4. Apply `staging/restaurant-migrations/order.json` through step 56, `scripts/local-restaurant/phase637-review-event-pseudonym.sql`. That file is the last step. `phase619-api-allowlist.sql` is step 39. The sequence has 56 steps. The application pooler port is 5432 with `rejectUnauthorized` true and the Supabase Root 2021 CA. A local restore of a disposable database is not hosted recovery. Do not apply `supabase/analytics_dashboard_setup.sql`, `supabase/session_analytics_rollup.sql`, `supabase/analytics_visibility_business_day_upgrade.sql`, `supabase/intelligence_query_optimization.sql`, `supabase/session_analytics_optimization.sql`, `supabase/security_hardening_2026_05_23.sql`, or `supabase/unified_restaurant_intelligence.sql` after the 55-step sequence. Those standalone files can replace a branch-scoped function.
+4. Apply `staging/restaurant-migrations/order.json` through step 57, `scripts/local-restaurant/phase638-review-events-table.sql`. That file is the last step. `phase619-api-allowlist.sql` is step 39. The sequence has 57 steps. The application pooler port is 5432 with `rejectUnauthorized` true and the Supabase Root 2021 CA. A staging backup is a logical dump of `tilzbcxvaehcgygqdzkx` only. Restore verification is `pg_restore --list` on that dump. `scripts/local-restaurant/backup.mjs` restores a local database on loopback and is not hosted recovery. Do not apply `supabase/analytics_dashboard_setup.sql`, `supabase/analytics_visibility_business_day_upgrade.sql`, `supabase/session_analytics_optimization.sql`, `supabase/session_analytics_rollup.sql`, `supabase/intelligence_query_optimization.sql`, `supabase/unified_restaurant_intelligence.sql`, or `supabase/security_hardening_2026_05_23.sql` after this sequence. Stop if a Khobar identity can read Jeddah through `menu_item_visibility_stats`, `review_portal_staff`, or a dashboard RPC, if `authenticated` or `anon` can execute `refresh_menu_events_daily_rollup`, or if a review insert stores a raw menu session id. Activation is owner-only. Existing hosted `review_events` rows are not rewritten. The only rewrite function, `review_events_pseudonymize_local_copy`, refuses a hosted database and is not part of activation.
 5. Confirm `nac_restaurant_api` has no select on non-restaurant tables and no execute on unrelated security-definer functions.
 6. Leave `restaurant_owner_settings` empty.
 
 The 19 hosted-only and 19 Work-folder-only migration versions recorded by Work M15 are not rewritten. The hosted schema-only DDL, including function bodies, is still unavailable, so this procedure is the local candidate, not a certified copy of production. Hosted `menu_items.price` is text. The synthetic prerequisite that uses numeric is not a production change. The 34 hosted PUBLIC security-definer functions stay unchanged until a reviewed staging database exists and the owner approves a grant change.
 
-Both PostgreSQL 17.11 orders at `ef93d32c` finished with zero non-restaurant tables and zero unrelated security-definer functions for the API role. `authenticated` kept Inventory select and Ask NAC execute.
+The API role must finish with no select on non-restaurant tables and no execute on unrelated security-definer functions. `authenticated` keeps Inventory select and Ask NAC execute. A local order is not a hosted install.
 
 ## 5. Integration test
 

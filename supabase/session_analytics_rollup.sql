@@ -31,6 +31,9 @@ declare
   v_since date;
   v_rows bigint;
 begin
+  if session_user in ('anon', 'authenticated') or coalesce(public.nac_auth_email(), '') <> '' then
+    raise exception 'refresh_forbidden' using errcode = '42501';
+  end if;
   v_since := (current_date at time zone 'Asia/Riyadh')::date - greatest(coalesce(p_days, 45), 1);
 
   delete from public.menu_events_daily_rollup
@@ -59,7 +62,20 @@ begin
 end;
 $$;
 
-grant execute on function public.refresh_menu_events_daily_rollup(int) to authenticated;
+revoke all on function public.refresh_menu_events_daily_rollup(int) from public;
+do $refreshlock$
+begin
+  if to_regrole('anon') is not null then
+    execute 'revoke all on function public.refresh_menu_events_daily_rollup(int) from anon';
+  end if;
+  if to_regrole('authenticated') is not null then
+    execute 'revoke all on function public.refresh_menu_events_daily_rollup(int) from authenticated';
+  end if;
+  if to_regrole('nac_restaurant_api') is not null then
+    execute 'grant execute on function public.refresh_menu_events_daily_rollup(int) to nac_restaurant_api';
+  end if;
+end
+$refreshlock$;
 
 -- Lightweight feed — bounded index scan only
 create or replace function public.get_session_analytics_feed(

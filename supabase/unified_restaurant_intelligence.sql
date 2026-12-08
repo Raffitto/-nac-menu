@@ -63,6 +63,41 @@ create policy review_events_auth_select on public.review_events
 grant insert on public.review_events to anon, authenticated;
 grant select on public.review_events to authenticated;
 
+create or replace function public.review_events_guest_row()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_branch text;
+begin
+  if session_user = 'anon' then
+    new.branch_id := 'khobar';
+  end if;
+  v_branch := coalesce(public.nac_normalize_branch_id(new.branch_id), 'unknown');
+  new.branch_id := v_branch;
+  if new.metadata is not null and jsonb_typeof(new.metadata) = 'object' then
+    new.metadata := new.metadata
+      - 'session_id'
+      - 'menu_session_id'
+      - 'sessionId'
+      - 'guest_session_id'
+      - 'raw_session_id'
+      - 'linked_session_id';
+  end if;
+  new.session_id := public.menu_session_pseudonym(v_branch, new.session_id);
+  return new;
+end;
+$$;
+
+revoke all on function public.review_events_guest_row() from public;
+drop trigger if exists review_events_guest_row on public.review_events;
+create trigger review_events_guest_row
+  before insert on public.review_events
+  for each row
+  execute function public.review_events_guest_row();
+
 -- ---------------------------------------------------------------------------
 -- review_session_links — lightweight menu ↔ review attribution
 -- ---------------------------------------------------------------------------
@@ -130,15 +165,36 @@ create index if not exists idx_review_staff_branch_active
 alter table public.review_portal_staff enable row level security;
 
 drop policy if exists review_staff_anon_read on public.review_portal_staff;
-create policy review_staff_anon_read on public.review_portal_staff
-  for select to anon, authenticated using (active = true);
-
 drop policy if exists review_staff_auth_all on public.review_portal_staff;
-create policy review_staff_auth_all on public.review_portal_staff
-  for all to authenticated using (true) with check (true);
+drop policy if exists review_staff_select on public.review_portal_staff;
+drop policy if exists review_staff_insert on public.review_portal_staff;
+drop policy if exists review_staff_update on public.review_portal_staff;
+drop policy if exists review_staff_delete on public.review_portal_staff;
 
-grant select on public.review_portal_staff to anon, authenticated;
-grant all on public.review_portal_staff to authenticated;
+create policy review_staff_anon_read on public.review_portal_staff
+  for select to anon
+  using (active = true and public.nac_normalize_branch_id(branch_id) = 'khobar');
+
+create policy review_staff_select on public.review_portal_staff
+  for select to authenticated
+  using (public.nac_menu_can_edit_branch(branch_id));
+
+create policy review_staff_insert on public.review_portal_staff
+  for insert to authenticated
+  with check (public.nac_menu_can_edit_branch(branch_id));
+
+create policy review_staff_update on public.review_portal_staff
+  for update to authenticated
+  using (public.nac_menu_can_edit_branch(branch_id))
+  with check (public.nac_menu_can_edit_branch(branch_id));
+
+create policy review_staff_delete on public.review_portal_staff
+  for delete to authenticated
+  using (public.nac_menu_can_edit_branch(branch_id));
+
+revoke all on public.review_portal_staff from public;
+grant select on public.review_portal_staff to anon;
+grant select, insert, update, delete on public.review_portal_staff to authenticated;
 
 -- Seed Khobar staff (idempotent)
 insert into public.review_portal_staff (branch_id, employee_name, role, url_slug, qr_metadata)

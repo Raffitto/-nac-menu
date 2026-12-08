@@ -128,6 +128,7 @@ for (const rel of [
   "scripts/local-restaurant/phase635-session-pseudonym.sql",
   "scripts/local-restaurant/phase636-unplaced-menu-items.sql",
   "scripts/local-restaurant/phase637-review-event-pseudonym.sql",
+  "scripts/local-restaurant/phase638-review-events-table.sql",
 ]) {
   const step = psql(database, path.join(root, rel), true);
   if (step.ok) summary.ok += 1;

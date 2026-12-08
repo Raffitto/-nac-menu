@@ -98,7 +98,7 @@ function resolveStaff(ctx) {
   return { employee_name, employee_role };
 }
 
-function buildReviewEventPayload(ctx = {}) {
+export function buildReviewEventPayload(ctx = {}) {
   const event_type = ctx.event_type;
   const review_session_id = ctx.review_session_id || getReviewSessionId();
   const branch_id = resolveBranch(ctx);

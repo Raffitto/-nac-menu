@@ -91,6 +91,13 @@ test("standalone analytics SQL cannot restore a cross-branch read or an anonymou
         event_type, branch_id, review_session_id, session_id, business_day_key
       ) values ('review_generate', 'jeddah', 'review-jeddah', 'menu-raw-jeddah', current_date)
     `);
+    await admin.query(`
+      insert into public.review_portal_staff (branch_id, employee_name, role, url_slug)
+      values ('jeddah', 'Jeddah Host', 'waiter', 'jeddah-host')
+      on conflict (branch_id, url_slug) do nothing
+    `);
+    const serverRefresh = await admin.query("select public.refresh_menu_events_daily_rollup(1) as n");
+    expect(Number(serverRefresh.rows[0].n)).toBeGreaterThanOrEqual(0);
 
     await admin.query("set role authenticated");
     await admin.query("select set_config('request.jwt.claim.email', 'khobar.staff@nac.test', false)");
@@ -113,6 +120,20 @@ test("standalone analytics SQL cannot restore a cross-branch read or an anonymou
     expect(reviews.rows[0].n).toBe(0);
     const ownReview = await admin.query("select session_id from public.review_events where branch_id = 'khobar'");
     expect(ownReview.rows[0].session_id).not.toBe("menu-raw-khobar");
+    const view = await admin.query("select branch_id, name from public.menu_item_visibility_stats");
+    expect(view.rows.map((row) => row.name)).toContain("Olives");
+    expect(view.rows.map((row) => row.name)).not.toContain("Kabsa");
+    expect(view.rows.every((row) => row.branch_id === "khobar")).toBe(true);
+    const staff = await admin.query("select employee_name from public.review_portal_staff");
+    expect(staff.rows.map((row) => row.employee_name)).not.toContain("Jeddah Host");
+    await expect(admin.query(
+      "insert into public.review_portal_staff (branch_id, employee_name, url_slug) values ('jeddah', 'Planted', 'planted')",
+    )).rejects.toThrow(/row-level security|42501/);
+    const updated = await admin.query("update public.review_portal_staff set employee_name = 'Changed' where branch_id = 'jeddah'");
+    expect(updated.rowCount).toBe(0);
+    const deleted = await admin.query("delete from public.review_portal_staff where branch_id = 'jeddah'");
+    expect(deleted.rowCount).toBe(0);
+    await expect(admin.query("select public.refresh_menu_events_daily_rollup(1)")).rejects.toThrow(/permission denied/);
 
     await admin.query("select set_config('request.jwt.claim.email', 'ceo@nac.test', false)");
     const company = await admin.query("select public.get_branch_comparison(24) as body");
@@ -123,6 +144,9 @@ test("standalone analytics SQL cannot restore a cross-branch read or an anonymou
     await expect(admin.query("select public.get_review_intelligence(null, 24)")).rejects.toThrow(/permission denied/);
     await expect(admin.query("select public.get_branch_comparison(24)")).rejects.toThrow(/permission denied/);
     await expect(admin.query("select public.get_unified_business_day_summary(null, null)")).rejects.toThrow(/permission denied/);
+    await expect(admin.query("select public.refresh_menu_events_daily_rollup(1)")).rejects.toThrow(/permission denied/);
+    const anonStaff = await admin.query("select count(*)::int as n from public.review_portal_staff where branch_id = 'jeddah'");
+    expect(anonStaff.rows[0].n).toBe(0);
   } finally {
     await admin.end().catch(() => {});
     const closer = new pg.Client({ ...config, database: "postgres" });

@@ -1,5 +1,6 @@
 /**
- * Local backup and isolated restore.
+ * Local loopback dump of LOCAL_DB_NAME into a new local database.
+ * This is not a staging backup and it is not hosted recovery.
  * The working database is never dropped or overwritten.
  * pg_dump runs inside the Postgres container. The dump is not committed.
  */

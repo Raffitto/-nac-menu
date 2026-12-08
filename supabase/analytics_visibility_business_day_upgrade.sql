@@ -60,8 +60,11 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Visibility stats view
 -- ---------------------------------------------------------------------------
-create or replace view public.menu_item_visibility_stats as
+drop view if exists public.menu_item_visibility_stats;
+create view public.menu_item_visibility_stats
+with (security_invoker = true) as
 select
+  branch_id,
   item_name_en as name,
   count(*) filter (where event_type = 'item_impression') as impressions,
   count(*) filter (where event_type = 'item_open') as modal_opens,
@@ -69,9 +72,19 @@ select
   coalesce(sum((metadata->>'visible_duration_ms')::numeric) filter (where event_type = 'item_impression_end'), 0)::bigint as visible_duration_ms
 from public.menu_events
 where coalesce(trim(item_name_en), '') <> ''
-group by item_name_en;
+group by branch_id, item_name_en;
 
-grant select on public.menu_item_visibility_stats to authenticated;
+revoke all on public.menu_item_visibility_stats from public;
+do $visgrant$
+begin
+  if to_regrole('anon') is not null then
+    execute 'revoke all on public.menu_item_visibility_stats from anon';
+  end if;
+  if to_regrole('authenticated') is not null then
+    execute 'grant select on public.menu_item_visibility_stats to authenticated';
+  end if;
+end
+$visgrant$;
 
 -- ---------------------------------------------------------------------------
 -- get_bi_dashboard — impressions native + business day filtering
