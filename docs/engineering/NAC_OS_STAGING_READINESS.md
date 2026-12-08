@@ -4,7 +4,7 @@ Local candidate only. Nothing was deployed, pushed, or applied to hosted Supabas
 
 ## 1. Checkpoint
 
-The current local candidate is the successor of `02e563df33fea5e0cbb4a57b2b756f8bc09d8959`. It adds step 59, `scripts/local-restaurant/phase640-guest-menu-insert.sql`. Older checkpoints are not this candidate.
+The current local candidate is `8a9f9691907b26bb6a3f36caaa47d8b053072873`, the successor of `02e563df33fea5e0cbb4a57b2b756f8bc09d8959`. It adds step 59, `scripts/local-restaurant/phase640-guest-menu-insert.sql`. Older checkpoints are not this candidate.
 
 Full Jest: 409 suites, 2953 passed, 1 todo. Build `local-1795724314078`.
 
