@@ -1,3 +1,4 @@
+-- Do not apply this file after the restaurant migration sequence. It can replace a branch-scoped analytics function.
 -- NAC Unified Restaurant Intelligence Platform
 -- Review events, session attribution, daily snapshots, staff config, unified BI RPCs
 -- Safe to re-run. Requires: menu_events, nac_business_day_* helpers, foodics tables (optional)

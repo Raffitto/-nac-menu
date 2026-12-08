@@ -123,6 +123,16 @@ const rehash = psql(database, path.join(root, "scripts/local-restaurant/phase633
 if (rehash.ok) summary.ok += 1;
 else summary.failed += 1;
 console.log(`${rehash.ok ? "ok" : "fail"} scripts/local-restaurant/phase633-session-id-rehash.sql ${rehash.error}`);
+for (const rel of [
+  "scripts/local-restaurant/phase634-dashboard-aggregates-scope.sql",
+  "scripts/local-restaurant/phase635-session-pseudonym.sql",
+  "scripts/local-restaurant/phase636-unplaced-menu-items.sql",
+]) {
+  const step = psql(database, path.join(root, rel), true);
+  if (step.ok) summary.ok += 1;
+  else summary.failed += 1;
+  console.log(`${step.ok ? "ok" : "fail"} ${rel} ${step.error}`);
+}
 console.log(`combined-probe ok=${summary.ok} skipped=${summary.skipped} failed=${summary.failed}`);
 if (!keepDatabase) {
   psql("postgres", `drop database if exists ${database} with (force)`);

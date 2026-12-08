@@ -57,6 +57,9 @@ export function aggregateRows(rows, referenceDate = new Date()) {
   const addonPairs = new Map();
   const searches = new Map();
   const sessions = new Set();
+  const qrSessionIds = new Set();
+  const categorySessionIds = new Set();
+  const itemOpenSessionIds = new Set();
   const hourly = new Map();
 
   const todayRange = getBusinessDayRange(referenceDate);
@@ -68,6 +71,9 @@ export function aggregateRows(rows, referenceDate = new Date()) {
     const sk = sessionKey(row);
     if (sk) {
       sessions.add(sk);
+      if (et === "qr_session_start") qrSessionIds.add(sk);
+      if (isCategoryNavEvent(et)) categorySessionIds.add(sk);
+      if (et === "item_open") itemOpenSessionIds.add(sk);
       const langRaw = (row.language || "").toString().trim().slice(0, 2).toLowerCase();
       if (!sessionFirstLang.has(sk) && (langRaw === "en" || langRaw === "ar")) {
         sessionFirstLang.set(sk, langRaw);
@@ -197,15 +203,14 @@ export function aggregateRows(rows, referenceDate = new Date()) {
     avg_items_per_session: sessionMetrics.avg_items_per_session,
     today_unique_sessions: todayUniqueSessions.size,
     today_qr_sessions: todayQrSessions.size,
-    funnel: sessionMetrics.funnel || {
-      qr_scans: sessionMetrics.total_sessions || sessions.size,
-      category_opens: 0,
-      item_impressions: Number(byEventType.item_impression) || 0,
-      item_opens: 0,
-      addon_clicks: 0,
-      time_spent: 0,
-      exits: 0,
-    },
+    funnel: sessionMetrics.funnel?.distinct_session_hashes === true
+      ? sessionMetrics.funnel
+      : {
+          distinct_session_hashes: true,
+          qr_scans: qrSessionIds.size,
+          category_opens: categorySessionIds.size,
+          item_opens: itemOpenSessionIds.size,
+        },
     session_diagnostics: sessionMetrics.session_diagnostics,
     strongest_hour: (() => {
       if (!by_hour.length) return null;

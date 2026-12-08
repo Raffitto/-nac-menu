@@ -1,3 +1,4 @@
+-- Do not apply this file after the restaurant migration sequence. It can replace a branch-scoped analytics function.
 -- Session Analytics: RPC-first aggregates + indexes (safe to re-run)
 -- Run in Supabase SQL Editor after menu_events_employee_role.sql
 

@@ -1,3 +1,4 @@
+-- Do not apply this file after the restaurant migration sequence. It can replace a branch-scoped analytics function.
 -- =============================================================================
 -- NAC Hospitality OS — Security hardening (2026-05-23)
 -- Safe to re-run. Apply in Supabase SQL Editor after analytics / rollup migrations.

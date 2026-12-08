@@ -1,3 +1,4 @@
+-- Do not apply this file after the restaurant migration sequence. It can replace a branch-scoped analytics function.
 -- Intelligence query optimization — run in Supabase SQL Editor
 -- Fixes statement timeouts on 7D / This Month (p_hours 168 / 999)
 

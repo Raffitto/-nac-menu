@@ -54,6 +54,9 @@
     { "order": 49, "source": "scripts/local-restaurant/phase630-menu-events-branch.sql", "note": "Staff menu_events reads follow menu branch identity. Guest inserts stay on Khobar and drop session and private fields." },
     { "order": 50, "source": "scripts/local-restaurant/phase631-menu-analytics-scope.sql", "note": "Security-definer menu analytics authorize the branch inside the function. Guest session ids are stored only as a branch-scoped hash." },
     { "order": 51, "source": "scripts/local-restaurant/phase632-menu-analytics-final.sql", "note": "Replaces analytics bodies after later dashboard SQL. Omitted branch stays on the caller. Permissive menu_events and review_session_links policies are removed. Published session counts are distinct hashes." },
-    { "order": 52, "source": "scripts/local-restaurant/phase633-session-id-rehash.sql", "note": "Rehashes every submitted session id with the row branch, including a value that is already 64 hex. The analytics feed drops session-id metadata fields." }
+    { "order": 52, "source": "scripts/local-restaurant/phase633-session-id-rehash.sql", "note": "Rehashes every submitted session id with the row branch, including a value that is already 64 hex. The analytics feed drops session-id metadata fields." },
+    { "order": 53, "source": "scripts/local-restaurant/phase634-dashboard-aggregates-scope.sql", "note": "Legacy dashboard aggregates and live activity stay inside the caller branch. A company-wide role may read every branch." },
+    { "order": 54, "source": "scripts/local-restaurant/phase635-session-pseudonym.sql", "note": "New session ids are keyed pseudonyms. Existing rows are not rewritten. The local treatment refuses a hosted database." },
+    { "order": 55, "source": "scripts/local-restaurant/phase636-unplaced-menu-items.sql", "note": "Unplaced menu items may have a null section and stay off the guest menu." }
   ]
 }

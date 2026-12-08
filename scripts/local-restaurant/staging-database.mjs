@@ -50,7 +50,7 @@ if (invoked) {
       "Apply scripts/local-restaurant/baseline-helpers.sql.",
       "Apply the restaurant baseline, then staging/restaurant-migrations/order.json, skipping step 1.",
       "Apply the reviewed Work M14/M15 SQL files from the verified handoff, synthetic data only.",
-      "Apply staging/restaurant-migrations/order.json through phase633-session-id-rehash.sql. The sequence has 52 steps. phase619-api-allowlist.sql is not the last privilege step. phase627-definer-execute.sql is not the last step. The application pooler port is 5432.",
+      "Apply staging/restaurant-migrations/order.json through phase636-unplaced-menu-items.sql. The sequence has 55 steps. phase619-api-allowlist.sql is not the last privilege step. phase627-definer-execute.sql is not the last step. The application pooler port is 5432. Do not apply supabase/analytics_dashboard_setup.sql after the sequence.",
       "Confirm nac_restaurant_api cannot select non-restaurant tables or execute unrelated security-definer functions.",
       "Confirm anon and authenticated cannot execute restaurant functions or the menu security-definer helpers.",
       "Leave restaurant_owner_settings empty so pilot, guest ordering, and guest payments stay off.",

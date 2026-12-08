@@ -1,3 +1,4 @@
+-- Do not apply this file after the restaurant migration sequence. It can replace a branch-scoped analytics function.
 -- Fast Session Analytics for This Month / All branches — daily rollup (safe to re-run)
 
 create table if not exists public.menu_events_daily_rollup (

@@ -33,7 +33,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { usePlatformFiltersOptional } from "./context/PlatformFiltersContext";
 import { rangeExportLabel, rangeToHours } from "./utils/rangeState";
-import { QR_SESSIONS_ALL_TIME_LABEL, qrSessionsAllTime, returningSessionPercent } from "./utils/sessionFigures";
+import { qrSessionPeriodLabel, qrSessionsForPeriod, returningSessionPercent } from "./utils/sessionFigures";
 import { businessDayExportNote, periodLabelFromHours } from "./utils/businessDay";
 import { formatDayLabel, formatHourLabel } from "./utils/formatters";
 import { loadCachedSessionAnalytics } from "../lib/sessionAnalyticsApi";
@@ -244,7 +244,8 @@ export default function AnalyticsDashboard() {
     Number(byEventType.addon_interaction) || canonicalAddonInteractionCount(byEventType);
   const sessionOps = aggregates?.session_operational || {};
   const languageChangeCount = eventCount(byEventType, "language_change");
-  const qrSessionStarts = qrSessionsAllTime(aggregates);
+  const qrSessionStarts = qrSessionsForPeriod(aggregates);
+  const qrSessionLabel = qrSessionPeriodLabel(filters?.selectedRange || "today");
   const todayQrSessions = aggregates?.today_qr_sessions == null ? null : Number(aggregates.today_qr_sessions);
 
   // Advanced session intelligence
@@ -459,7 +460,7 @@ export default function AnalyticsDashboard() {
               >
                 <div className="flex items-center gap-2 text-xs text-white/50 mb-3">
                   <Users size={14} className="text-gold" />
-                  {QR_SESSIONS_ALL_TIME_LABEL}
+                  {qrSessionLabel}
                 </div>
                 <div className="nac-an__stat-value text-3xl">
                   {qrSessionStarts == null ? "—" : qrSessionStarts.toLocaleString()}

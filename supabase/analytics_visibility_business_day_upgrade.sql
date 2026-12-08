@@ -1,3 +1,4 @@
+-- Do not apply this file after the restaurant migration sequence. It can replace a branch-scoped analytics function.
 -- NAC Menu OS: visibility-native get_bi_dashboard + business day (03:00 Asia/Riyadh)
 -- Safe to re-run. No table drops. Run in Supabase SQL Editor after analytics_dashboard_setup.sql
 
