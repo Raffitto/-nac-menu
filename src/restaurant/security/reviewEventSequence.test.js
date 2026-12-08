@@ -107,6 +107,43 @@ test("the full sequence stores a keyed review session id and does not rewrite ho
     `);
     expect(legacy.rows[0].session_id).toBe("legacy-raw-session");
     expect(legacy.rows[0].linked).toBe("legacy-raw-session");
+
+    for (const file of [
+      "supabase/unified_restaurant_intelligence.sql",
+      "supabase/security_hardening_2026_05_23.sql",
+    ]) {
+      await admin.query(fs.readFileSync(path.resolve(file), "utf8"));
+    }
+    await admin.query(`
+      insert into public.menu_staff_scope (email, branch_id, role) values
+        ('khobar.staff@nac.test', 'khobar', 'manager'),
+        ('jeddah.staff@nac.test', 'jeddah', 'manager')
+      on conflict (email) do update set branch_id = excluded.branch_id, role = excluded.role
+    `);
+    await admin.query("set role authenticated");
+    await admin.query("select set_config('request.jwt.claim.email', 'khobar.staff@nac.test', false)");
+    await admin.query(`
+      insert into public.review_events (
+        event_type, branch_id, review_session_id, session_id, business_day_key
+      ) values ('review_generate', 'jeddah', 'khobar-tried-jeddah', 'raw-cross-branch', current_date)
+    `);
+    await admin.query("reset role");
+    const cross = await admin.query(`
+      select branch_id
+      from public.review_events
+      where review_session_id = 'khobar-tried-jeddah'
+    `);
+    expect(cross.rows).toHaveLength(1);
+    expect(cross.rows[0].branch_id).toBe("khobar");
+    await admin.query("set role authenticated");
+    await admin.query("select set_config('request.jwt.claim.email', 'jeddah.staff@nac.test', false)");
+    const visibleToJeddah = await admin.query(`
+      select count(*)::int as n
+      from public.review_events
+      where review_session_id = 'khobar-tried-jeddah'
+    `);
+    expect(visibleToJeddah.rows[0].n).toBe(0);
+    await admin.query("reset role");
   } finally {
     await admin.end().catch(() => {});
     const closer = new pg.Client({

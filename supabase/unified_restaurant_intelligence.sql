@@ -52,8 +52,15 @@ create unique index if not exists uq_review_page_open_session
 alter table public.review_events enable row level security;
 
 drop policy if exists review_events_anon_insert on public.review_events;
-create policy review_events_anon_insert on public.review_events
-  for insert to anon, authenticated with check (true);
+drop policy if exists "anon_insert_review_events" on public.review_events;
+drop policy if exists review_events_insert_anon on public.review_events;
+drop policy if exists review_events_insert_authenticated on public.review_events;
+create policy review_events_insert_anon on public.review_events
+  for insert to anon
+  with check (public.nac_normalize_branch_id(branch_id) = 'khobar');
+create policy review_events_insert_authenticated on public.review_events
+  for insert to authenticated
+  with check (public.nac_menu_can_edit_branch(branch_id));
 
 drop policy if exists review_events_auth_select on public.review_events;
 create policy review_events_auth_select on public.review_events
@@ -72,9 +79,20 @@ as $$
 declare
   v_branch text;
 begin
-  if session_user = 'anon' then
-    new.branch_id := 'khobar';
-  end if;
+  declare
+    v_actor text := nullif(current_setting('role', true), '');
+  begin
+    if v_actor is null or v_actor = 'none' then
+      v_actor := session_user;
+    end if;
+    if v_actor not in ('postgres', 'nac_restaurant_api') then
+      if v_actor = 'anon' or coalesce(public.nac_auth_email(), '') = '' then
+        new.branch_id := 'khobar';
+      else
+        new.branch_id := public.menu_analytics_caller_branch(null);
+      end if;
+    end if;
+  end;
   v_branch := coalesce(public.nac_normalize_branch_id(new.branch_id), 'unknown');
   new.branch_id := v_branch;
   if new.metadata is not null and jsonb_typeof(new.metadata) = 'object' then
