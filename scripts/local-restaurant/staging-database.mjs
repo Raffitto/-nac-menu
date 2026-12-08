@@ -50,7 +50,7 @@ if (invoked) {
       "Apply scripts/local-restaurant/baseline-helpers.sql.",
       "Apply the restaurant baseline, then staging/restaurant-migrations/order.json, skipping step 1.",
       "Apply the reviewed Work M14/M15 SQL files from the verified handoff, synthetic data only.",
-      "Apply staging/restaurant-migrations/order.json through phase636-unplaced-menu-items.sql. The sequence has 55 steps. phase619-api-allowlist.sql is not the last privilege step. phase627-definer-execute.sql is not the last step. The application pooler port is 5432. Do not apply supabase/analytics_dashboard_setup.sql after the sequence.",
+      "Apply staging/restaurant-migrations/order.json through phase637-review-event-pseudonym.sql. The sequence has 56 steps. phase619-api-allowlist.sql is not the last privilege step. The application pooler port is 5432 with rejectUnauthorized true and the Supabase Root 2021 CA. A local restore is not hosted recovery. phase627-definer-execute.sql is not the last step. Do not apply supabase/analytics_dashboard_setup.sql, supabase/analytics_visibility_business_day_upgrade.sql, supabase/session_analytics_optimization.sql, supabase/session_analytics_rollup.sql, supabase/intelligence_query_optimization.sql, supabase/unified_restaurant_intelligence.sql, or supabase/security_hardening_2026_05_23.sql after the sequence. Activation is owner-only.",
       "Confirm nac_restaurant_api cannot select non-restaurant tables or execute unrelated security-definer functions.",
       "Confirm anon and authenticated cannot execute restaurant functions or the menu security-definer helpers.",
       "Leave restaurant_owner_settings empty so pilot, guest ordering, and guest payments stay off.",

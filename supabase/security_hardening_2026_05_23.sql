@@ -55,7 +55,7 @@ create policy "authenticated_select_review_events"
   on public.review_events
   for select
   to authenticated
-  using (true);
+  using (public.nac_menu_can_edit_branch(branch_id));
 
 revoke all on table public.review_events from anon;
 grant insert on table public.review_events to anon;

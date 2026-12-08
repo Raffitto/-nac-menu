@@ -4,7 +4,7 @@ Local candidate only. Nothing was deployed, pushed, or applied to hosted Supabas
 
 ## 1. Checkpoint
 
-Branch `feature/nac-os-17-repair`. Combined acceptance remains `ef93d32c`. This readiness commit follows it.
+The current local candidate is the commit that adds step 56, `scripts/local-restaurant/phase637-review-event-pseudonym.sql`. `ef93d32c` is an older checkpoint, not this candidate.
 
 Full Jest: 409 suites, 2953 passed, 1 todo. Build `local-1795724314078`.
 
@@ -43,7 +43,7 @@ On an empty disposable database:
 1. Apply `scripts/local-restaurant/baseline-helpers.sql`.
 2. Apply the restaurant baseline migrations, then `staging/restaurant-migrations/order.json`, skipping step 1.
 3. Apply the 13 reviewed Work SQL files from the verified M14/M15 handoff. Synthetic rows only.
-4. Apply `staging/restaurant-migrations/order.json` through step 55, `scripts/local-restaurant/phase636-unplaced-menu-items.sql`. That file is the last step. `phase619-api-allowlist.sql` is step 39. The sequence has 55 steps. The application pooler port is 5432 with `rejectUnauthorized` true and the Supabase Root 2021 CA. A local restore of a disposable database is not hosted recovery. Do not apply `supabase/analytics_dashboard_setup.sql`, `supabase/session_analytics_rollup.sql`, `supabase/analytics_visibility_business_day_upgrade.sql`, `supabase/intelligence_query_optimization.sql`, `supabase/session_analytics_optimization.sql`, `supabase/security_hardening_2026_05_23.sql`, or `supabase/unified_restaurant_intelligence.sql` after the 55-step sequence. Those standalone files can replace a branch-scoped function.
+4. Apply `staging/restaurant-migrations/order.json` through step 56, `scripts/local-restaurant/phase637-review-event-pseudonym.sql`. That file is the last step. `phase619-api-allowlist.sql` is step 39. The sequence has 56 steps. The application pooler port is 5432 with `rejectUnauthorized` true and the Supabase Root 2021 CA. A local restore of a disposable database is not hosted recovery. Do not apply `supabase/analytics_dashboard_setup.sql`, `supabase/session_analytics_rollup.sql`, `supabase/analytics_visibility_business_day_upgrade.sql`, `supabase/intelligence_query_optimization.sql`, `supabase/session_analytics_optimization.sql`, `supabase/security_hardening_2026_05_23.sql`, or `supabase/unified_restaurant_intelligence.sql` after the 55-step sequence. Those standalone files can replace a branch-scoped function.
 5. Confirm `nac_restaurant_api` has no select on non-restaurant tables and no execute on unrelated security-definer functions.
 6. Leave `restaurant_owner_settings` empty.
 

@@ -19,7 +19,7 @@ Apply the local SQL files in this order on an empty, disposable database:
 9. `scripts/local-restaurant/serviceAutomation.sql`
 10. `scripts/local-restaurant/platformFlags.sql` without the Khobar demo inserts. Those inserts are local demo state. Production starts with no flag rows, which means every flag is off.
 
-The ten files above are only the original base. `staging/restaurant-migrations/order.json` is the full sequence: 55 steps, ending at `scripts/local-restaurant/phase636-unplaced-menu-items.sql`. Step 1 is local `migrate.sh` and is not run on a hosted database. `phase619-api-allowlist.sql` is step 39, not the last step. The application pooler port is 5432. Do not apply `supabase/analytics_dashboard_setup.sql` or the other standalone analytics scripts after this sequence.
+The ten files above are only the original base. `staging/restaurant-migrations/order.json` is the full sequence: 56 steps, ending at `scripts/local-restaurant/phase637-review-event-pseudonym.sql`. Step 1 is local `migrate.sh` and is not run on a hosted database. `phase619-api-allowlist.sql` is step 39, not the last step. The application pooler port is 5432 with `rejectUnauthorized` true and the Supabase Root 2021 CA. A local restore is not hosted recovery. Do not apply `supabase/analytics_dashboard_setup.sql`, `supabase/analytics_visibility_business_day_upgrade.sql`, `supabase/session_analytics_optimization.sql`, `supabase/session_analytics_rollup.sql`, `supabase/intelligence_query_optimization.sql`, `supabase/unified_restaurant_intelligence.sql`, or `supabase/security_hardening_2026_05_23.sql` after this sequence. Activation is owner-only.
 
 ## What must be reviewed before any production apply
 

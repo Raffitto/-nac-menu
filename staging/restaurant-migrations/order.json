@@ -57,6 +57,7 @@
     { "order": 52, "source": "scripts/local-restaurant/phase633-session-id-rehash.sql", "note": "Rehashes every submitted session id with the row branch, including a value that is already 64 hex. The analytics feed drops session-id metadata fields." },
     { "order": 53, "source": "scripts/local-restaurant/phase634-dashboard-aggregates-scope.sql", "note": "Legacy dashboard aggregates and live activity stay inside the caller branch. A company-wide role may read every branch." },
     { "order": 54, "source": "scripts/local-restaurant/phase635-session-pseudonym.sql", "note": "New session ids are keyed pseudonyms. Existing rows are not rewritten. The local treatment refuses a hosted database." },
-    { "order": 55, "source": "scripts/local-restaurant/phase636-unplaced-menu-items.sql", "note": "Unplaced menu items may have a null section and stay off the guest menu." }
+    { "order": 55, "source": "scripts/local-restaurant/phase636-unplaced-menu-items.sql", "note": "Unplaced menu items may have a null section and stay off the guest menu." },
+    { "order": 56, "source": "scripts/local-restaurant/phase637-review-event-pseudonym.sql", "note": "Review event inserts store a keyed session pseudonym and drop raw session fields from metadata. Existing rows are not rewritten." }
   ]
 }
