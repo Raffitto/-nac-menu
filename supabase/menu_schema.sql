@@ -325,10 +325,30 @@ CREATE POLICY "Authenticated full access to item allergens"
 
 -- 4. GRANTS
 -- ============================================================
+-- Catalogue tables only. A schema-wide grant would reopen the session
+-- key and the daily rollup when this file is applied again.
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;
-GRANT ALL    ON ALL TABLES IN SCHEMA public TO authenticated;
+
+GRANT SELECT ON TABLE
+  public.categories,
+  public.sections,
+  public.menu_items,
+  public.add_ons,
+  public.item_addons,
+  public.allergens,
+  public.item_allergens
+TO anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.categories,
+  public.sections,
+  public.menu_items,
+  public.add_ons,
+  public.item_addons,
+  public.allergens,
+  public.item_allergens
+TO authenticated;
 
 -- Authenticated catalogue access is branch-scoped in phase641.
 -- These policies must not remain, because permissive policies are OR-ed.
@@ -345,6 +365,9 @@ DO $scope$
 BEGIN
   IF to_regprocedure('public.nac_menu_scope_branch_policies()') IS NOT NULL THEN
     PERFORM public.nac_menu_scope_branch_policies();
+  END IF;
+  IF to_regprocedure('public.nac_menu_lock_sensitive_tables()') IS NOT NULL THEN
+    PERFORM public.nac_menu_lock_sensitive_tables();
   END IF;
 END
 $scope$;

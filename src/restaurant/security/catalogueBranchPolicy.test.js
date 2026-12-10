@@ -138,7 +138,34 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
     expect(anonCatalogue.rows.map((row) => row.name_en)).toEqual(["Khobar Cat", "Khobar Mains"]);
     await admin.query("reset role");
 
+    const privilegeSql = `
+      select
+        has_table_privilege('anon', 'public.menu_session_hash_key', 'select') as key_anon_read,
+        has_table_privilege('anon', 'public.menu_session_hash_key', 'insert') as key_anon_write,
+        has_table_privilege('authenticated', 'public.menu_session_hash_key', 'select') as key_auth_read,
+        has_table_privilege('authenticated', 'public.menu_session_hash_key', 'update') as key_auth_write,
+        has_table_privilege('anon', 'public.menu_events_daily_rollup', 'select') as rollup_anon,
+        has_table_privilege('authenticated', 'public.menu_events_daily_rollup', 'select') as rollup_auth,
+        has_table_privilege('authenticated', 'public.menu_events_daily_rollup', 'insert') as rollup_auth_write
+    `;
+    const beforeGrant = await admin.query(privilegeSql);
+    expect(beforeGrant.rows[0]).toEqual({
+      key_anon_read: false,
+      key_anon_write: false,
+      key_auth_read: false,
+      key_auth_write: false,
+      rollup_anon: false,
+      rollup_auth: false,
+      rollup_auth_write: false,
+    });
+    await admin.query(`
+      grant select, insert, update, delete on public.menu_session_hash_key to anon, authenticated;
+      grant select, insert, update, delete on public.menu_events_daily_rollup to anon, authenticated;
+    `);
+
     await admin.query(fs.readFileSync(path.resolve("supabase/menu_schema.sql"), "utf8"));
+    const afterGrant = await admin.query(privilegeSql);
+    expect(afterGrant.rows[0]).toEqual(beforeGrant.rows[0]);
     await admin.query("set role anon");
     const afterRerun = await admin.query(`
       select name_en from public.categories where slug in ('cat-khobar', 'cat-jeddah')
@@ -168,6 +195,65 @@ test("final policies keep catalogue rows in branch and allow only guest impressi
         )
     `);
     expect(openBranchPolicies.rows[0].n).toBe(0);
+
+    await admin.query("set role anon");
+    await admin.query(
+      `insert into public.review_events (event_type, branch_id, review_session_id, session_id)
+       values ('qr_scan', 'jeddah', 'qr-accept-1', 'raw-review-session')`,
+    );
+    for (const eventType of ["review_page_open", "copy_review", "google_redirect", "review_language_change"]) {
+      await admin.query(
+        `insert into public.review_events (event_type, branch_id, review_session_id)
+         values ($1, 'khobar', $2)`,
+        [eventType, `review-client-${eventType}`],
+      );
+    }
+    await expect(admin.query("select count(*)::int as n from public.review_events")).rejects.toThrow(/permission denied/i);
+    await admin.query("reset role");
+    const qrRow = await admin.query(
+      "select event_type, branch_id, session_id from public.review_events where review_session_id = 'qr-accept-1'",
+    );
+    expect(qrRow.rows[0].event_type).toBe("qr_scan");
+    expect(qrRow.rows[0].branch_id).toBe("khobar");
+    expect(qrRow.rows[0].session_id).toBeTruthy();
+    expect(qrRow.rows[0].session_id).not.toBe("raw-review-session");
+    await admin.query(
+      `insert into public.review_events (event_type, branch_id, review_session_id)
+       values ('review_copy', 'khobar', 'legacy-review-copy')`,
+    );
+    await expect(admin.query(
+      `insert into public.review_events (event_type, branch_id, review_session_id)
+       values ('not_a_review_event', 'khobar', 'bad-event')`,
+    )).rejects.toThrow(/review_events_event_type_check/);
+    await admin.query("set role authenticated");
+    await admin.query("select set_config('request.jwt.claim.email', 'khobar.menu@nac.test', false)");
+    await admin.query(
+      `insert into public.review_events (event_type, branch_id, review_session_id)
+       values ('qr_scan', 'jeddah', 'qr-jeddah-forced')`,
+    );
+    const khobarReviewRead = await admin.query(
+      "select count(*)::int as n from public.review_events where review_session_id = 'qr-accept-1'",
+    );
+    expect(khobarReviewRead.rows[0].n).toBe(1);
+    await admin.query("reset role");
+    const forcedBranch = await admin.query(
+      "select branch_id from public.review_events where review_session_id = 'qr-jeddah-forced'",
+    );
+    expect(forcedBranch.rows[0].branch_id).toBe("khobar");
+    await admin.query("set role authenticated");
+    await admin.query("select set_config('request.jwt.claim.email', 'jeddah.menu@nac.test', false)");
+    const jeddahReviewRead = await admin.query(
+      "select count(*)::int as n from public.review_events where review_session_id = 'qr-accept-1'",
+    );
+    expect(jeddahReviewRead.rows[0].n).toBe(0);
+    await admin.query("reset role");
+    await admin.query("set role authenticated");
+    await admin.query("select set_config('request.jwt.claim.email', 'ceo.menu@nac.test', false)");
+    const companyReviewRead = await admin.query(
+      "select count(*)::int as n from public.review_events where review_session_id in ('qr-accept-1', 'qr-jeddah-forced')",
+    );
+    expect(companyReviewRead.rows[0].n).toBe(2);
+    await admin.query("reset role");
 
     const raw = "raw-impression-session";
     await admin.query("set role anon");

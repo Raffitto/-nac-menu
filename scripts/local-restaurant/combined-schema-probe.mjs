@@ -135,6 +135,8 @@ for (const rel of [
   "scripts/local-restaurant/phase642-guest-metadata-allowlist.sql",
   "scripts/local-restaurant/phase643-guest-catalogue-branch.sql",
   "scripts/local-restaurant/phase644-branch-identity-scope.sql",
+  "scripts/local-restaurant/phase645-menu-grant-lock.sql",
+  "scripts/local-restaurant/phase646-review-event-types.sql",
 ]) {
   const step = psql(database, path.join(root, rel), true);
   if (step.ok) summary.ok += 1;
