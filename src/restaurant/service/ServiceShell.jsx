@@ -83,6 +83,7 @@ export default function ServiceShell({
   const demoAccess = databaseMode && !hostedAuth && localDemoBrowser();
   const [role, setRole] = useState(() => (demoAccess ? "manager" : "host"));
   const [workspace, setWorkspace] = useState(() => defaultWorkspace(demoAccess ? "manager" : "host"));
+  const [deskOpen, setDeskOpen] = useState(false);
   const roleRef = useRef(role);
   const [screen, setScreen] = useState(emptyScreen);
   const [banner, setBanner] = useState(() => {
@@ -564,7 +565,7 @@ export default function ServiceShell({
   }
 
   return (
-    <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-branch={branchId} data-revision={revision} data-role={role}>
+    <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-workspace={workspace} data-branch={branchId} data-revision={revision} data-role={role}>
       <header className="svc-header">
         {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
         <div className="svc-brand">
@@ -603,6 +604,17 @@ export default function ServiceShell({
             <button type="submit">Sign in with PIN</button>
           </form>
         )}
+        {workspace === "cashier" && (
+          <p className="csh-identity">
+            <span>Cashier</span>
+            <span className="csh-test">Test mode · payments are not captured</span>
+          </p>
+        )}
+        <div className="svc-chrome">
+          {workspace === "cashier" && (
+            <button type="button" className="svc-desk-summary" aria-expanded={deskOpen} onClick={() => setDeskOpen((open) => !open)}>Desk</button>
+          )}
+          <div className="svc-chrome-body" hidden={workspace === "cashier" && !deskOpen}>
         <nav className="svc-roles" aria-label="Service role">
           {ROLES.map((row) => (
             <button
@@ -704,6 +716,8 @@ export default function ServiceShell({
             {serviceRead?.directAnswer ? ` Ask NAC: ${serviceRead.directAnswer}` : ""}
           </p>
         </details>
+          </div>
+        </div>
       </header>
       <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner">{demoMode ? demoBannerPrefix() : "TEST MODE — NOT LIVE RESTAURANT OPERATIONS. "}{banner}</p>
       {databaseMode && !devSession && hostedAuth ? (

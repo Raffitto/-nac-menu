@@ -38,7 +38,8 @@ test("a snapshotted bill shows the persisted amount", () => {
     [{ id: "line-1", name: "2 Eggs Any Style", price: 100, priceMinor: 10000, status: "queued", modifiers: [] }],
   );
   openBill();
-  expect(screen.getByText(/Persisted total 100 SAR/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /TOTAL 100 SAR/ })).toBeInTheDocument();
+  expect(screen.queryByText(/Persisted total/)).not.toBeInTheDocument();
   expect(screen.queryByText(RECONSTRUCTED_LIMIT)).not.toBeInTheDocument();
 });
 

@@ -45,7 +45,38 @@ function menuLines(menu) {
   return [];
 }
 
-export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role, menu = [], reload }) {
+function checkLabel(orderId) {
+  const tail = String(orderId || "").replace(/[^a-z0-9]/gi, "").slice(-4).toUpperCase();
+  return tail ? `Check ${tail}` : "No order yet";
+}
+
+function elapsedLabel(iso, now) {
+  const started = Date.parse(iso || "");
+  if (!Number.isFinite(started) || !Number.isFinite(now)) return "";
+  const mins = Math.max(0, Math.round((now - started) / 60000));
+  if (mins < 60) return `${mins}m`;
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+
+function ToolIcon({ d }) {
+  return (
+    <svg className="csh-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const TOOLS = {
+  print: "M6 9V4h12v5M6 18h12v-5H6zM6 14h12",
+  kitchen: "M8 4v6M12 4v6M16 4v6M6 10h12v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z",
+  void: "M6 7h12M9 7V5h6v2M8 7l1 13h6l1-13",
+  discount: "M5 12l7-7h5v5l-7 7zM16 8h.01",
+  notes: "M6 4h9l3 3v13H6zM15 4v4h4",
+  tags: "M4 12V6h6l8 8-6 6zM8 8h.01",
+  more: "M6 12h.01M12 12h.01M18 12h.01",
+};
+
+export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role, menu = [], reload, currentTime = Date.now() }) {
   const state = restaurant.state;
   const [sectionId, setSectionId] = useState(() => (
     (restaurant.state.tables || []).some((row) => sectionForTable(row) === "outdoor") ? "outdoor" : "indoor"
@@ -218,10 +249,14 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     }
   }
 
+  const totalLabel = money(Number.isFinite(dueMajor) ? dueMajor : bill?.total);
   const ticket = (
     <aside className="csh-ticket" aria-label="Bill ticket">
-      <p className="csh-kicker">DINE IN · {selected ? tableGroupLabel(state, selected.tableId) : "No table"}</p>
-      <p>{order ? `Order ${order.id}` : "No order yet"} · {selected ? guestName(state, selected.guestId) : ""}</p>
+      <header className="csh-ticket-head">
+        <p className="csh-kicker">{selected ? tableGroupLabel(state, selected.tableId) : "No table"}</p>
+        <p className="csh-guest">{selected ? guestName(state, selected.guestId) : ""}</p>
+        <p className="csh-ref">{order ? checkLabel(order.id) : "No order yet"}</p>
+      </header>
       <ul className="csh-lines">
         {(order?.items || []).map((item) => (
           <li key={item.id}>
@@ -230,10 +265,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
           </li>
         ))}
       </ul>
-      {Number.isInteger(bill?.vatMinor) && <p>Taxes {money(bill.vatMinor / 100)}</p>}
-      {bill?.amountProvenance === "snapshot" && Number.isInteger(bill.totalMinor) && <p>Persisted total {money(bill.totalMinor / 100)}.</p>}
-      {bill?.amountProvenance === "reconstructed" && bill.amountLimitation && <p>{bill.amountLimitation}</p>}
-      <p className="csh-total-label">TOTAL {money(Number.isFinite(bill?.total) ? bill.total : dueMajor)}</p>
+      <footer className="csh-ticket-foot">
+        {Number.isInteger(bill?.vatMinor) && <p>Tax {money(bill.vatMinor / 100)}</p>}
+        {bill?.amountProvenance === "reconstructed" && bill.amountLimitation && <p>{bill.amountLimitation}</p>}
+        {view === "bill" ? (
+          <button type="button" className="csh-total" onClick={() => { setView("pay"); setNotice(""); }}>
+            TOTAL {totalLabel}
+          </button>
+        ) : (
+          <p className="csh-total-label">Total {totalLabel}</p>
+        )}
+      </footer>
     </aside>
   );
 
@@ -254,19 +296,20 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 <button
                   key={table.id}
                   type="button"
+                  aria-label={`Table ${table.label}`}
                   className={`csh-tile ${occupied ? "is-occupied" : "is-open"}`}
                   onClick={() => setMenuTableId(occupied ? table.id : null)}
                 >
-                  <strong>Table {table.label}</strong>
-                  <span>{occupied ? guestName(state, session.guestId) : "Open"}</span>
-                  <span>{table.seats || table.maxSeats || ""}</span>
-                  {owner && <span>{owner}</span>}
+                  <span className="csh-num">{table.label}</span>
+                  <span className="csh-status">{occupied ? (guestName(state, session.guestId) || "Occupied") : "Open"}</span>
+                  <span className="csh-meta">{[occupied ? elapsedLabel(session.seatedAt, currentTime) : "", owner].filter(Boolean).join(" · ")}</span>
+                  <span className="csh-covers">{Number.isInteger(table.seats) ? table.seats : (Number.isInteger(table.maxSeats) ? table.maxSeats : "")}</span>
                 </button>
               );
             })}
           </div>
           {menuTableId && (
-            <div className="csh-popover" role="menu">
+            <div className="csh-menu" role="menu">
               <button type="button" onClick={() => openBillView(openSessions.find((row) => row.tableId === menuTableId))}>View Bill</button>
               <button type="button" onClick={printCheck}>Print Check</button>
               <button type="button" onClick={() => {
@@ -293,14 +336,14 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
           <section className="csh-main">
             {view === "bill" && (
               <>
-                <div className="csh-tools">
-                  <button type="button" onClick={printCheck}>Print</button>
-                  <button type="button" onClick={() => setNotice("Kitchen display is unchanged. No new ticket was sent.")}>Kitchen</button>
+                <div className="csh-tools" aria-label="Check tools">
+                  <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
+                  <button type="button" onClick={() => setNotice("Kitchen display is unchanged. No new ticket was sent.")}><ToolIcon d={TOOLS.kitchen} />Kitchen</button>
                   <button type="button" disabled={role !== "manager"} onClick={() => {
                     const line = order?.items?.find((item) => item.status !== "cancelled");
                     if (!line || !bill) return;
                     run("voidItem", { billId: bill.id, itemId: line.id, reason: "Manager void", idempotencyKey: `void:${line.id}` }, "Item voided. The line stays in the history and the bill stays unpaid.");
-                  }}>Void</button>
+                  }}><ToolIcon d={TOOLS.void} />Void</button>
                   <button type="button" disabled={!discount.permitted && role !== "cashier"} onClick={() => {
                     if (!bill) return;
                     if (role === "manager") {
@@ -308,15 +351,15 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     } else {
                       run("requestDiscount", { billId: bill.id, amount: 5, reason: "Guest courtesy", idempotencyKey: `request-5:${bill.id}` }, "Discount requested. A manager must approve it.");
                     }
-                  }}>Discount</button>
+                  }}><ToolIcon d={TOOLS.discount} />Discount</button>
                   <button type="button" onClick={() => {
                     const line = order?.items?.[0];
                     const note = window.prompt("Note for this check. It is not a charge.");
                     if (!line || !note) return;
                     setScreen((prev) => ({ ...prev, notes: { ...prev.notes, [line.id]: note } }));
-                  }}>Notes</button>
-                  <button type="button" onClick={() => setNotice("Tag saved on this screen. It is not a charge.")}>Tags</button>
-                  <button type="button" onClick={() => setNotice(state.developmentDatabase ? "Separate checks stay unpaid until simulated payments are recorded. No payment gateway is used." : SEPARATE_BILL_MESSAGE)}>More</button>
+                  }}><ToolIcon d={TOOLS.notes} />Notes</button>
+                  <button type="button" onClick={() => setNotice("Tag saved on this screen. It is not a charge.")}><ToolIcon d={TOOLS.tags} />Tags</button>
+                  <button type="button" onClick={() => setNotice(state.developmentDatabase ? "Separate checks stay unpaid until simulated payments are recorded. No payment gateway is used." : SEPARATE_BILL_MESSAGE)}><ToolIcon d={TOOLS.more} />More</button>
                 </div>
                 <label className="csh-search">Search products
                   <input value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -333,17 +376,14 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     </button>
                   ))}
                 </div>
-                {notice && <p role="status">{notice}</p>}
-                <button type="button" className="csh-total" onClick={() => { setView("pay"); setNotice(""); }}>
-                  TOTAL {money(Number.isFinite(dueMajor) ? dueMajor : bill?.total)}
-                </button>
+                {notice && <p className="csh-note" role="status">{notice}</p>}
               </>
             )}
             {view === "pay" && (
               <>
-                <button type="button" onClick={() => setView("bill")}>Back</button>
-                <h2>Payment methods</h2>
-                <p>TEST MODE. No payment is captured until Pay is confirmed.</p>
+                <button type="button" className="csh-back" onClick={() => setView("bill")}>Back</button>
+                <h2>Payment</h2>
+                <p className="csh-note">Test mode. Pay does not take a card or cash payment.</p>
                 <div className="csh-channels">
                   {PAYMENT_CHANNELS.map((channel) => (
                     <button key={channel.id} type="button" onClick={() => { setChannelId(channel.id); setCustom(""); }}>
@@ -353,7 +393,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 </div>
                 {channelId && !Number.isFinite(dueMajor) && <p>The amount is unavailable. Nothing was added.</p>}
                 {channelId && Number.isFinite(dueMajor) && (
-                  <div className="csh-popover" role="dialog" aria-label="Amount">
+                  <div className="csh-sheet" role="presentation">
+                  <div className="csh-sheet-card" role="dialog" aria-label="Amount">
                     <button type="button" onClick={() => chooseFull(PAYMENT_CHANNELS.find((row) => row.id === channelId))}>
                       {minorToAmount(remaining)} SAR
                     </button>
@@ -368,6 +409,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     {showTip && <input aria-label="Custom tip" inputMode="decimal" value={tip} onChange={(event) => setTip(event.target.value)} />}
                     <button type="button" onClick={() => chooseCustom(PAYMENT_CHANNELS.find((row) => row.id === channelId))}>Add amount</button>
                     <button type="button" onClick={() => setChannelId(null)}>Cancel</button>
+                  </div>
                   </div>
                 )}
                 <h3>To pay</h3>
