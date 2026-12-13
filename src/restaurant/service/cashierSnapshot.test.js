@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import CashierWorkspace from "./CashierWorkspace";
+import { defaultLayoutDocument } from "./layoutDocument";
+import { hostTables } from "./floorLayout";
 const { RECONSTRUCTED_LIMIT } = require("../priceSnapshot");
 
 function openBill() {
@@ -31,6 +33,38 @@ function renderCashier(bill, items) {
     />,
   );
 }
+
+test("cashier uses the same reception floor layout", () => {
+  const layoutDoc = defaultLayoutDocument();
+  const layout = layoutDoc.layouts[0];
+  const table = layout.tables.find((row) => row.label === "12");
+  const state = {
+    developmentDatabase: true,
+    sessions: [{ id: "session-1", status: "open", tableId: table.id, guestId: "guest-1" }],
+    tables: [{ id: table.id, label: "12", active: true, status: "occupied" }],
+    guests: [{ id: "guest-1", name: "Layla" }],
+    orders: [],
+    bills: [],
+    payments: [],
+    visits: [],
+    shifts: [],
+    adjustments: [],
+    reservations: [],
+  };
+  render(
+    <CashierWorkspace
+      restaurant={{ state }}
+      dispatch={() => ({ ok: false })}
+      screen={{ billRequests: {}, tenders: {}, notes: {} }}
+      setScreen={() => {}}
+      role="cashier"
+      layoutDoc={layoutDoc}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Indoor" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Table 12/ })).toBeInTheDocument();
+  expect(hostTables(layout, state).map((row) => row.label)).toEqual(layout.tables.map((row) => row.label));
+});
 
 test("a snapshotted bill shows the persisted amount", () => {
   renderCashier(

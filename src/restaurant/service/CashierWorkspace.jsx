@@ -2,16 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   addAllocation,
   allocationKey,
-  CASHIER_SECTIONS,
   canSubmitPayment,
   keypadDigit,
   minorToAmount,
   PAYMENT_CHANNELS,
   remainingMinor,
   removeAllocation,
-  sectionForTable,
   toMinor,
 } from "./cashierDesk";
+import FloorCanvas from "./FloorCanvas";
+import { activeLayout } from "./layoutDocument";
+import { hostTables } from "./floorLayout";
 import {
   discountExplanation,
   guestName,
@@ -50,14 +51,6 @@ function checkLabel(orderId) {
   return tail ? `Check ${tail}` : "No order yet";
 }
 
-function elapsedLabel(iso, now) {
-  const started = Date.parse(iso || "");
-  if (!Number.isFinite(started) || !Number.isFinite(now)) return "";
-  const mins = Math.max(0, Math.round((now - started) / 60000));
-  if (mins < 60) return `${mins}m`;
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
-}
-
 function ToolIcon({ d }) {
   return (
     <svg className="csh-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -76,11 +69,10 @@ const TOOLS = {
   more: "M6 12h.01M12 12h.01M18 12h.01",
 };
 
-export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role, menu = [], reload, currentTime = Date.now() }) {
+export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role, menu = [], reload, layoutDoc }) {
   const state = restaurant.state;
-  const [sectionId, setSectionId] = useState(() => (
-    (restaurant.state.tables || []).some((row) => sectionForTable(row) === "outdoor") ? "outdoor" : "indoor"
-  ));
+  const layout = layoutDoc ? activeLayout(layoutDoc) : null;
+  const floorTables = layout ? hostTables(layout, state) : null;
   const [view, setView] = useState("floor");
   const [selectedId, setSelectedId] = useState(null);
   const [menuTableId, setMenuTableId] = useState(null);
@@ -108,7 +100,6 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const dueMinor = Number.isFinite(dueMajor) ? Math.round(dueMajor * 100) : 0;
   const remaining = remainingMinor(dueMinor, allocations);
   const discount = discountExplanation(role);
-  const tables = (state.tables || []).filter((row) => row.active !== false && !row.removed && sectionForTable(row) === sectionId);
   const catalogue = menuLines(menu);
   const categories = useMemo(() => {
     const names = [...new Set(catalogue.map((row) => row.categoryName || "Menu"))];
@@ -287,27 +278,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             <h2>Tables</h2>
             {notice && <p role="status">{notice}</p>}
           </header>
-          <div className="csh-tiles">
-            {tables.map((table) => {
-              const session = openSessions.find((row) => row.tableId === table.id || (row.combinedTableIds || []).includes(table.id));
-              const occupied = Boolean(session);
-              const owner = screen.tableOwners?.[table.id];
-              return (
-                <button
-                  key={table.id}
-                  type="button"
-                  aria-label={`Table ${table.label}`}
-                  className={`csh-tile ${occupied ? "is-occupied" : "is-open"}`}
-                  onClick={() => setMenuTableId(occupied ? table.id : null)}
-                >
-                  <span className="csh-num">{table.label}</span>
-                  <span className="csh-status">{occupied ? (guestName(state, session.guestId) || "Occupied") : "Open"}</span>
-                  <span className="csh-meta">{[occupied ? elapsedLabel(session.seatedAt, currentTime) : "", owner].filter(Boolean).join(" · ")}</span>
-                  <span className="csh-covers">{Number.isInteger(table.seats) ? table.seats : (Number.isInteger(table.maxSeats) ? table.maxSeats : "")}</span>
-                </button>
-              );
-            })}
-          </div>
+          <FloorCanvas
+            state={state}
+            tables={floorTables || undefined}
+            zones={layout?.zones}
+            initialFit
+            onSelect={(label) => {
+              const table = (state.tables || []).find((row) => String(row.label) === String(label) && row.active !== false && !row.removed);
+              const session = table && openSessions.find((row) => row.tableId === table.id || (row.combinedTableIds || []).includes(table.id));
+              setMenuTableId(session ? table.id : null);
+            }}
+          />
           {menuTableId && (
             <div className="csh-menu" role="menu">
               <button type="button" onClick={() => openBillView(openSessions.find((row) => row.tableId === menuTableId))}>View Bill</button>
@@ -320,13 +301,6 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               }}>Change Table Owner</button>
             </div>
           )}
-          <nav className="csh-sections" aria-label="Floor sections">
-            {CASHIER_SECTIONS.map((section) => (
-              <button key={section.id} type="button" aria-pressed={sectionId === section.id} onClick={() => { setSectionId(section.id); setMenuTableId(null); }}>
-                {section.label}
-              </button>
-            ))}
-          </nav>
         </section>
       )}
 

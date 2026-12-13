@@ -2151,6 +2151,8 @@
 }
 .csh-floor, .csh-desk { flex: 1; min-height: 0; }
 .csh-floor { display: flex; flex-direction: column; }
+.csh-floor .kh-floor-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.csh-floor .kh-viewport { flex: 1; height: auto; min-height: 280px; }
 .csh-floor-bar { display: flex; align-items: baseline; gap: 12px; padding: 14px 16px 0; }
 .csh-floor-bar h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
 .csh-tiles {
