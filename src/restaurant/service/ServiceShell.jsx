@@ -204,7 +204,7 @@ export default function ServiceShell({
             },
           }).catch(() => {});
         }
-        const financial = action === "recordSimulatedPayment" || action === "pay" || action === "recordRefund";
+        const financial = action === "recordSimulatedPayment" || action === "settleSimulatedCheck" || action === "pay" || action === "recordRefund";
         const confirmed = result?.ok === true;
         setBanner(confirmed
           ? (success || "Saved in the local development database.")

@@ -6,7 +6,6 @@ import {
   canSubmitPayment,
   keypadDigit,
   minorToAmount,
-  paymentAlreadyRecorded,
   PAYMENT_CHANNELS,
   remainingMinor,
   removeAllocation,
@@ -168,40 +167,29 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     payLock.current = true;
     setSubmitting(true);
     setNotice("Waiting for confirmation. The bill is not closed yet.");
-    let beforePaid = Math.round(paid * 100);
+    const payload = {
+      billId: bill.id,
+      sessionId: selected.id,
+      allocations: allocations.map((row) => ({
+        amount: minorToAmount(row.amountMinor),
+        tender: row.tender,
+        idempotencyKey: allocationKey(bill.id, row),
+      })),
+    };
     try {
-      for (const row of allocations) {
-        const payload = {
-          billId: bill.id,
-          sessionId: selected.id,
-          amount: minorToAmount(row.amountMinor),
-          tender: row.tender,
-          idempotencyKey: allocationKey(bill.id, row),
-        };
-        let result = await run("recordSimulatedPayment", payload, "Simulated payment confirmed. The bill is not closed yet. No card was charged.");
-        if (!result?.ok && (result?.reason === "service_unavailable" || result?.reason === "timeout")) {
-          const fresh = reload ? await reload() : null;
-          const afterPaid = Math.round(paidToward(fresh?.state?.payments || [], bill.id) * 100);
-          if (paymentAlreadyRecorded(beforePaid, afterPaid, row.amountMinor)) {
-            beforePaid = afterPaid;
-            continue;
-          }
-          result = await run("recordSimulatedPayment", payload, "Simulated payment confirmed on retry. The bill is not closed yet.");
+      let result = await run("settleSimulatedCheck", payload, "Table updated. The payment was simulated.");
+      if (!result?.ok && (result?.reason === "service_unavailable" || result?.reason === "timeout")) {
+        const fresh = reload ? await reload() : null;
+        const session = (fresh?.state?.sessions || []).find((row) => row.id === selected.id);
+        const settled = session && session.status !== "open";
+        if (!settled) {
+          result = await run("settleSimulatedCheck", payload, "Table updated. The payment was simulated.");
+        } else {
+          result = { ok: true };
         }
-        if (!result?.ok) {
-          setNotice(`Not confirmed. ${result?.reason || "The payment was not recorded."} No payment was captured.`);
-          return;
-        }
-        beforePaid += row.amountMinor;
       }
-      const finalized = await run("finalizeBill", { billId: bill.id }, "Simulated balance settled. The table is not released yet.");
-      if (!finalized?.ok) {
-        setNotice(`Not confirmed. ${finalized?.reason || "The bill was not closed."}`);
-        return;
-      }
-      const closed = await run("closeTable", selected.id, "Table closed after simulated settlement. No payment was captured.");
-      if (!closed?.ok) {
-        setNotice(`Not confirmed. ${closed?.reason || "The table was not released."}`);
+      if (!result?.ok) {
+        setNotice(`Not confirmed. ${result?.reason || "The payment was not recorded."} No payment was captured.`);
         return;
       }
       writeDraft(bill.id, []);

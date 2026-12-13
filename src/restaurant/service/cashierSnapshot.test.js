@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import CashierWorkspace from "./CashierWorkspace";
 const { RECONSTRUCTED_LIMIT } = require("../priceSnapshot");
 
@@ -71,7 +71,7 @@ test("the catalogue object does not blank the cashier", () => {
   expect(screen.getByRole("button", { name: "Starters" })).toBeInTheDocument();
 });
 
-test("channel amounts stay on screen until Pay", () => {
+test("channel amounts stay on screen until Pay", async () => {
   const dispatch = jest.fn(() => ({ ok: false }));
   render(
     <CashierWorkspace
@@ -106,6 +106,16 @@ test("channel amounts stay on screen until Pay", () => {
   expect(dispatch).not.toHaveBeenCalled();
   expect(screen.getByText("Remaining 0.00 SAR")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Pay" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+  await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+  expect(dispatch.mock.calls[0][0]).toBe("settleSimulatedCheck");
+  expect(dispatch.mock.calls[0][1].allocations.map((row) => [row.tender, row.amount])).toEqual([
+    ["card", "40.00"],
+    ["card", "61.00"],
+  ]);
+  const keys = dispatch.mock.calls[0][1].allocations.map((row) => row.idempotencyKey);
+  expect(keys[0]).toContain("pay:");
+  expect(keys[0]).not.toBe(keys[1]);
 });
 
 test("a legacy bill identifies the reconstructed amount", () => {

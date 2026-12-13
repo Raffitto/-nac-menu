@@ -46,6 +46,7 @@ test("a closed session is not submitted and a payment is not queued", async () =
     setItem: (key, value) => storage.set(key, value),
   };
   expect(paymentMustNotQueue("recordSimulatedPayment")).toBe(true);
+  expect(paymentMustNotQueue("settleSimulatedCheck")).toBe(true);
   expect(queueInterruptedOrder(memory, {
     action: "recordSimulatedPayment",
     payload: {},

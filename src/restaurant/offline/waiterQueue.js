@@ -3,6 +3,7 @@ import { createOrderOutbox, loadOrderOutbox, saveOrderOutbox } from "./outbox";
 const PAYMENT_ACTIONS = new Set([
   "pay",
   "recordSimulatedPayment",
+  "settleSimulatedCheck",
   "recordRefund",
   "recordDrawer",
   "discountBill",

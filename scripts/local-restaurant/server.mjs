@@ -2037,6 +2037,40 @@ async function act(client, email, action, payload, branchId, role, session = nul
     )).rows[0];
     return { ok: true, paymentCaptured: false, testMode: true, payment: row };
   }
+  if (action === "settleSimulatedCheck") {
+    const body = payload || {};
+    const allocations = Array.isArray(body.allocations) ? body.allocations : [];
+    if (!allocations.length) throw new Error("amount_invalid");
+    const bill = (await client.query(
+      `select id, session_id from restaurant_bills
+       where id = $1 or (session_id = $1 and status = 'open' and finalized_at is null)
+       order by case when id = $1 then 0 else 1 end, created_at desc
+       limit 1`,
+      [body.billId || body.sessionId],
+    )).rows[0];
+    if (!bill) throw new Error("bill_not_found");
+    for (const row of allocations) {
+      const method = row.tender === "cash" ? "cash" : row.tender === "card" ? "card" : row.tender === "transfer" || row.tender === "other" ? "other" : null;
+      if (!method) throw new Error("tender_not_configured");
+      const amountMinor = decimalToMinor(row.amount);
+      if (amountMinor == null || amountMinor <= 0) throw new Error("amount_invalid");
+      if (!row.idempotencyKey) throw new Error("idempotency_key_required");
+      await client.query(
+        "select id from restaurant_record_simulated_payment($1, $2, $3, $4)",
+        [bill.id, method, amountMinor, row.idempotencyKey],
+      );
+    }
+    await client.query("select id from restaurant_finalize_simulated_bill($1)", [bill.id]);
+    const sessionId = body.sessionId || bill.session_id;
+    const open = (await client.query(
+      "select status from restaurant_sessions where id = $1",
+      [sessionId],
+    )).rows[0];
+    if (open?.status === "open") {
+      await client.query("select restaurant_close_paid($1)", [sessionId]);
+    }
+    return { ok: true, paymentCaptured: false, testMode: true };
+  }
   if (action === "recordRefund" || action === "recordDrawer") {
     const body = payload || {};
     const tender = body.tender === "card" ? "card" : body.tender === "guest_digital" || body.tender === "transfer" || body.tender === "other" ? "guest_digital" : body.tender === "cash" ? "cash" : null;
@@ -3057,7 +3091,7 @@ export async function handleNodeRequest(req, res) {
     send(res, 404, { ok: false, reason: "not_found" });
   } catch (error) {
     const reason = reasonFrom(error);
-    const financial = body?.action === "recordSimulatedPayment" || body?.action === "recordRefund" || body?.action === "recordDrawer";
+    const financial = body?.action === "recordSimulatedPayment" || body?.action === "settleSimulatedCheck" || body?.action === "recordRefund" || body?.action === "recordDrawer";
     if (financial && staffSession && paymentRejectionAudited(reason)) {
       const payload = body.payload || {};
       const amount = payload.amount == null ? "" : ` Amount ${payload.amount} SAR.`;
