@@ -160,10 +160,12 @@ export default function ServiceShell({
   function dispatch(action, payload, success) {
     if (databaseMode) {
       return devAct(action, payload, revisionRef.current).then((result) => {
-        if (result?.state) {
-          revisionRef.current = result.revision ?? result.state.revision ?? revisionRef.current;
-          setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+        if (Number.isInteger(result?.revision) || Number.isInteger(result?.state?.revision)) {
+          revisionRef.current = result.revision ?? result.state?.revision ?? revisionRef.current;
           setRevision(revisionRef.current);
+        }
+        if (result?.state) {
+          setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
         }
         if (result?.ok && (action === "saveDraft" || action === "holdDrafts")) {
           window.sessionStorage.removeItem("nac-unconfirmed-draft");
@@ -222,10 +224,12 @@ export default function ServiceShell({
 
   function managerAct(action, payload, success) {
     return devManagerAct(action, payload).then((result) => {
-      if (result?.state) {
-        revisionRef.current = result.revision ?? result.state.revision ?? revisionRef.current;
-        setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+      if (Number.isInteger(result?.revision) || Number.isInteger(result?.state?.revision)) {
+        revisionRef.current = result.revision ?? result.state?.revision ?? revisionRef.current;
         setRevision(revisionRef.current);
+      }
+      if (result?.state) {
+        setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
       }
       setBanner(result?.ok
         ? (success || "Manager approval saved. The cashier session was not changed.")

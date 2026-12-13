@@ -16,6 +16,7 @@ import { EGG_PREPARATIONS, splitDraftInstructions, validateOrderLine } from "./o
 import { verifySupabaseAccessToken } from "./hostedAuth.mjs";
 import { selectStaffGrant } from "./staffGrant.mjs";
 import { restaurantPoolConfig } from "./databaseTls.mjs";
+import { actionNeedsFullSnapshot, loadSnapshotBundle } from "./snapshotBundle.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/publishedCatalogue.js";
 import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
@@ -724,123 +725,37 @@ function reasonFrom(error) {
 }
 
 async function snapshot(client, branchId) {
-  const tables = (await client.query(
-    `select t.id, t.branch_id, t.label, t.active, t.removed_at, t.hold, t.verified_seats, t.min_party_size,
-            s.id as session_id, s.status as session_status,
-            r.id as reservation_id, r.status as reservation_status
-     from restaurant_tables t
-     left join restaurant_sessions s on s.table_id = t.id and s.status = 'open'
-     left join restaurant_reservations r on r.table_id = t.id and r.status in ('booked','arrived','seated')
-       and (r.status = 'seated' or r.service_date is null or r.service_date <= public.restaurant_business_date(t.branch_id))
-     where t.branch_id = $1`,
-    [branchId],
-  )).rows;
-  const joined = (await client.query(
-    `select st.table_id, st.session_id, st.relationship
-     from restaurant_session_tables st
-     join restaurant_sessions s on s.id = st.session_id
-     where s.branch_id = $1 and s.status = 'open'`,
-    [branchId],
-  )).rows;
-  const guests = (await client.query(
-    `select id, branch_id, name, phone, allergies, preferences, notes, vip, dietary, seating_preference
-     from restaurant_guests where branch_id = $1 and retired_at is null`,
-    [branchId],
-  )).rows;
-  const reservations = (await client.query(
-    `select id, branch_id, guest_id, party_size, to_char(service_date, 'YYYY-MM-DD') as service_date, service_time, status, table_id, revision, source, duration_minutes
-     from restaurant_reservations where branch_id = $1 order by service_time nulls last, created_at`,
-    [branchId],
-  )).rows;
-  const sessions = (await client.query(
-    `select s.id, s.branch_id, s.reservation_id, s.table_id, s.status, s.revision, s.created_at, r.guest_id
-     from restaurant_sessions s
-     left join restaurant_reservations r on r.id = s.reservation_id
-     where s.branch_id = $1`,
-    [branchId],
-  )).rows;
-  const orders = (await client.query(
-    `select id, session_id, branch_id, status from restaurant_orders where branch_id = $1`,
-    [branchId],
-  )).rows;
-  const items = (await client.query(
-    `select id, order_id, item_name, quantity, note, allergy_alert, status, status_at, modifier_ids,
-            catalogue_item_id, base_unit_minor, modifier_snapshot, unit_minor, line_minor, currency,
-            tax_minor, priced_at, station_id, station_code, station_name, course, course_source
-     from restaurant_order_items where branch_id = $1`,
-    [branchId],
-  )).rows;
-  const stageRows = (await client.query(
-    `select order_item_id, position, station_code, task, status
-     from restaurant_preparation_stages where branch_id = $1 order by position`,
-    [branchId],
-  )).rows;
+  const loaded = await loadSnapshotBundle(client, branchId);
+  const tables = loaded.tables;
+  const joined = loaded.joined;
+  const guests = loaded.guests;
+  const reservations = loaded.reservations;
+  const sessions = loaded.sessions;
+  const orders = loaded.orders;
+  const items = loaded.items;
   const stagesByItem = new Map();
-  stageRows.forEach((stage) => {
+  loaded.stages.forEach((stage) => {
     const list = stagesByItem.get(stage.order_item_id) || [];
     list.push(stage);
     stagesByItem.set(stage.order_item_id, list);
   });
-  let handoffsByItem = new Map();
-  if (await relationExists(client, "restaurant_affogato_handoffs")) {
-    const handoffRows = (await client.query(
-      `select order_item_id, confirmed, confirmed_by_role, confirmed_at, event
-       from restaurant_affogato_handoffs where branch_id = $1`,
-      [branchId],
-    )).rows;
-    handoffsByItem = new Map(handoffRows.map((row) => [row.order_item_id, handoffFromDbRow(row)]));
-  }
-  const stations = (await client.query(
-    `select id, code, name, active from restaurant_stations where branch_id = $1 order by name`,
-    [branchId],
-  )).rows;
-  const itemStations = (await client.query(
-    `select a.catalogue_item_id, a.station_id, s.code, s.name
-     from restaurant_item_stations a
-     join restaurant_stations s on s.id = a.station_id
-     where a.branch_id = $1`,
-    [branchId],
-  )).rows;
-  const bills = (await client.query(
-    `select id, session_id, branch_id, status, tax_treatment, taxable_minor, vat_minor, gross_minor, finalized_at
-     from restaurant_bills where branch_id = $1`,
-    [branchId],
-  )).rows;
-  const payments = (await client.query(
-    `select id, bill_id, method, amount_minor, actor_email, created_at
-     from restaurant_payments where branch_id = $1 order by created_at`,
-    [branchId],
-  )).rows;
-  const shifts = (await client.query(
-    `select id, status, opening_float_minor, expected_cash_minor, counted_cash_minor, variance_minor, detail, opened_by, closed_at
-     from restaurant_shifts where branch_id = $1 order by opened_at desc limit 5`,
-    [branchId],
-  )).rows;
-  const drawer = (await client.query(
-    `select id, kind, tender, amount_minor, reason, actor_email, payment_id, session_id, created_at
-     from restaurant_drawer_entries where branch_id = $1 order by created_at desc limit 40`,
-    [branchId],
-  )).rows;
-  const incidents = (await client.query(
-    `select id, kind, actor_email, entity_type, entity_id, reason, resolution, created_at, resolved_at
-     from restaurant_incidents where branch_id = $1 order by created_at desc limit 40`,
-    [branchId],
-  )).rows;
-  const taxSetting = (await client.query(
-    `select treatment, rate_numerator, rate_denominator, source_note
-     from restaurant_tax_settings where branch_id = $1`,
-    [branchId],
-  )).rows[0] || null;
-  const waitlist = (await client.query(
-    `select id, name, party_size, status, estimate_note, priority from restaurant_waitlist
-     where branch_id = $1 and status = 'waiting' order by created_at`,
-    [branchId],
-  )).rows;
-  const layouts = (await client.query(
-    `select id, name, status, document, revision from restaurant_floor_layouts
-     where branch_id = $1 order by created_at desc`,
-    [branchId],
-  )).rows;
+  const handoffsByItem = new Map(loaded.handoffs.map((row) => [row.order_item_id, handoffFromDbRow(row)]));
+  const stations = loaded.stations;
+  const itemStations = loaded.itemStations;
+  const bills = loaded.bills;
+  const payments = loaded.payments;
+  const shifts = loaded.shifts;
+  const drawer = loaded.drawer;
+  const incidents = loaded.incidents;
+  const taxSetting = loaded.taxSetting;
+  const waitlist = loaded.waitlist;
+  const layouts = loaded.layouts;
+  const drafts = loaded.drafts;
+  const adjustments = loaded.adjustments;
+  const version = loaded.revision;
+  const canContact = loaded.canContact;
+  const guestOrdersPending = loaded.guestOrdersPending;
+
 function sessionMinor(sessionId) {
     const orderIds = new Set(orders.filter((row) => row.session_id === sessionId).map((row) => row.id));
     const lines = items.filter((item) => orderIds.has(item.order_id) && item.status !== "cancelled");
@@ -881,21 +796,6 @@ function sessionMinor(sessionId) {
       .reduce((sum, row) => sum + row.amount_minor, 0);
     return Math.max(0, base - discounted - itemDiscounts - paid) / 100;
   }
-  const drafts = (await client.query(
-    `select id, session_id, client_key, item_id, item_name, quantity, modifier_ids, instructions, course, held, unit_minor, seat_number
-     from restaurant_waiter_drafts where branch_id = $1`,
-    [branchId],
-  )).rows;
-  const adjustments = (await client.query(
-      `select id, bill_id, session_id, kind, item_id, basis, amount_minor, parts, reason, actor_email, idempotency_key, check_bill_id
-     from restaurant_adjustments where branch_id = $1 order by created_at`,
-    [branchId],
-  )).rows;
-  const version = (await client.query(
-    "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
-    [branchId],
-  )).rows[0].revision;
-  const canContact = (await client.query("select public.restaurant_can($1, 'guest_contact') as ok", [branchId])).rows[0].ok;
   const joinedByTable = new Map(joined.filter((row) => row.relationship === "joined").map((row) => [row.table_id, row.session_id]));
   const primaryBySession = new Map(joined.filter((row) => row.relationship === "primary").map((row) => [row.session_id, row.table_id]));
 
@@ -908,13 +808,6 @@ function sessionMinor(sessionId) {
     return "open";
   }
 
-  const guestOrdersPending = (await client.query(
-    `select count(*)::int as count
-     from restaurant_guest_baskets b
-     join restaurant_guest_access a on a.id = b.access_id
-     where a.branch_id = $1 and b.status = 'pending_staff' and a.revoked_at is null`,
-    [branchId],
-  )).rows[0].count;
   const state = {
     developmentDatabase: true,
     guestOrdersPending,
@@ -3148,6 +3041,13 @@ export async function handleNodeRequest(req, res) {
         }
         const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role, session);
         if (acted?.ok !== false) await publishFromAction(client, session, body.action, body.payload, acted);
+        if (!actionNeedsFullSnapshot(body.action) && acted?.ok !== false) {
+          const revision = (await client.query(
+            "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
+            [session.branchId],
+          )).rows[0].revision;
+          return { ...acted, revision };
+        }
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
       });
