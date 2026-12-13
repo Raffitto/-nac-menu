@@ -336,7 +336,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     </button>
                   ))}
                 </div>
-                {channelId && (
+                {channelId && !Number.isFinite(dueMajor) && <p>The amount is unavailable. Nothing was added.</p>}
+                {channelId && Number.isFinite(dueMajor) && (
                   <div className="csh-popover" role="dialog" aria-label="Amount">
                     <button type="button" onClick={() => chooseFull(PAYMENT_CHANNELS.find((row) => row.id === channelId))}>
                       {minorToAmount(remaining)} SAR
@@ -366,7 +367,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     </li>
                   ))}
                 </ul>
-                <p>Remaining {minorToAmount(remaining)} SAR</p>
+                <p>Remaining {Number.isFinite(dueMajor) ? `${minorToAmount(remaining)} SAR` : "unavailable"}</p>
                 {notice && <p role="status">{notice}</p>}
                 <button type="button" className="csh-total" disabled={!canSubmitPayment(dueMinor, allocations, submitting)} onClick={submitPayment}>
                   {submitting ? "Confirming" : "Pay"}

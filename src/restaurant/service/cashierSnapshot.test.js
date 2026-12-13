@@ -118,6 +118,19 @@ test("channel amounts stay on screen until Pay", async () => {
   expect(keys[0]).not.toBe(keys[1]);
 });
 
+test("an unpriced check does not show a zero balance", () => {
+  renderCashier(
+    { id: "bill-1", sessionId: "session-1", status: "open", total: null, outstanding: null, amountProvenance: "unavailable", paid: false },
+    [{ id: "line-1", name: "Olives", price: null, status: "served", modifiers: [] }],
+  );
+  openBill();
+  fireEvent.click(screen.getByRole("button", { name: /TOTAL/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Mada" }));
+  expect(screen.getByText("Remaining unavailable")).toBeInTheDocument();
+  expect(screen.getByText("The amount is unavailable. Nothing was added.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Pay" })).toBeDisabled();
+});
+
 test("a legacy bill identifies the reconstructed amount", () => {
   renderCashier(
     { id: "bill-1", sessionId: "session-1", status: "open", total: 100, totalMinor: 10000, outstanding: 100, amountProvenance: "reconstructed", amountLimitation: RECONSTRUCTED_LIMIT, paid: false },
