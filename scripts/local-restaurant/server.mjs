@@ -782,15 +782,13 @@ async function snapshot(client, branchId) {
     stagesByItem.set(stage.order_item_id, list);
   });
   let handoffsByItem = new Map();
-  try {
+  if (await relationExists(client, "restaurant_affogato_handoffs")) {
     const handoffRows = (await client.query(
       `select order_item_id, confirmed, confirmed_by_role, confirmed_at, event
        from restaurant_affogato_handoffs where branch_id = $1`,
       [branchId],
     )).rows;
     handoffsByItem = new Map(handoffRows.map((row) => [row.order_item_id, handoffFromDbRow(row)]));
-  } catch (error) {
-    if (error?.code !== "42P01") throw error;
   }
   const stations = (await client.query(
     `select id, code, name, active from restaurant_stations where branch_id = $1 order by name`,
@@ -1164,18 +1162,19 @@ async function ensurePreparationStages(client, branchId, orderId, clientKey, kno
   );
 }
 
+async function relationExists(client, tableName) {
+  const row = (await client.query("select to_regclass($1) as rel", [`public.${tableName}`])).rows[0];
+  return Boolean(row?.rel);
+}
+
 async function loadAffogatoHandoff(client, itemId, branchId) {
-  try {
-    const row = (await client.query(
-      `select order_item_id, confirmed, confirmed_by_role, confirmed_at, event
-       from restaurant_affogato_handoffs where order_item_id = $1 and branch_id = $2`,
-      [itemId, branchId],
-    )).rows[0];
-    return handoffFromDbRow(row);
-  } catch (error) {
-    if (error?.code === "42P01") return null;
-    throw error;
-  }
+  if (!(await relationExists(client, "restaurant_affogato_handoffs"))) return null;
+  const row = (await client.query(
+    `select order_item_id, confirmed, confirmed_by_role, confirmed_at, event
+     from restaurant_affogato_handoffs where order_item_id = $1 and branch_id = $2`,
+    [itemId, branchId],
+  )).rows[0];
+  return handoffFromDbRow(row);
 }
 
 const ITEM_STATUS_RANK = Object.freeze({
