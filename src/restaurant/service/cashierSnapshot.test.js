@@ -1,6 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import CashierWorkspace from "./CashierWorkspace";
 const { RECONSTRUCTED_LIMIT } = require("../priceSnapshot");
+
+function openBill() {
+  fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
+  fireEvent.click(screen.getByRole("button", { name: "View Bill" }));
+}
 
 function renderCashier(bill, items) {
   render(
@@ -32,8 +37,46 @@ test("a snapshotted bill shows the persisted amount", () => {
     { id: "bill-1", sessionId: "session-1", status: "open", total: 100, totalMinor: 10000, outstanding: 100, amountProvenance: "snapshot", paid: false },
     [{ id: "line-1", name: "2 Eggs Any Style", price: 100, priceMinor: 10000, status: "queued", modifiers: [] }],
   );
+  openBill();
   expect(screen.getByText(/Persisted total 100 SAR/)).toBeInTheDocument();
   expect(screen.queryByText(RECONSTRUCTED_LIMIT)).not.toBeInTheDocument();
+});
+
+test("channel amounts stay on screen until Pay", () => {
+  const dispatch = jest.fn(() => ({ ok: false }));
+  render(
+    <CashierWorkspace
+      restaurant={{
+        state: {
+          developmentDatabase: true,
+          sessions: [{ id: "session-1", status: "open", tableId: "khobar:12", guestId: "guest-1" }],
+          tables: [{ id: "khobar:12", label: "12" }],
+          guests: [{ id: "guest-1", name: "Eggs Check" }],
+          orders: [{ id: "order-1", sessionId: "session-1", items: [{ id: "line-1", name: "Olives", price: 101, status: "served", modifiers: [] }] }],
+          bills: [{ id: "bill-1", sessionId: "session-1", status: "open", total: 101, totalMinor: 10100, outstanding: 101, amountProvenance: "snapshot", paid: false }],
+          payments: [],
+          visits: [],
+          shifts: [],
+          adjustments: [],
+        },
+      }}
+      dispatch={dispatch}
+      screen={{ billRequests: {}, tenders: {}, notes: {} }}
+      setScreen={() => {}}
+      role="cashier"
+    />,
+  );
+  openBill();
+  fireEvent.click(screen.getByRole("button", { name: /TOTAL/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Mastercard" }));
+  fireEvent.click(screen.getByRole("button", { name: "4" }));
+  fireEvent.click(screen.getByRole("button", { name: "0" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add amount" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mada" }));
+  fireEvent.click(screen.getByRole("button", { name: /61\.00 SAR/ }));
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(screen.getByText("Remaining 0.00 SAR")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Pay" })).toBeEnabled();
 });
 
 test("a legacy bill identifies the reconstructed amount", () => {
@@ -41,5 +84,6 @@ test("a legacy bill identifies the reconstructed amount", () => {
     { id: "bill-1", sessionId: "session-1", status: "open", total: 100, totalMinor: 10000, outstanding: 100, amountProvenance: "reconstructed", amountLimitation: RECONSTRUCTED_LIMIT, paid: false },
     [{ id: "line-1", name: "2 Eggs Any Style", price: 100, status: "queued", modifiers: [] }],
   );
+  openBill();
   expect(screen.getByText(RECONSTRUCTED_LIMIT)).toBeInTheDocument();
 });

@@ -539,6 +539,14 @@ export default function ServiceShell({
     layoutStorage,
     layoutDoc,
     onEditFloor: canEditFloor && !editing ? () => setEditing(true) : null,
+    reload: databaseMode ? () => devState().then((data) => {
+      if (data?.state) {
+        revisionRef.current = data.revision ?? data.state.revision ?? revisionRef.current;
+        setRestaurant((prev) => ({ ...prev, state: data.state, menu: prev.menu }));
+        setRevision(revisionRef.current);
+      }
+      return data;
+    }) : async () => ({ ok: true, state: restaurant.state }),
   };
 
   if (pilotClosed) {
