@@ -3,6 +3,14 @@
  */
 
 import Papa from "papaparse";
+import { extractDocxText } from "../../../../platform/documents/docxText";
+import { readUntrustedSheets } from "../../../../platform/spreadsheet/readUntrustedWorkbook";
+import {
+  documentLimitMessage,
+  documentTooLarge,
+  MAX_PDF_PAGES,
+  pdfReadOptions,
+} from "../../../../restaurant/security/documentBoundary";
 import {
   createIntermediate,
   textLinesToMatrix,
@@ -56,15 +64,13 @@ async function readXlsxMatrix(file) {
     typeof file.arrayBuffer === "function"
       ? await file.arrayBuffer()
       : file.buffer || file.content;
-  const XLSX = await import("xlsx");
-  const workbook = XLSX.read(buffer, { type: "array" });
-  const sections = workbook.SheetNames.map((sheetName) => {
-    const sheet = workbook.Sheets[sheetName];
-    const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+  const sheets = await readUntrustedSheets(buffer);
+  const sections = sheets.map((sheet) => {
+    const matrix = sheet.matrix;
     const lines = matrix
       .map((row) => (Array.isArray(row) ? row.map(String).filter(Boolean).join(" | ") : ""))
       .filter(Boolean);
-    return { id: sheetName, label: sheetName, matrix, lines };
+    return { id: sheet.name, label: sheet.name, matrix, lines };
   });
   const primary = sections[0]?.matrix || [];
   const text = sections.map((s) => `[${s.label}]\n${s.lines.join("\n")}`).join("\n\n");
@@ -79,20 +85,22 @@ async function readPdfText(file) {
 
   let pdfjs;
   try {
-    pdfjs = await import("pdfjs-dist/build/pdf");
-    const worker = await import("pdfjs-dist/build/pdf.worker.entry");
-    pdfjs.GlobalWorkerOptions.workerSrc = worker;
+    pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   } catch (err) {
     throw new Error(
       `PDF text extraction unavailable (${err?.message || "pdfjs-dist not loaded"}). Re-export as XLSX/CSV or install pdfjs-dist.`,
     );
   }
 
-  const loadingTask = pdfjs.getDocument({ data: buffer });
+  const loadingTask = pdfjs.getDocument({
+    ...pdfReadOptions(buffer),
+    disableWorker: true,
+  });
   const doc = await loadingTask.promise;
   const pageTexts = [];
+  const pageLimit = Math.min(doc.numPages, MAX_PDF_PAGES);
 
-  for (let pageNum = 1; pageNum <= doc.numPages; pageNum += 1) {
+  for (let pageNum = 1; pageNum <= pageLimit; pageNum += 1) {
     const page = await doc.getPage(pageNum);
     const content = await page.getTextContent();
     const line = content.items
@@ -120,10 +128,10 @@ async function readPdfText(file) {
     sections: sections.length
       ? sections
       : [{ id: "pdf", label: "PDF text", lines: text.split(/\r?\n/).filter(Boolean), matrix }],
-    adapterWarnings:
-      matrix.length < 3
-        ? ["PDF table structure weak — using text line heuristics."]
-        : [],
+    adapterWarnings: [
+      ...(matrix.length < 3 ? ["PDF table structure weak — using text line heuristics."] : []),
+      ...(doc.numPages > pageLimit ? [`Only the first ${MAX_PDF_PAGES} pages were read.`] : []),
+    ],
   };
 }
 
@@ -133,19 +141,9 @@ async function readDocxText(file) {
       ? await file.arrayBuffer()
       : file.buffer || file.content;
 
-  let mammoth;
-  try {
-    mammoth = await import("mammoth");
-  } catch (err) {
-    throw new Error(
-      `DOCX extraction unavailable (${err?.message || "mammoth not loaded"}). Save as PDF/XLSX or install mammoth.`,
-    );
-  }
-
   const nodeBuffer = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  const result = await mammoth.extractRawText({ buffer: nodeBuffer });
-  const text = String(result.value || "").trim();
-  const warnings = (result.messages || []).map((m) => m.message).filter(Boolean);
+  const text = await extractDocxText(nodeBuffer);
+  const warnings = [];
   const matrix = textLinesToMatrix(text.split(/\r?\n/));
 
   return {
@@ -172,6 +170,12 @@ export async function parseUploadedFile(file, metadata = {}) {
       error: `Unsupported file type ".${extension}". Use XLSX, CSV, PDF, DOCX, or TXT.`,
       intermediate: null,
     };
+  }
+
+  const declaredSize = Number(file?.size);
+  const bufferSize = file?.buffer?.byteLength || file?.content?.byteLength || file?.content?.length;
+  if (documentTooLarge(declaredSize) || documentTooLarge(bufferSize)) {
+    return { ok: false, error: documentLimitMessage(), intermediate: null };
   }
 
   try {

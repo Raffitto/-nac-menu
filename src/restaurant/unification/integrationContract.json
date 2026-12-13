@@ -1,0 +1,30 @@
+{
+  "contract": "nac-os-restaurant-operational",
+  "version": "7.0.0",
+  "branch": "feature/nac-os-4-guest",
+  "baseCommit": "4ff384bfbdba9ee7111d4d160c1f82df814cb793",
+  "workCommit": "2306350b5babd330b2c39673ea32e262ae9fb696",
+  "workCommitAvailable": false,
+  "appliedToProduction": false,
+  "sources": {
+    "restaurant_simulated": { "recognizedRevenue": false, "testMode": true, "foodics": false },
+    "restaurant_operational": { "recognizedRevenue": false, "testMode": false, "foodics": false },
+    "foodics_historical": { "recognizedRevenue": false, "testMode": false, "foodics": true },
+    "refund": { "recognizedRevenue": false, "originalPreserved": true },
+    "reversal": { "recognizedRevenue": false, "originalPreserved": true }
+  },
+  "entities": {
+    "tenant": { "table": "restaurant_tenants", "id": "id", "required": ["id", "name"] },
+    "branchTenant": { "table": "restaurant_branch_tenants", "id": "branch_id", "required": ["branch_id", "tenant_id"] },
+    "staffGrant": { "table": "restaurant_staff_grants", "id": "email", "required": ["email", "branch_id", "role", "granted_at"] },
+    "servicePin": { "table": "restaurant_service_pins", "id": "employee_id", "required": ["employee_id", "branch_id", "role", "pin_hash", "tenant_id"] },
+    "serviceSession": { "table": "restaurant_service_sessions", "id": "token_hash", "required": ["token_hash", "employee_id", "branch_id", "role", "audience", "mfa_verified", "expires_at"] },
+    "diningSession": { "table": "restaurant_sessions", "id": "id", "required": ["id", "branch_id", "table_id", "status", "created_at"] },
+    "order": { "table": "restaurant_orders", "id": "id", "required": ["id", "session_id", "branch_id", "status", "created_at"] },
+    "orderLine": { "table": "restaurant_order_items", "id": "id", "required": ["id", "order_id", "branch_id", "catalogue_item_id", "quantity", "line_minor", "client_key", "priced_at", "status"] },
+    "bill": { "table": "restaurant_bills", "id": "id", "required": ["id", "session_id", "branch_id", "status", "tenant_id", "gross_minor", "vat_minor", "taxable_minor"] },
+    "payment": { "table": "restaurant_payments", "id": "id", "required": ["id", "bill_id", "branch_id", "amount_minor", "test_mode", "idempotency_key", "tenant_id", "created_at"] },
+    "drawer": { "table": "restaurant_drawer_entries", "id": "id", "required": ["id", "branch_id", "kind", "amount_minor", "reverses_entry_id", "created_at"] },
+    "audit": { "table": "restaurant_audit_events", "id": "id", "required": ["id", "branch_id", "action", "entity_id", "detail", "created_at", "tenant_id"] }
+  }
+}

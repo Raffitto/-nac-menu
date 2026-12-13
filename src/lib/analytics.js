@@ -32,21 +32,38 @@ export function getSessionId() {
   return getOrCreateSessionId();
 }
 
+export function createSecureSessionId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    const id = crypto.randomUUID();
+    if (typeof id === "string" && id.length > 0) return id;
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return null;
+}
+
 function getOrCreateSessionId() {
   if (isReviewQrVisit()) return getMenuSessionIdOptional();
   try {
-    let id = localStorage.getItem(SESSION_KEY);
-    if (!id) {
-      id =
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `nac-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-      localStorage.setItem(SESSION_KEY, id);
-    }
-    return id;
+    const existing = localStorage.getItem(SESSION_KEY);
+    if (existing) return existing;
   } catch {
-    return `session-${Date.now()}`;
+    /* storage can be unavailable; a new id still must not be a timestamp */
   }
+  const id = createSecureSessionId();
+  if (!id) return null;
+  try {
+    localStorage.setItem(SESSION_KEY, id);
+  } catch {
+    /* the id is still unguessable for this call */
+  }
+  return id;
 }
 
 /**
@@ -119,6 +136,7 @@ export function trackEvent(payload) {
 
   markMenuActivity();
   const session_id = getOrCreateSessionId();
+  if (!session_id) return;
   const branch_id = payload.branch_id ?? DEFAULT_BRANCH_ID;
 
   const baseMetadata = {

@@ -4,6 +4,7 @@ import { KeyRound, CheckCircle2, AlertTriangle } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import {
   hydrateRecoverySession,
+  requestPasswordResetEmail,
   updatePasswordFromRecovery,
   passwordsMatch,
 } from "../../lib/passwordRecovery";
@@ -24,6 +25,8 @@ export default function ResetPasswordView() {
   const [error, setError] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [retryEmail, setRetryEmail] = useState("");
+  const [retrySent, setRetrySent] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -119,8 +122,43 @@ export default function ResetPasswordView() {
               <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
               {error}
             </p>
-            <button type="button" className="nac-filter-action" onClick={goToAdminLogin} style={{ marginTop: "1rem" }}>
-              Back to admin login
+            <form
+              onSubmit={async (event) => {
+                event.preventDefault();
+                setBusy(true);
+                setRetrySent(false);
+                const result = await requestPasswordResetEmail(supabase, retryEmail);
+                setBusy(false);
+                if (!result.ok) {
+                  setError(result.error);
+                  return;
+                }
+                setRetrySent(true);
+              }}
+              style={{ marginTop: "1rem" }}
+            >
+              <label style={{ display: "block", marginBottom: "0.75rem" }}>
+                <span style={{ fontSize: "0.75rem", color: "rgba(249,249,247,0.5)" }}>Email for a new link</span>
+                <input
+                  type="email"
+                  value={retryEmail}
+                  onChange={(event) => setRetryEmail(event.target.value)}
+                  required
+                  autoComplete="email"
+                  style={inputStyle}
+                />
+              </label>
+              <button type="submit" className="nac-filter-action" disabled={busy} style={{ width: "100%" }}>
+                {busy ? "Sending…" : "Send a new reset link"}
+              </button>
+              {retrySent && (
+                <p style={{ color: "#4ecdc4", marginTop: "0.75rem" }}>
+                  Reset link sent. Check your inbox and junk folder.
+                </p>
+              )}
+            </form>
+            <button type="button" className="nac-auth-forgot-link" onClick={goToAdminLogin} style={{ marginTop: "0.75rem" }}>
+              Back to sign in
             </button>
           </>
         )}

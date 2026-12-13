@@ -75,7 +75,21 @@ describe("resolveRootAppKind routing", () => {
     expect(resolveRootAppKind({ pathname: "/", platformMode: "admin" })).toBe("admin");
   });
 
-  test("/reset-password is unaffected in admin mode", () => {
+  test("a recovery code on the site root opens the reset form, not the dashboard", () => {
+    expect(resolveRootAppKind({
+      pathname: "/",
+      search: "?code=recovery-code",
+      platformMode: "admin",
+    })).toBe("reset-password");
+    expect(resolveRootAppKind({
+      pathname: "/",
+      search: "?error=access_denied&error_code=otp_expired",
+      platformMode: "admin",
+    })).toBe("reset-password");
+    expect(resolveRootAppKind({ pathname: "/", platformMode: "admin" })).toBe("admin");
+  });
+
+  test("/reset-password stays the reset form in admin and public modes", () => {
     expect(resolveRootAppKind({ pathname: "/reset-password", platformMode: "admin" })).toBe(
       "reset-password",
     );

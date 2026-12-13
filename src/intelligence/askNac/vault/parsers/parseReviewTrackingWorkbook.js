@@ -118,16 +118,11 @@ export function parseReviewTrackingWorkbook(sheets = {}) {
   };
 }
 
-export function parseReviewTrackingWorkbookFromXlsxBuffer(buffer) {
-  const XLSX = require("xlsx");
-  const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
+export async function parseReviewTrackingWorkbookFromXlsxBuffer(buffer) {
+  const { readUntrustedSheets } = await import("../../../../platform/spreadsheet/readUntrustedWorkbook");
   const sheets = {};
-  workbook.SheetNames.forEach((name) => {
-    sheets[name] = XLSX.utils.sheet_to_json(workbook.Sheets[name], {
-      header: 1,
-      raw: true,
-      defval: null,
-    });
+  (await readUntrustedSheets(buffer)).forEach((sheet) => {
+    sheets[sheet.name] = sheet.matrix;
   });
   return parseReviewTrackingWorkbook(sheets);
 }

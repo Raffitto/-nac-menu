@@ -1,0 +1,829 @@
+import React, { useEffect, useRef, useState } from "react";
+import { assertSingleServiceIdentity, openSimulatedService, operationalStatus, performServiceAction, serviceSummary } from "../contracts";
+import { loadServiceSnapshot, saveServiceSnapshot } from "../model";
+import CashierWorkspace from "./CashierWorkspace";
+import ManagerDashboard from "./ManagerDashboard";
+import HostWorkspace from "./HostWorkspace";
+import KitchenWorkspace from "./KitchenWorkspace";
+import WaiterWorkspace from "./WaiterWorkspace";
+import {
+  BRANCHES,
+  buildOrderMenu,
+  emptyScreen,
+  mappedReasonText,
+  reasonText,
+} from "./serviceShared";
+import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
+import LayoutEditor from "./LayoutEditor";
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
+import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
+import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
+import { usesHostedRestaurantAuth } from "../devApi/endpoint";
+import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
+import { nacStagingEnabled, STAGING_LABEL } from "../stagingMode";
+import ManagementEvidence from "../workspace/ManagementEvidence";
+import RunnerWorkspace from "../workspace/RunnerWorkspace";
+import { defaultWorkspace, workspaceGroups, workspacesForSession } from "../workspace/navigation";
+import { flushWaiterQueue, paymentMustNotQueue, queueInterruptedOrder } from "../offline/waiterQueue";
+import "./service.css";
+
+const ROLES = [
+  { id: "host", label: "Host", hint: "Book guests, seat tables, and keep the door list." },
+  { id: "waiter", label: "Waiter", hint: "Open the table, send the order, and mark food served." },
+  { id: "kitchen", label: "Kitchen", hint: "Move the ticket from new to ready." },
+  { id: "cashier", label: "Cashier", hint: "Open the bill and close the table. A payment is not captured." },
+  { id: "manager", label: "Manager", hint: "Publish the floor. Occupied tables stay in service. Payments are not captured." },
+];
+
+function developmentStorage(override) {
+  if (override) return override;
+  if (process.env.NODE_ENV === "test" || typeof window === "undefined") return null;
+  return window.localStorage;
+}
+
+function emptyDbState() {
+  return {
+    developmentDatabase: true,
+    branchId: "khobar",
+    revision: 0,
+    floors: [],
+    tables: [],
+    guests: [],
+    reservations: [],
+    sessions: [],
+    orders: [],
+    tickets: [],
+    bills: [],
+    payments: [],
+    visits: [],
+    waitlist: [],
+    layouts: [],
+  };
+}
+
+export default function ServiceShell({
+  catalogue = null,
+  menu = null,
+  menuForBranch = null,
+  now = null,
+  storage = null,
+  liveClock = process.env.NODE_ENV !== "test",
+  databaseMode = false,
+  platformAuth = false,
+}) {
+  const [branchId, setBranchId] = useState("khobar");
+  const [restaurant, setRestaurant] = useState(() => {
+    if (databaseMode) return { state: emptyDbState(), menu };
+    const active = developmentStorage(storage);
+    const loaded = active ? loadServiceSnapshot(active, "khobar", { menu }) : null;
+    return loaded?.ok ? loaded.restaurant : openSimulatedService("khobar", { menu }).restaurant;
+  });
+  const hostedAuth = usesHostedRestaurantAuth() || platformAuth;
+  const demoAccess = databaseMode && !hostedAuth && localDemoBrowser();
+  const [role, setRole] = useState(() => (demoAccess ? "manager" : "host"));
+  const [workspace, setWorkspace] = useState(() => defaultWorkspace(demoAccess ? "manager" : "host"));
+  const roleRef = useRef(role);
+  const [screen, setScreen] = useState(emptyScreen);
+  const [banner, setBanner] = useState(() => {
+    if (demoAccess) return devToken() ? "Opening the saved demo session." : "Signing in as the Khobar manager.";
+    return databaseMode ? "Local development database. Not production." : operationalStatus(restaurant.state);
+  });
+  const [revision, setRevision] = useState(0);
+  const [currentTime, setCurrentTime] = useState(() => now ?? Date.now());
+  const [access, setAccess] = useState("host");
+  const [editing, setEditing] = useState(false);
+  const [devEmail, setDevEmail] = useState("host.khobar@nac.test");
+  const [devPassword, setDevPassword] = useState("");
+  const [devSession, setDevSession] = useState(null);
+  const [pilotClosed, setPilotClosed] = useState(false);
+  const [serviceLoaded, setServiceLoaded] = useState(false);
+  const revisionRef = useRef(0);
+  const layoutStorage = developmentStorage(storage);
+  const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
+
+  useEffect(() => {
+    if (roleRef.current === role) return;
+    roleRef.current = role;
+    setWorkspace(defaultWorkspace(role));
+  }, [role]);
+
+  useEffect(() => {
+    const pending = window.sessionStorage.getItem("nac-unconfirmed-draft");
+    if (pending) setBanner("A draft was not confirmed by the server. It was not sent as an order or a payment.");
+  }, []);
+
+  useEffect(() => {
+    if (now != null) {
+      setCurrentTime(now);
+      return undefined;
+    }
+    if (!liveClock) return undefined;
+    const timer = setInterval(() => setCurrentTime(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [now, liveClock]);
+
+  useEffect(() => {
+    setScreen((prev) => {
+      let changed = false;
+      const clocks = { ...prev.clocks };
+      for (const ticket of restaurant.state.tickets) {
+        const current = clocks[ticket.id];
+        if (!current || current.status !== ticket.status) {
+          clocks[ticket.id] = { status: ticket.status, since: Date.now() };
+          changed = true;
+        }
+      }
+      return changed ? { ...prev, clocks } : prev;
+    });
+  }, [restaurant, revision]);
+
+  const orderMenu = buildOrderMenu(catalogue, restaurant.menu);
+  const consumption = restaurant.state.orders.flatMap((order) => (
+    order.items.map(() => ({ postsStock: false, writes: 0 }))
+  ));
+  const serviceRead = null;
+  const demoMode = typeof window !== "undefined" && isRestaurantDemo(window.location.search, window.location.hostname);
+  // Desk access Manager unlocks floor editing in local demo; production hosted auth stays grant-based.
+  const canEditFloor = devSession?.audience === "service"
+    ? false
+    : databaseMode
+      ? ["manager", "administrator"].includes(devSession?.role) || access === "manager"
+      : role === "manager" || access === "manager";
+  const identity = assertSingleServiceIdentity(restaurant.state);
+  const summary = serviceSummary(restaurant.state);
+  const branch = BRANCHES.find((row) => row.id === branchId);
+
+  function dispatch(action, payload, success) {
+    if (databaseMode) {
+      return devAct(action, payload, revisionRef.current).then((result) => {
+        if (result?.state) {
+          revisionRef.current = result.revision ?? result.state.revision ?? revisionRef.current;
+          setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+          setRevision(revisionRef.current);
+        }
+        if (result?.ok && (action === "saveDraft" || action === "holdDrafts")) {
+          window.sessionStorage.removeItem("nac-unconfirmed-draft");
+        }
+        if (result?.ok === false && (action === "saveDraft" || action === "holdDrafts")) {
+          window.sessionStorage.setItem("nac-unconfirmed-draft", JSON.stringify({ action, at: new Date().toISOString() }));
+        }
+        if (result?.ok !== true && result?.reason === "service_unavailable") {
+          if (paymentMustNotQueue(action)) {
+            setBanner("Not confirmed. The payment was not queued and was not recorded.");
+            return result;
+          }
+          if (action === "addItem" && typeof window !== "undefined") {
+            const queued = queueInterruptedOrder(window.localStorage, {
+              action,
+              payload,
+              branchId,
+              tenantId: devSession?.tenantId || null,
+              employeeId: devSession?.email || devSession?.employeeId || null,
+              occurredAt: new Date().toISOString(),
+            });
+            setBanner(queued.ok
+              ? "Queued on this device. The kitchen has not received it."
+              : reasonText(queued.reason));
+            return { ...result, queued: queued.ok === true, reason: queued.ok ? "queued_offline" : queued.reason };
+          }
+        }
+        if (result?.ok === true && typeof window !== "undefined") {
+          flushWaiterQueue(window.localStorage, {
+            send: (row) => devAct(row.action, row.payload, revisionRef.current),
+            authorize: (row) => {
+              if (!devToken() || row.branchId !== branchId) return { ok: false, reason: "sign_in_required" };
+              const sessionId = Array.isArray(row.payload) ? row.payload[0] : null;
+              const open = (restaurant.state.sessions || []).some((session) => session.id === sessionId && session.status === "open");
+              return open ? { ok: true } : { ok: false, reason: "session_not_open" };
+            },
+          }).catch(() => {});
+        }
+        const financial = action === "recordSimulatedPayment" || action === "pay" || action === "recordRefund";
+        const confirmed = result?.ok === true;
+        setBanner(confirmed
+          ? (success || "Saved in the local development database.")
+          : (financial
+            ? `Not confirmed. ${mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved.")} No payment was recorded.`
+            : mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved.")));
+        return result;
+      });
+    }
+    const revision = restaurant.state.revision;
+    const args = Array.isArray(payload) ? [...payload, revision] : [payload, revision];
+    const result = performServiceAction(restaurant, role, action, args);
+    setBanner(result.ok ? (success || "Saved in this simulation only.") : reasonText(result.reason));
+    setRevision((value) => value + 1);
+    return result;
+  }
+
+  function managerAct(action, payload, success) {
+    return devManagerAct(action, payload).then((result) => {
+      if (result?.state) {
+        revisionRef.current = result.revision ?? result.state.revision ?? revisionRef.current;
+        setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+        setRevision(revisionRef.current);
+      }
+      setBanner(result?.ok
+        ? (success || "Manager approval saved. The cashier session was not changed.")
+        : mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved."));
+      return result;
+    });
+  }
+
+  function report(message) {
+    setBanner(message);
+  }
+
+  useEffect(() => {
+    if (databaseMode) return undefined;
+    const active = developmentStorage(storage);
+    if (!active) return undefined;
+    saveServiceSnapshot(active, restaurant);
+    return undefined;
+  }, [restaurant, revision, storage, databaseMode]);
+
+  useEffect(() => {
+    if (!databaseMode || (!hostedAuth && !devToken())) return undefined;
+    let stop = false;
+    setRestaurantBranch(branchId);
+    devState().then((data) => {
+      if (stop) return;
+      if (data?.reason === "sign_in_required" || data?.reason === "sign_in_failed") {
+        setPilotClosed(false);
+        setBanner("Sign in to NAC OS first. The restaurant does not use a separate password.");
+        return;
+      }
+      if (data?.reason === "service_unavailable") {
+        setPilotClosed(false);
+        setBanner("The restaurant service did not respond. Counts are not shown.");
+        return;
+      }
+      if (data?.reason === "pilot_disabled") {
+        setPilotClosed(true);
+        setDevSession(null);
+        return;
+      }
+      if (!data?.state || !data.role) return;
+      setServiceLoaded(true);
+      if (data.state.branchId) setRestaurantBranch(data.state.branchId);
+      revisionRef.current = data.revision || data.state.revision || 0;
+      setRestaurant((prev) => ({ ...prev, state: data.state, menu: prev.menu }));
+      setRevision(revisionRef.current);
+      setDevSession({ ok: true, role: data.role, branchId: data.state.branchId, email: data.email });
+      setRole(data.role);
+      if (demoAccess) {
+        const label = ROLES.find((row) => row.id === data.role)?.label || data.role;
+        setBanner(`${label} session is active.`);
+      } else if (hostedAuth) {
+        setBanner("Signed in with the NAC OS session.");
+      }
+      if (data.state.branchId) setBranchId(data.state.branchId);
+    });
+    return () => {
+      stop = true;
+    };
+  }, [databaseMode, hostedAuth, demoAccess, branchId]);
+
+  useEffect(() => {
+    if (!demoAccess) return undefined;
+    const account = localDemoAccount("manager", "khobar");
+    if (!account) return undefined;
+    let stop = false;
+    (async () => {
+      if (devToken()) {
+        const existing = await devState();
+        if (stop) return;
+        if (existing?.state && existing.role) return;
+        setDevToken("");
+      }
+      const result = await devDemoLogin(account.email, account.role);
+      if (stop) return;
+      if (!result?.ok || !result.token) {
+        setBanner(mappedReasonText(result?.reason, "Sign in failed."));
+        return;
+      }
+      setDevToken(result.token);
+      setDevSession(result);
+      setDevEmail(result.email || account.email);
+      setRole(result.role);
+      setBranchId(result.branchId || "khobar");
+      setBanner("Signed in as the Khobar manager.");
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [demoAccess]);
+
+  useEffect(() => {
+    if (!databaseMode || !devSession) return undefined;
+    let stop = false;
+    const sync = createRestaurantSync({
+      isHidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
+      pull: async () => {
+        const started = Date.now();
+        const data = await devState(revisionRef.current || undefined);
+        if (stop) return;
+        if (data?.reason === "service_unavailable") {
+          setBanner("The restaurant service did not respond. Shown figures were not changed.");
+          return;
+        }
+        if (data?.reason === "pilot_disabled") {
+          setPilotClosed(true);
+          setDevSession(null);
+          return;
+        }
+        if (data?.unchanged) {
+          revisionRef.current = data.revision;
+          return;
+        }
+        if (!data?.state) return;
+        setServiceLoaded(true);
+        setBanner((current) => (
+          String(current).startsWith("The restaurant service did not respond")
+            ? "Connected to the local development database."
+            : current
+        ));
+        revisionRef.current = data.revision || data.state.revision || 0;
+        setRestaurant((prev) => ({ ...prev, state: data.state, menu: prev.menu }));
+        setRevision(revisionRef.current);
+        if (typeof document !== "undefined") {
+          document.documentElement.dataset.restaurantSyncMs = String(Date.now() - started);
+        }
+      },
+    });
+    sync.request(true);
+    const timer = setInterval(() => sync.request(false), restaurantSyncIntervalMs(role));
+    const stopListen = devListen(() => sync.request(true));
+    function onVisible() {
+      if (document.visibilityState === "visible") sync.request(true);
+    }
+    function onOnline() {
+      sync.request(true);
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+      stopListen();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [databaseMode, devSession, role]);
+
+  useEffect(() => {
+    if (!databaseMode || editing) return undefined;
+    const published = (restaurant.state.layouts || []).find((row) => row.status === "published" && row.document?.layouts);
+    if (published?.document) setLayoutDoc(published.document);
+    return undefined;
+  }, [databaseMode, editing, restaurant.state.layouts]);
+
+  function switchBranch(next) {
+    const nextMenu = menuForBranch ? menuForBranch(next) : menu;
+    const active = developmentStorage(storage);
+    const loaded = active ? loadServiceSnapshot(active, next, { menu: nextMenu }) : null;
+    const opened = loaded?.ok ? loaded : openSimulatedService(next, { menu: nextMenu });
+    if (!opened.ok) {
+      setBanner(reasonText(opened.reason));
+      return;
+    }
+    setRestaurant(opened.restaurant);
+    setScreen(emptyScreen());
+    setEditing(false);
+    setBranchId(next);
+    setRole("host");
+    setRevision((value) => value + 1);
+    const label = BRANCHES.find((row) => row.id === next).label;
+    const restored = opened.restaurant.state.reservations.length > 0
+      || opened.restaurant.state.sessions.length > 0
+      || opened.restaurant.state.visits.length > 0;
+    setBanner(restored
+      ? operationalStatus(opened.restaurant.state)
+      : `${label} simulation is empty. Nothing was written.`);
+  }
+
+  async function registerPasskey() {
+    try {
+      const options = await devJson("/passkey/register/options", {});
+      if (options.ok === false) {
+        setBanner(mappedReasonText(options.reason, "Passkey registration could not be started."));
+        return;
+      }
+      const credential = await startRegistration({ optionsJSON: options });
+      const saved = await devJson("/passkey/register/verify", { response: credential });
+      setBanner(saved.ok
+        ? "Passkey registered for this device. Only the public key was stored."
+        : mappedReasonText(saved.reason, "Passkey registration failed."));
+    } catch {
+      setBanner("Passkey registration was cancelled or this browser could not create one.");
+    }
+  }
+
+  async function loginWithPasskey() {
+    try {
+      const options = await devJson("/passkey/login/options", { email: devEmail });
+      if (!options.challenge) {
+        setBanner(mappedReasonText(options.reason, "Passkey sign-in is not available for that staff member."));
+        return;
+      }
+      const credential = await startAuthentication({ optionsJSON: options });
+      const result = await devJson("/passkey/login/verify", {
+        email: devEmail,
+        role: devEmail.startsWith("host.riyadh") ? "host" : devEmail.split(".")[0],
+        response: credential,
+      });
+      if (!result?.ok) {
+        setBanner(mappedReasonText(result?.reason, "Passkey sign-in failed."));
+        return;
+      }
+      setDevToken(result.token);
+      setDevSession(result);
+      setRole(result.role);
+      setBranchId(result.branchId);
+      setBanner("Signed in with a passkey. No biometric template was stored.");
+    } catch {
+      setBanner("Passkey sign-in was cancelled or this browser has no passkey for that staff member.");
+    }
+  }
+
+  async function chooseRole(next) {
+    if (devSession?.audience === "service") {
+      setBanner("A service PIN cannot change into another role or open management OS.");
+      return;
+    }
+    if (hostedAuth) {
+      setBanner("The restaurant role comes from the NAC staff grant.");
+      return;
+    }
+    if (!databaseMode) {
+      setRole(next);
+      if (next !== "host") setEditing(false);
+      return;
+    }
+    if (demoAccess) {
+      const account = localDemoAccount(next, branchId);
+      if (!account) {
+        setBanner("That staff member is not a local demo account.");
+        return;
+      }
+      const result = await devDemoLogin(account.email, account.role);
+      if (!result?.ok || !result.token) {
+        setBanner(mappedReasonText(result?.reason, "Sign in failed."));
+        return;
+      }
+      setDevToken(result.token);
+      setDevSession(result);
+      setDevEmail(result.email || account.email);
+      setRole(result.role);
+      setBranchId(result.branchId || branchId);
+      if (result.role !== "host") setEditing(false);
+      setBanner(`${ROLES.find((row) => row.id === result.role)?.label || result.role} session is active.`);
+      return;
+    }
+    const email = next === "host" && branchId === "riyadh"
+      ? "host.riyadh@nac.test"
+      : `${next}.${branchId}@nac.test`;
+    // Before the first local sign-in, role buttons only prepare the staff form.
+    // An empty password must not hit /login — that returns "Sign in failed".
+    if (!devSession) {
+      setDevEmail(email);
+      setRole(next);
+      if (next !== "host") setEditing(false);
+      setBanner("Enter the local development password, then Sign in.");
+      return;
+    }
+    // Role switches reuse the signed-in password. If React state was cleared
+    // (HMR/remount), fall back to the password still sitting in the sign-in field.
+    const password = String(devPassword || "").trim();
+    if (!password) {
+      // Remount/HMR can keep the token but clear the password field. Force the
+      // local sign-in form so staff can switch Host/Waiter/Kitchen/Cashier/Manager.
+      setDevEmail(email);
+      setDevSession(null);
+      setDevToken("");
+      setRole(next);
+      if (next !== "host") setEditing(false);
+      setBanner("Enter the local development password, then Sign in.");
+      return;
+    }
+    const result = await devLogin(email, password, next);
+    if (!result?.ok) {
+      setBanner(mappedReasonText(result?.reason, "Sign in failed. Use the local development password from scripts/local-restaurant/.env."));
+      return;
+    }
+    setDevToken(result.token);
+    setDevSession(result);
+    setDevEmail(result.email || email);
+    setRole(next);
+    setBranchId(result.branchId);
+    if (next !== "host") setEditing(false);
+  }
+
+  const shared = {
+    restaurant,
+    role,
+    dispatch,
+    managerAct,
+    report,
+    screen,
+    setScreen,
+    menu: orderMenu,
+    currentTime,
+    onRole: setRole,
+    layoutStorage,
+    layoutDoc,
+    onEditFloor: canEditFloor && !editing ? () => setEditing(true) : null,
+  };
+
+  if (pilotClosed) {
+    return (
+      <main data-testid="pilot-closed" style={{ minHeight: "100vh", background: "#0a0908", color: "#f9f9f7", fontFamily: "system-ui, sans-serif", padding: 24 }}>
+        <p>TEST MODE — NOT LIVE RESTAURANT OPERATIONS</p>
+        <h1>Restaurant Pilot Mode is off</h1>
+        <p>This session is closed. Guest ordering and guest payments stay off.</p>
+      </main>
+    );
+  }
+
+  return (
+    <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-branch={branchId} data-revision={revision} data-role={role}>
+      <header className="svc-header">
+        {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
+        <div className="svc-brand">
+          <p className="svc-kicker">NAC</p>
+          <h1>{branch ? branch.label : "Branch unavailable"}</h1>
+        </div>
+        <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
+          Branch
+          <select value={branchId} onChange={(event) => switchBranch(event.target.value)}>
+            {BRANCHES.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
+          </select>
+        </label>
+        {databaseMode && !hostedAuth && (
+          <form data-testid="service-pin-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const result = await devPinLogin({
+              employeeId: String(data.get("employeeId") || ""),
+              pin: String(data.get("pin") || ""),
+              branchId,
+              deviceSecret: String(data.get("deviceSecret") || ""),
+            });
+            if (!result?.ok || result.audience !== "service") {
+              setBanner(mappedReasonText(result?.reason, "Service PIN was rejected."));
+              return;
+            }
+            setDevToken(result.token);
+            setDevSession(result);
+            setRole(result.role);
+            setBranchId(result.branchId || branchId);
+            setBanner(`${result.role} signed in with a service PIN. Management OS stays on email and MFA.`);
+          }}>
+            <input name="employeeId" aria-label="Employee" autoComplete="off" />
+            <input name="pin" aria-label="Service PIN" type="password" inputMode="numeric" autoComplete="off" />
+            <input name="deviceSecret" aria-label="Device secret" autoComplete="off" />
+            <button type="submit">Sign in with PIN</button>
+          </form>
+        )}
+        <nav className="svc-roles" aria-label="Service role">
+          {ROLES.map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              aria-current={role === row.id ? "page" : undefined}
+              disabled={hostedAuth && row.id !== (devSession?.role || role)}
+              onClick={() => chooseRole(row.id)}
+            >
+              {row.label}
+            </button>
+          ))}
+        </nav>
+        <nav className="svc-workspace" aria-label="Restaurant workspace">
+          {workspaceGroups(workspacesForSession({
+            audience: devSession?.audience || (devSession && demoAccess ? "development" : null),
+            role,
+            mfaVerified: devSession?.mfaVerified === true,
+            tenantId: devSession?.tenantId || null,
+          })).map((group) => (
+            <section key={group.label} aria-label={group.label}>
+              <h2>{group.label}</h2>
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={workspace === item.id ? "page" : undefined}
+                  onClick={() => setWorkspace(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </section>
+          ))}
+        </nav>
+        <span className="svc-role-chip">Signed in as {ROLES.find((row) => row.id === role)?.label || role}</span>
+        <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
+          Desk access
+          <select aria-label="Desk access" value={access} onChange={(event) => { setAccess(event.target.value); setEditing(false); }}>
+            <option value="host">Host</option>
+            <option value="manager">Manager</option>
+          </select>
+        </label>
+        {databaseMode && devSession && !demoAccess && (
+          <button type="button" onClick={registerPasskey}>Register passkey</button>
+        )}
+        {editing && canEditFloor && (
+          <button type="button" onClick={() => setEditing(false)}>Back to service</button>
+        )}
+        {demoMode && (
+          <button
+            type="button"
+            data-testid="reset-demo"
+            onClick={async () => {
+              if (databaseMode) {
+                let result = await dispatch("resetDemo", {}, "Demonstration data cleared on this Mac only.");
+                // Host tokens cannot reset. The local demo opens a manager session; other local databases still use the password.
+                if (result?.ok === false && result?.reason === "role_forbidden") {
+                  const managerAccount = localDemoAccount("manager", branchId);
+                  const manager = demoAccess && managerAccount
+                    ? await devDemoLogin(managerAccount.email, managerAccount.role)
+                    : await devLogin(`manager.${branchId}@nac.test`, String(devPassword || "local-dev").trim() || "local-dev", "manager");
+                  if (manager?.ok && manager.token) {
+                    setDevToken(manager.token);
+                    setDevSession(manager);
+                    setDevEmail(manager.email || `manager.${branchId}@nac.test`);
+                    result = await dispatch("resetDemo", {}, "Demonstration data cleared on this Mac only.");
+                  }
+                }
+                if (result?.ok === false) {
+                  setBanner(mappedReasonText(result.reason || "service_unavailable", "That action could not be completed. Nothing was saved."));
+                  return;
+                }
+              }
+              ["khobar", "riyadh", "jeddah"].forEach((id) => localStorage.removeItem(`nac-restaurant-sim:v1:${id}`));
+              window.location.reload();
+            }}
+          >
+            Reset demo
+          </button>
+        )}
+        <details className="svc-dev">
+          <summary>Developer</summary>
+          <p className="svc-sim">{databaseMode
+            ? "Local development database on this computer. Not production. Payments are not captured."
+            : "Simulated service only. Payments, printers, guest notifications, and production systems are not connected."}</p>
+          <p className="svc-truth">{ROLES.find((row) => row.id === role)?.hint || "Service workspace."}</p>
+          {identity.ok ? (
+            <p className="svc-truth" data-testid="service-identity">One order, one ticket, and one bill for each session.</p>
+          ) : (
+            <p role="alert" data-testid="service-identity">{reasonText(identity.reason)}</p>
+          )}
+          <p className="svc-truth" data-testid="service-summary">
+            {databaseMode && !serviceLoaded
+              ? "Restaurant service unavailable. Counts are not shown."
+              : `${branch ? branch.label : "Branch unavailable"} · open sessions ${summary.openSessions} · paid bills ${summary.paidBills} · visits ${summary.visits} · consumption previews ${consumption.length} · stock posted ${consumption.filter((row) => row.postsStock).length} · ${databaseMode ? "local development database, not production" : "simulated, nothing written"}`}
+            {serviceRead?.directAnswer ? ` Ask NAC: ${serviceRead.directAnswer}` : ""}
+          </p>
+        </details>
+      </header>
+      <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner">{demoMode ? demoBannerPrefix() : "TEST MODE — NOT LIVE RESTAURANT OPERATIONS. "}{banner}</p>
+      {databaseMode && !devSession && hostedAuth ? (
+        <form className="svc-card" onSubmit={async (event) => {
+          event.preventDefault();
+          setRestaurantBranch(branchId);
+          const result = await devState();
+          if (result?.reason === "pilot_disabled") {
+            setPilotClosed(true);
+            return;
+          }
+          if (!result?.ok || !result.state) {
+            setBanner(mappedReasonText(
+              result?.reason,
+              "The restaurant service did not respond. Counts are not shown.",
+            ));
+            return;
+          }
+          setServiceLoaded(true);
+          setDevSession({ ok: true, role: result.role, branchId: result.state.branchId, email: result.email });
+          setRole(result.role);
+          if (result.state.branchId) {
+            setBranchId(result.state.branchId);
+            setRestaurantBranch(result.state.branchId);
+          }
+          setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+          setBanner("Signed in with the NAC OS session.");
+        }}>
+          <h2>NAC staff sign-in</h2>
+          <p>Uses the NAC OS session already on this device. No restaurant password is stored here.</p>
+          <button type="submit" className="svc-primary">Continue</button>
+        </form>
+      ) : databaseMode && !devSession && demoAccess ? (
+        <section className="svc-card" data-testid="local-demo-signin">
+          <h2>Local demo</h2>
+          <p>{devToken()
+            ? "Opening the saved demo session."
+            : "Signing in as the Khobar manager. No password is used on this computer."}</p>
+        </section>
+      ) : databaseMode && !devSession ? (
+        <form className="svc-card" onSubmit={async (event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const email = String(data.get("staff") || "");
+          const password = String(data.get("password") || "");
+          setDevEmail(email);
+          setDevPassword(password);
+          const result = await devLogin(email, password, email.startsWith("host.riyadh") ? "host" : email.split(".")[0]);
+          if (!result?.ok) {
+            setBanner(mappedReasonText(result?.reason, "Sign in failed. Use the local development password from scripts/local-restaurant/.env."));
+            return;
+          }
+          setDevToken(result.token);
+          setDevSession(result);
+          setRole(result.role);
+          setBranchId(result.branchId);
+          setBanner("Signed in to the local development database.");
+        }}>
+          <h2>Local development sign-in</h2>
+          <p>Synthetic staff only. This password is not a production credential.</p>
+          <label>
+            Staff
+            <select aria-label="Development staff" name="staff" value={devEmail} onChange={(event) => setDevEmail(event.target.value)}>
+              <option value="host.khobar@nac.test">Host Khobar</option>
+              <option value="waiter.khobar@nac.test">Waiter Khobar</option>
+              <option value="kitchen.khobar@nac.test">Kitchen Khobar</option>
+              <option value="cashier.khobar@nac.test">Cashier Khobar</option>
+              <option value="host.riyadh@nac.test">Host Riyadh</option>
+              <option value="manager.khobar@nac.test">Manager Khobar</option>
+            </select>
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              defaultValue=""
+              onChange={(event) => setDevPassword(event.target.value)}
+              onInput={(event) => setDevPassword(event.currentTarget.value)}
+              autoComplete="current-password"
+            />
+          </label>
+          <button type="submit" className="svc-primary">Sign in</button>
+          <button type="button" onClick={loginWithPasskey}>Sign in with passkey</button>
+        </form>
+      ) : (
+      <main>
+        {editing && canEditFloor ? (
+          <LayoutEditor
+            serviceState={restaurant.state}
+            layoutStorage={layoutStorage}
+            initialDocument={layoutDoc}
+            databaseMode={databaseMode}
+            onOperate={dispatch}
+            onSaved={(document) => {
+              saveLayoutDocument(layoutStorage, document);
+              setLayoutDoc(document);
+              if (databaseMode) {
+                const active = (document.layouts || []).find((row) => row.id === document.activeId) || document.layouts?.[0];
+                dispatch("saveLayout", { name: active?.name || "Draft", document });
+              }
+            }}
+            onClose={() => setEditing(false)}
+          />
+        ) : (
+          <>
+            {workspace === "service-manager" && (
+              <ManagerDashboard
+                restaurant={restaurant}
+                orderMenu={orderMenu}
+                dispatch={dispatch}
+                onEditFloor={canEditFloor && !editing ? () => setEditing(true) : null}
+                canEditFloor={canEditFloor}
+                onRole={setRole}
+              />
+            )}
+            {(workspace === "reception" || workspace === "floor") && <HostWorkspace key={branchId} {...shared} />}
+            {workspace === "waiter" && <WaiterWorkspace key={branchId} {...shared} />}
+            {workspace === "runner" && <RunnerWorkspace restaurant={restaurant} role={role} dispatch={dispatch} />}
+            {(workspace === "kitchen" || workspace === "bar" || workspace === "expediter") && (
+              <KitchenWorkspace
+                key={`${branchId}:${workspace}`}
+                {...shared}
+                initialStation={workspace === "kitchen" ? "" : workspace}
+                canRoute={role === "manager" || role === "kitchen" || role === "administrator"}
+              />
+            )}
+            {workspace === "cashier" && <CashierWorkspace key={branchId} {...shared} />}
+            {["overview", "guest-crm", "menu", "inventory", "haccp", "operations", "analytics", "ask", "settings"].includes(workspace) && (
+              <ManagementEvidence
+                workspace={{ id: workspace, label: workspace, view: workspace === "guest-crm" || workspace === "ask" || workspace === "operations" ? "intelligence" : workspace === "haccp" ? "food-bible" : workspace === "analytics" ? "reports" : workspace }}
+                restaurant={restaurant}
+                session={devSession}
+              />
+            )}
+          </>
+        )}
+      </main>
+      )}
+    </div>
+  );
+}

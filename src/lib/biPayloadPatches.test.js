@@ -14,6 +14,9 @@ const rollupAggregates = {
   total_sessions: 200,
   funnel: { qr_scans: 200, category_opens: 150, item_opens: 80 },
   session_quality: {},
+  bounce_sessions: 0,
+  deep_sessions: 0,
+  avg_time_spent: 0,
 };
 
 const livePatch = {
@@ -56,6 +59,30 @@ describe("biPayloadPatches month rollup preservation", () => {
 
     expect(result.total_sessions).toBe(10);
     expect(result.funnel.qr_scans).toBe(10);
+  });
+
+  test("omitted quality fields do not live-patch or clamp a distinct funnel", async () => {
+    const supabase = {};
+    const payload = {
+      total_sessions: 4,
+      by_event_type: { qr_session_start: 9 },
+      funnel: {
+        distinct_session_hashes: true,
+        qr_scans: 1,
+        category_opens: 3,
+        item_opens: 2,
+      },
+    };
+    const result = await applySessionQualityToAggregates(
+      supabase,
+      { p_branch: "khobar", p_hours: 24 },
+      payload,
+    );
+    expect(fetchBiSessionQualityFromMenuEvents).not.toHaveBeenCalled();
+    expect(result.funnel.category_opens).toBe(3);
+    expect(result.funnel.item_opens).toBe(2);
+    expect(result.funnel.distinct_session_hashes).toBe(true);
+    expect(result.returning_sessions).toBeUndefined();
   });
 
   test("today with healthy session quality does not force live menu_events scan", async () => {

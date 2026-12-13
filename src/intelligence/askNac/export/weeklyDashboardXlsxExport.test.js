@@ -79,19 +79,18 @@ describe("weeklyDashboardXlsxExport", () => {
     expect(sheets).toEqual(["Dashboard", "Data", "Source", "90 Days"]);
   });
 
-  test("source sheet registry includes user-provided and missing rows", () => {
-    const wb = buildWeeklyDashboardWorkbook(samplePackage);
-    const source = wb.Sheets.Source;
-    expect(source).toBeTruthy();
-    const userRow = (samplePackage.sourceRegistry || []).find((r) => r.sourceType === "user_provided");
-    const missingRow = (samplePackage.sourceRegistry || []).find((r) => r.sourceType === "missing");
-    expect(userRow?.metric).toBe("7Rooms covers");
-    expect(missingRow?.sourceType).toBe("missing");
+  test("source sheet registry includes user-provided and missing rows", async () => {
+    const { readUntrustedSheets } = await import("../../../platform/spreadsheet/readUntrustedWorkbook");
+    const buffer = await buildWeeklyDashboardWorkbook(samplePackage);
+    const source = (await readUntrustedSheets(buffer)).find((sheet) => sheet.name === "Source");
+    const text = JSON.stringify(source?.matrix || []);
+    expect(text).toContain("7Rooms covers");
+    expect(text).toContain("missing");
   });
 
-  test("dashboard sheet includes manual covers and confidence context", () => {
-    const wb = buildWeeklyDashboardWorkbook(samplePackage);
-    expect(wb.Sheets.Dashboard).toBeTruthy();
-    expect(wb.Sheets["90 Days"]).toBeTruthy();
+  test("dashboard sheet includes manual covers and confidence context", async () => {
+    const { readUntrustedSheets } = await import("../../../platform/spreadsheet/readUntrustedWorkbook");
+    const names = (await readUntrustedSheets(await buildWeeklyDashboardWorkbook(samplePackage))).map((sheet) => sheet.name);
+    expect(names).toEqual(["Dashboard", "Data", "Source", "90 Days"]);
   });
 });

@@ -1,3 +1,4 @@
+-- Do not apply this file after the restaurant migration sequence. It can replace a branch-scoped analytics function.
 -- =============================================================================
 -- NAC Hospitality OS — Security hardening (2026-05-23)
 -- Safe to re-run. Apply in Supabase SQL Editor after analytics / rollup migrations.
@@ -16,24 +17,12 @@
 -- -----------------------------------------------------------------------------
 alter table if exists public.menu_events enable row level security;
 
--- Drop legacy policy names so re-run is idempotent
+-- Drop legacy policy names so re-run is idempotent.
+-- Branch select and insert policies live in phase630 and phase632.
+-- Do not recreate USING (true) or WITH CHECK (true).
 drop policy if exists "anon_insert_menu_events" on public.menu_events;
 drop policy if exists "authenticated_select_menu_events" on public.menu_events;
 drop policy if exists "menu_events_insert_anon_authenticated" on public.menu_events;
-
--- Anon + staff may insert tracking rows (public menu + signed-in menu testing)
-create policy "menu_events_insert_anon_authenticated"
-  on public.menu_events
-  for insert
-  to anon, authenticated
-  with check (true);
-
--- Dashboard / client fallback may read rows only when authenticated
-create policy "authenticated_select_menu_events"
-  on public.menu_events
-  for select
-  to authenticated
-  using (true);
 
 -- Defense in depth: strip table privileges from anon, then grant only INSERT
 revoke all on table public.menu_events from anon;
@@ -53,20 +42,28 @@ alter table if exists public.review_events enable row level security;
 
 drop policy if exists "anon_insert_review_events" on public.review_events;
 drop policy if exists review_events_anon_insert on public.review_events;
+drop policy if exists review_events_insert_anon on public.review_events;
+drop policy if exists review_events_insert_authenticated on public.review_events;
 drop policy if exists "authenticated_select_review_events" on public.review_events;
 drop policy if exists review_events_auth_select on public.review_events;
 
-create policy "anon_insert_review_events"
+create policy review_events_insert_anon
   on public.review_events
   for insert
-  to anon, authenticated
-  with check (true);
+  to anon
+  with check (public.nac_normalize_branch_id(branch_id) = 'khobar');
+
+create policy review_events_insert_authenticated
+  on public.review_events
+  for insert
+  to authenticated
+  with check (public.nac_menu_can_edit_branch(branch_id));
 
 create policy "authenticated_select_review_events"
   on public.review_events
   for select
   to authenticated
-  using (true);
+  using (public.nac_menu_can_edit_branch(branch_id));
 
 revoke all on table public.review_events from anon;
 grant insert on table public.review_events to anon;
@@ -82,97 +79,75 @@ comment on table public.review_events is
 -- 3) menu_events_daily_rollup — no direct anon/authenticated access
 --     SECURITY DEFINER RPCs (owner bypasses RLS) read aggregates internally.
 -- -----------------------------------------------------------------------------
-alter table if exists public.menu_events_daily_rollup enable row level security;
-
--- No policies: direct PostgREST access denied for anon + authenticated
-revoke all on table public.menu_events_daily_rollup from anon;
-revoke all on table public.menu_events_daily_rollup from authenticated;
-
-comment on table public.menu_events_daily_rollup is
-  'Pre-aggregated menu metrics. No direct API access; use get_*_from_rollup RPCs or service_role refresh.';
+do $$
+begin
+  if to_regclass('public.menu_events_daily_rollup') is null then
+    return;
+  end if;
+  execute 'alter table public.menu_events_daily_rollup enable row level security';
+  execute 'revoke all on table public.menu_events_daily_rollup from anon';
+  execute 'revoke all on table public.menu_events_daily_rollup from authenticated';
+  execute $c$
+    comment on table public.menu_events_daily_rollup is
+      'Pre-aggregated menu metrics. No direct API access; use get_*_from_rollup RPCs or service_role refresh.'
+  $c$;
+end $$;
 
 -- -----------------------------------------------------------------------------
 -- 4) Dashboard / reporting RPCs — authenticated only, not PUBLIC/anon
 -- -----------------------------------------------------------------------------
--- BI & overview
-revoke all on function public.get_dashboard_aggregates() from public;
-revoke all on function public.get_dashboard_aggregates() from anon;
-grant execute on function public.get_dashboard_aggregates() to authenticated;
-
-revoke all on function public.get_bi_dashboard(text, int) from public;
-revoke all on function public.get_bi_dashboard(text, int) from anon;
-grant execute on function public.get_bi_dashboard(text, int) to authenticated;
-
-revoke all on function public.get_bi_dashboard_from_rollup(text, int) from public;
-revoke all on function public.get_bi_dashboard_from_rollup(text, int) from anon;
-grant execute on function public.get_bi_dashboard_from_rollup(text, int) to authenticated;
-
-revoke all on function public.get_live_activity() from public;
-revoke all on function public.get_live_activity() from anon;
-grant execute on function public.get_live_activity() to authenticated;
-
--- Session analytics
-revoke all on function public.get_session_analytics(
-  text, int, text, text, text, text, text, int, boolean
-) from public;
-revoke all on function public.get_session_analytics(
-  text, int, text, text, text, text, text, int, boolean
-) from anon;
-grant execute on function public.get_session_analytics(
-  text, int, text, text, text, text, text, int, boolean
-) to authenticated;
-
-revoke all on function public.get_session_analytics_feed(text, int, int) from public;
-revoke all on function public.get_session_analytics_feed(text, int, int) from anon;
-grant execute on function public.get_session_analytics_feed(text, int, int) to authenticated;
-
-revoke all on function public.get_session_analytics_from_rollup(
-  text, int, text, text, text, text, text
-) from public;
-revoke all on function public.get_session_analytics_from_rollup(
-  text, int, text, text, text, text, text
-) from anon;
-grant execute on function public.get_session_analytics_from_rollup(
-  text, int, text, text, text, text, text
-) to authenticated;
-
--- Review & unified intelligence
-revoke all on function public.get_review_events_summary(text, int) from public;
-revoke all on function public.get_review_events_summary(text, int) from anon;
-grant execute on function public.get_review_events_summary(text, int) to authenticated;
-
-revoke all on function public.get_review_intelligence(text, int) from public;
-revoke all on function public.get_review_intelligence(text, int) from anon;
-grant execute on function public.get_review_intelligence(text, int) to authenticated;
-
-revoke all on function public.get_unified_business_day_summary(text, date) from public;
-revoke all on function public.get_unified_business_day_summary(text, date) from anon;
-grant execute on function public.get_unified_business_day_summary(text, date) to authenticated;
-
-revoke all on function public.generate_daily_branch_snapshot(text, date) from public;
-revoke all on function public.generate_daily_branch_snapshot(text, date) from anon;
-grant execute on function public.generate_daily_branch_snapshot(text, date) to authenticated;
-
--- Branch comparison
-revoke all on function public.get_branch_comparison(int) from public;
-revoke all on function public.get_branch_comparison(int) from anon;
-grant execute on function public.get_branch_comparison(int) to authenticated;
-
-revoke all on function public.get_branch_comparison_from_rollup(int) from public;
-revoke all on function public.get_branch_comparison_from_rollup(int) from anon;
-grant execute on function public.get_branch_comparison_from_rollup(int) to authenticated;
+do $$
+declare
+  sig text;
+  readers text[] := array[
+    'public.get_dashboard_aggregates()',
+    'public.get_bi_dashboard(text, integer)',
+    'public.get_bi_dashboard_from_rollup(text, integer)',
+    'public.get_live_activity()',
+    'public.get_session_analytics(text, integer, text, text, text, text, text, integer, boolean)',
+    'public.get_session_analytics_feed(text, integer, integer)',
+    'public.get_session_analytics_from_rollup(text, integer, text, text, text, text, text)',
+    'public.get_review_events_summary(text, integer)',
+    'public.get_review_intelligence(text, integer)',
+    'public.get_unified_business_day_summary(text, date)',
+    'public.generate_daily_branch_snapshot(text, date)',
+    'public.get_branch_comparison(integer)',
+    'public.get_branch_comparison_from_rollup(integer)'
+  ];
+begin
+  foreach sig in array readers loop
+    if to_regprocedure(sig) is null then
+      continue;
+    end if;
+    execute format('revoke all on function %s from public', sig);
+    if to_regrole('anon') is not null then
+      execute format('revoke all on function %s from anon', sig);
+    end if;
+    if to_regrole('authenticated') is not null then
+      execute format('grant execute on function %s to authenticated', sig);
+    end if;
+  end loop;
+end $$;
 
 -- -----------------------------------------------------------------------------
 -- 5) Rollup refresh — service_role only (cron / Edge Function), not staff JWT
 -- -----------------------------------------------------------------------------
-revoke all on function public.refresh_menu_events_daily_rollup(int) from public;
-revoke all on function public.refresh_menu_events_daily_rollup(int) from anon;
-revoke all on function public.refresh_menu_events_daily_rollup(int) from authenticated;
-
-grant execute on function public.refresh_menu_events_daily_rollup(int) to service_role;
-
-comment on function public.refresh_menu_events_daily_rollup(int) is
-  'Rebuild menu_events_daily_rollup. Execute with service_role only. Schedule via rollup_refresh_cron.sql (see docs/ROLLUP_REFRESH.md).';
+do $$
+begin
+  if to_regprocedure('public.refresh_menu_events_daily_rollup(integer)') is null then
+    return;
+  end if;
+  execute 'revoke all on function public.refresh_menu_events_daily_rollup(int) from public';
+  execute 'revoke all on function public.refresh_menu_events_daily_rollup(int) from anon';
+  execute 'revoke all on function public.refresh_menu_events_daily_rollup(int) from authenticated';
+  if to_regrole('service_role') is not null then
+    execute 'grant execute on function public.refresh_menu_events_daily_rollup(int) to service_role';
+  end if;
+  execute $c$
+    comment on function public.refresh_menu_events_daily_rollup(int) is
+      'Rebuild menu_events_daily_rollup. Execute with service_role only. Schedule via rollup_refresh_cron.sql (see docs/ROLLUP_REFRESH.md).'
+  $c$;
+end $$;
 
 -- =============================================================================
 -- Post-apply verification checklist (run in SQL Editor)

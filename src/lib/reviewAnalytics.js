@@ -98,13 +98,28 @@ function resolveStaff(ctx) {
   return { employee_name, employee_role };
 }
 
-function buildReviewEventPayload(ctx = {}) {
+export function buildReviewEventPayload(ctx = {}) {
   const event_type = ctx.event_type;
   const review_session_id = ctx.review_session_id || getReviewSessionId();
   const branch_id = resolveBranch(ctx);
   const { employee_name, employee_role } = resolveStaff(ctx);
   const menu_session_id = getMenuSessionIdOptional();
   const store_name = ctx.storeName || ctx.store_name || ctx.store || null;
+
+  const metadata = {
+    ...(ctx.metadata && typeof ctx.metadata === "object" ? ctx.metadata : {}),
+    store: ctx.storeName || ctx.store || null,
+  };
+  for (const key of [
+    "session_id",
+    "menu_session_id",
+    "linked_session_id",
+    "sessionId",
+    "guest_session_id",
+    "raw_session_id",
+  ]) {
+    delete metadata[key];
+  }
 
   return {
     event_type,
@@ -126,11 +141,7 @@ function buildReviewEventPayload(ctx = {}) {
     user_agent: typeof navigator !== "undefined" ? navigator.userAgent : null,
     source_url: typeof window !== "undefined" ? window.location.href : null,
     business_day_key: getBusinessDayKey(),
-    metadata: {
-      ...(ctx.metadata && typeof ctx.metadata === "object" ? ctx.metadata : {}),
-      linked_session_id: menu_session_id,
-      store: ctx.storeName || ctx.store || null,
-    },
+    metadata,
   };
 }
 

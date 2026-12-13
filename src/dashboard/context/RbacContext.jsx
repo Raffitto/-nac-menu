@@ -30,7 +30,46 @@ export function RbacProvider({ children, session: sessionProp = undefined }) {
   }, [sessionProp]);
 
   const session = sessionProp !== undefined ? sessionProp : sessionState;
-  const profile = useMemo(() => resolveRbacProfile(session), [session]);
+  const [databaseAssignment, setDatabaseAssignment] = React.useState(undefined);
+
+  useEffect(() => {
+    const email = session?.user?.email;
+    const needsDatabase =
+      process.env.REACT_APP_NAC_STAGING === "1" &&
+      email &&
+      resolveRbacProfile(session).unmapped;
+    if (!needsDatabase || !supabase) {
+      setDatabaseAssignment(null);
+      return undefined;
+    }
+    let stop = false;
+    setDatabaseAssignment(undefined);
+    supabase
+      .from("nac_os_role_assignments")
+      .select("role, branch_ids")
+      .eq("email", email.toLowerCase())
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!stop) setDatabaseAssignment(data || null);
+      })
+      .catch(() => {
+        if (!stop) setDatabaseAssignment(null);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [session]);
+
+  const profile = useMemo(() => {
+    const needsDatabase =
+      process.env.REACT_APP_NAC_STAGING === "1" &&
+      session?.user?.email &&
+      resolveRbacProfile(session).unmapped;
+    if (needsDatabase && databaseAssignment === undefined) {
+      return { ...resolveRbacProfile(session), assignmentPending: true, unmapped: false };
+    }
+    return resolveRbacProfile(session, databaseAssignment);
+  }, [session, databaseAssignment]);
   const scope = useMemo(() => buildRbacScope(profile), [profile]);
 
   const value = useMemo(

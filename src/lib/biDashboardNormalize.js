@@ -22,6 +22,12 @@ import {
   normalizeAddonPairs,
 } from "../platform/engines/menuAggregationEngine";
 
+function publishedMetric(source, key) {
+  if (!source || !Object.prototype.hasOwnProperty.call(source, key) || source[key] == null) return null;
+  const count = Number(source[key]);
+  return Number.isFinite(count) ? count : null;
+}
+
 export function isBiTotalsEmpty(payload) {
   if (!payload || typeof payload !== "object") return true;
   const events = Number(payload.total_events) || 0;
@@ -179,13 +185,13 @@ export function normalizeBiDashboardPayload(raw, options = {}) {
     session_quality:
       raw.session_quality && typeof raw.session_quality === "object" ? raw.session_quality : {},
     lang_behavior: raw.lang_behavior && typeof raw.lang_behavior === "object" ? raw.lang_behavior : {},
-    bounce_sessions: Number(raw.bounce_sessions) || 0,
-    deep_sessions: Number(raw.deep_sessions) || 0,
+    bounce_sessions: publishedMetric(raw, "bounce_sessions"),
+    deep_sessions: publishedMetric(raw, "deep_sessions"),
     avg_time_spent: normalizeAvgTimeSpent(raw.avg_time_spent),
     avg_items_per_session: Number(raw.avg_items_per_session) || 0,
-    returning_sessions: Number(raw.returning_sessions) || 0,
-    today_unique_sessions: Number(raw.today_unique_sessions) || 0,
-    today_qr_sessions: Number(raw.today_qr_sessions) || 0,
+    returning_sessions: publishedMetric(raw, "returning_sessions"),
+    today_unique_sessions: publishedMetric(raw, "today_unique_sessions"),
+    today_qr_sessions: publishedMetric(raw, "today_qr_sessions"),
     funnel: useSessionFunnel
       ? {
           ...EMPTY_FUNNEL,

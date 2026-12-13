@@ -1,0 +1,18 @@
+---
+description: Where to look before opening NAC source files
+alwaysApply: true
+---
+
+# Navigation
+
+Read `docs/engineering/REPOSITORY_MAP.md` before searching the tree. It names the authoritative file and the test for each area. Do not load `docs/engineering/` plans into the first step.
+
+1. Pick the area from the map.
+2. Search that file and its tests with ripgrep before opening anything else.
+3. Open a file only when the search shows it is relevant.
+4. Do not reread an unchanged file in the same task.
+5. Do not scan `node_modules`, `build`, `.env`, dumps, or backups.
+6. During implementation run the focused test named by the map.
+7. Run the full Jest suite at a milestone boundary, not after every edit.
+8. If an entry point moves, update the map row. Run `node scripts/dev/repository-map-status.mjs` to see whether a diff touches a listed path. Do not regenerate a whole index.
+9. Production restrictions in `nac-os.mdc` and `nac-deploy-budget.mdc` still apply. Local operational work stays on this branch until the owner asks for a production release. Do not deploy it.

@@ -1,5 +1,22 @@
-import { addDecimal, multiplyDecimal } from "../inventoryIntelligence";
+import {
+  addDecimal,
+  compareDecimal,
+  convertToCanonicalQuantity,
+  multiplyDecimal,
+  normalizeMeasurementUnit,
+} from "../inventoryIntelligence";
 import { explodeRecipe } from "./recipeExplosion";
+
+function nonNegativeDecimal(value) {
+  if (value == null || typeof value === "boolean" || typeof value === "object") return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  try {
+    return compareDecimal(raw, "0") >= 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Shadow theoretical consumption.
@@ -27,13 +44,38 @@ export function theoreticalConsumption({
   });
   const usage = explosion.totals.map((row) => {
     const cost = costs.find((item) => item.sku === row.sku);
+    const validUnitCost = cost ? nonNegativeDecimal(cost.unitCost) : null;
+    let computedCost = null;
+    if (validUnitCost != null) {
+      let effectiveQty = row.quantity;
+      if (cost.unit) {
+        const costUnit = normalizeMeasurementUnit(cost.unit);
+        const rowUnit = normalizeMeasurementUnit(row.unit);
+        if (!costUnit || !rowUnit) {
+          effectiveQty = null;
+        } else if (costUnit !== rowUnit) {
+          try {
+            effectiveQty = convertToCanonicalQuantity({
+              quantity: row.quantity,
+              originalUnit: rowUnit,
+              canonicalUnit: costUnit,
+            }).canonicalQuantity;
+          } catch {
+            effectiveQty = null;
+          }
+        }
+      }
+      if (effectiveQty != null) {
+        computedCost = multiplyDecimal(effectiveQty, validUnitCost);
+      }
+    }
     return {
       sku: row.sku,
       name: row.name,
       quantity: row.quantity,
       unit: row.unit,
-      cost: cost && cost.unitCost != null ? multiplyDecimal(row.quantity, cost.unitCost) : null,
-      costBasis: cost && cost.unitCost != null ? "verified_purchase_cost" : "unavailable",
+      cost: computedCost,
+      costBasis: computedCost != null ? "verified_purchase_cost" : "unavailable",
     };
   });
   const requested = sales.length;

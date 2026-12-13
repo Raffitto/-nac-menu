@@ -1,0 +1,125 @@
+{
+  "checkpoint": "63c2dbcf435c607ccd185377c80b8e8a62a33ae5",
+  "branch": "feature/nac-os-4-guest",
+  "productionDeploy": false,
+  "chatGptWork": "not_in_checkout",
+  "modules": [
+    {
+      "name": "guest-menu",
+      "path": "src/App.js",
+      "dependsOn": ["src/catalogue/guest-menu-baseline-khobar.json"],
+      "flags": ["guest_ordering_enabled"],
+      "risk": "Public menu appearance must stay unchanged."
+    },
+    {
+      "name": "guest-table-session",
+      "path": "scripts/local-restaurant/guestArrival.mjs",
+      "schema": ["restaurant_guest_checkouts", "restaurant_table_codes"],
+      "endpoints": ["/guest/self/welcome", "/guest/self/line", "/guest/self/confirm", "/guest/self/track", "/guest/self/assist"],
+      "flags": ["LOCAL_RESTAURANT_DEMO", "guest_ordering_enabled", "guest_payments_enabled"],
+      "risk": "Hosted mode must keep refusing self-ordering."
+    },
+    {
+      "name": "billing-rounds",
+      "path": "scripts/local-restaurant/billingRounds.sql",
+      "schema": ["restaurant_bills", "restaurant_payments", "restaurant_adjustments", "restaurant_drawer_entries", "restaurant_incidents"],
+      "endpoints": ["/act"],
+      "permissions": ["cashier", "manager"],
+      "risk": "Local SQL is not a production migration. Finalized snapshots stay immutable."
+    },
+    {
+      "name": "connected-staff",
+      "path": "scripts/local-restaurant/connectedStore.mjs",
+      "schema": ["restaurant_events", "restaurant_notifications", "restaurant_tasks", "restaurant_sections"],
+      "endpoints": ["/connected/inbox", "/connected/tasks", "/connected/signal", "/events"],
+      "permissions": ["branch duties"],
+      "risk": "Notifications are branch scoped."
+    },
+    {
+      "name": "service-intelligence",
+      "path": "scripts/local-restaurant/serviceIntelligence.mjs",
+      "schema": ["restaurant_service_policy", "restaurant_service_alerts", "restaurant_item_transitions"],
+      "endpoints": ["/connected/intelligence"],
+      "permissions": ["manager", "supervisor"],
+      "events": ["service_escalation"],
+      "risk": "Averages use recorded transitions only. Missing times stay missing. No staff score."
+    },
+    {
+      "name": "service-monitor",
+      "path": "scripts/local-restaurant/serviceAutomation.mjs",
+      "schema": ["restaurant_service_monitor"],
+      "endpoints": ["/connected/intelligence"],
+      "permissions": ["manager"],
+      "flags": [],
+      "risk": "One local process uses a Postgres advisory lock. The first run is a silent baseline."
+    },
+    {
+      "name": "recorded-courses",
+      "path": "scripts/local-restaurant/server.mjs",
+      "schema": ["restaurant_order_items.course", "restaurant_order_items.course_source"],
+      "endpoints": ["/act"],
+      "permissions": ["waiter", "manager"],
+      "risk": "Historical kitchen notes are not backfilled."
+    },
+    {
+      "name": "table-turnover",
+      "path": "scripts/local-restaurant/connectedStore.mjs",
+      "schema": ["restaurant_turnover", "restaurant_turnover_settings"],
+      "endpoints": ["/act"],
+      "permissions": ["host", "manager", "cleaner"],
+      "events": ["table_vacated", "table_cleaning_requested", "table_ready"],
+      "risk": "Automatic cleaning stays off until a manager enables it."
+    },
+    {
+      "name": "operational-checklists",
+      "path": "scripts/local-restaurant/serviceAutomation.mjs",
+      "schema": ["restaurant_checklist_templates", "restaurant_checklist_template_items", "restaurant_checklist_runs", "restaurant_checklist_responses"],
+      "endpoints": ["/connected/intelligence"],
+      "permissions": ["manager", "branch duties"],
+      "dependsOn": ["production HACCP and checklist modules, not replaced"],
+      "risk": "Templates are inactive until a manager activates one. Photo bytes are not stored."
+    },
+    {
+      "name": "shift-handover",
+      "path": "scripts/local-restaurant/serviceAutomation.mjs",
+      "schema": ["restaurant_handovers"],
+      "endpoints": ["/connected/intelligence"],
+      "permissions": ["branch duties"],
+      "risk": "The snapshot is built from local records at creation time."
+    },
+    {
+      "name": "push-subscriptions",
+      "path": "src/restaurant/connected/webPush.js",
+      "schema": ["restaurant_push_subscriptions", "restaurant_push_attempts"],
+      "endpoints": ["/connected/intelligence"],
+      "permissions": ["signed-in branch staff"],
+      "risk": "No VAPID private key and no physical delivery. HTTPS endpoints only."
+    },
+    {
+      "name": "ask-nac",
+      "path": "src/intelligence/askNac",
+      "schema": "supabase/migrations",
+      "risk": "Production intelligence. Local alerts, checklists, and handovers are not connected."
+    }
+  ],
+  "environmentNames": [
+    "LOCAL_RESTAURANT_DEMO",
+    "LOCAL_RESTAURANT_LAN",
+    "RESTAURANT_AUTH_MODE",
+    "LOCAL_DB_PORT",
+    "LOCAL_DB_NAME",
+    "LOCAL_API_ROLE_PASSWORD",
+    "LOCAL_DB_PASSWORD"
+  ],
+  "limitations": [
+    "Historical order notes are not treated as recorded courses.",
+    "Monitoring notifies only for conditions that begin after the silent baseline.",
+    "Checklist photo bytes are not stored.",
+    "No checklist is mandatory.",
+    "Web Push is not delivered to a physical device.",
+    "Automatic table cleaning is off until a manager enables it.",
+    "ChatGPT Work repository, branch, and migrations are still required from the owner.",
+    "Foodics is not live.",
+    "Production HACCP and staff tasks are not replaced by the local checklist engine."
+  ]
+}

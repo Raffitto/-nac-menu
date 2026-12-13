@@ -2,8 +2,10 @@
  * Weekly dashboard XLSX export — Dashboard, Data, Source, 90 Days sheets.
  */
 
-import * as XLSX from "xlsx";
+import { buildXlsxBuffer } from "../../../platform/spreadsheet/excelWorkbook";
 import { downloadBlob } from "../export/askNacExportPayload";
+
+const WEEKLY_SHEET_NAMES = ["Dashboard", "Data", "Source", "90 Days"];
 
 function cell(value) {
   if (value == null || value === "") return "—";
@@ -23,8 +25,7 @@ export function buildWeeklyDashboardFilename(pkg = {}) {
   return `NAC-Weekly-Dashboard-${branch}-${end}.xlsx`;
 }
 
-export function buildWeeklyDashboardWorkbook(pkg = {}) {
-  const wb = XLSX.utils.book_new();
+export async function buildWeeklyDashboardWorkbook(pkg = {}) {
   const meta = pkg.meta || {};
   const week = pkg.weekAggregation || {};
   const covers = pkg.manualInputs?.seven_rooms_covers;
@@ -85,7 +86,7 @@ export function buildWeeklyDashboardWorkbook(pkg = {}) {
     ...(pkg.coverageAssessment?.coverageNotes || []).map((line) => [line]),
     [pkg.coverageAssessment?.confidenceExplanation || ""].filter(Boolean),
   ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dashboardRows), "Dashboard");
+  const sheets = [{ name: "Dashboard", aoa: dashboardRows }];
 
   const dataRows = [
     ["Section", "Metric", "Value", "Period start", "Period end"],
@@ -110,7 +111,7 @@ export function buildWeeklyDashboardWorkbook(pkg = {}) {
       ["Daily", "average_spend", row.averageSpend, row.date, row.date],
     );
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dataRows), "Data");
+  sheets.push({ name: "Data", aoa: dataRows });
 
   const sourceRows = [
     ["Section", "Metric", "Value", "Source type", "Confidence", "Freshness", "Notes"],
@@ -124,7 +125,7 @@ export function buildWeeklyDashboardWorkbook(pkg = {}) {
       r.notes,
     ]),
   ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sourceRows), "Source");
+  sheets.push({ name: "Source", aoa: sourceRows });
 
   const ninety = pkg.ninetyAggregation || {};
   const ninetyRows = [
@@ -143,22 +144,19 @@ export function buildWeeklyDashboardWorkbook(pkg = {}) {
       formatNumber(row.totalDeliverySales),
     ]),
   ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ninetyRows), "90 Days");
-
-  return wb;
+  sheets.push({ name: "90 Days", aoa: ninetyRows });
+  return buildXlsxBuffer(sheets);
 }
 
-export function exportWeeklyDashboardXlsx(pkg = {}) {
+export async function exportWeeklyDashboardXlsx(pkg = {}) {
   if (!pkg?.meta) throw new Error("Weekly dashboard package is missing.");
-  const wb = buildWeeklyDashboardWorkbook(pkg);
-  const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  const buf = await buildWeeklyDashboardWorkbook(pkg);
   downloadBlob(
     new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
     buildWeeklyDashboardFilename(pkg),
   );
 }
 
-export function listWeeklyDashboardSheetNames(pkg = {}) {
-  const wb = buildWeeklyDashboardWorkbook(pkg);
-  return wb.SheetNames;
+export function listWeeklyDashboardSheetNames() {
+  return WEEKLY_SHEET_NAMES;
 }

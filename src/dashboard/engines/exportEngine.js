@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import * as XLSX from "../../platform/spreadsheet/legacyWorkbook";
 import {
   exportReviewSummaryPdf,
   buildExecutiveBrief,
@@ -28,7 +28,7 @@ function formatConvExport(f) {
 }
 
 /** Premium multi-sheet XLSX — boardroom structure */
-export function exportExecutiveXLSX({
+export async function exportExecutiveXLSX({
   briefing,
   intelligence,
   menuEngineering,
@@ -199,7 +199,7 @@ export function exportExecutiveXLSX({
     );
   }
 
-  const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  const buf = await XLSX.write(wb);
   downloadBlob(
     new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
     "nac-visibility-intelligence.xlsx",
@@ -247,7 +247,7 @@ function fallbackRow(msg = "Not enough data for this section yet.") {
 }
 
 /** Context-aware Review Intelligence export (branch + range from current view) */
-export function exportReviewIntelligenceReport({
+export async function exportReviewIntelligenceReport({
   branch,
   selectedRange,
   rangeLabel,
@@ -426,7 +426,7 @@ export function exportReviewIntelligenceReport({
   }
 
   const safeBranch = branch.replace(/\s+/g, "-").toLowerCase();
-  XLSX.writeFile(wb, `nac-review-intelligence-${safeBranch}-${selectedRange}.xlsx`);
+  return XLSX.writeFile(wb, `nac-review-intelligence-${safeBranch}-${selectedRange}.xlsx`);
 }
 
 /** @deprecated use exportReviewIntelligenceReport */
@@ -435,7 +435,7 @@ export function exportUnifiedIntelligenceXLSX(ctx) {
 }
 
 /** Unified executive report — multi-sheet XLSX (reuses PDF data package). */
-export function exportExecutiveUnifiedXLSX(pkg) {
+export async function exportExecutiveUnifiedXLSX(pkg) {
   if (!pkg) return;
   const sheets = executiveUnifiedExportSheets(pkg);
   const wb = XLSX.utils.book_new();
@@ -458,7 +458,7 @@ export function exportExecutiveUnifiedXLSX(pkg) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), safeName);
   });
 
-  const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  const buf = await XLSX.write(wb);
   downloadBlob(
     new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
     `${pkg.meta?.filenameBase || "NAC-Executive-Report"}.xlsx`,

@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import * as XLSX from "xlsx";
+import { readFirstSheetMatrix } from "../../platform/spreadsheet/readUntrustedWorkbook";
 import { normalizeFoodicsName } from "./foodicsNameNormalize";
 
 const NAME_HEADERS = ["product", "item", "product name", "menu item", "name", "item name"];
@@ -225,9 +225,7 @@ async function readFileMatrix(file) {
 
   if (ext === "xlsx" || ext === "xls") {
     const buffer = await file.arrayBuffer();
-    const workbook = XLSX.read(buffer, { type: "array" });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    const matrix = await readFirstSheetMatrix(buffer);
     return { matrix, fileType: "xlsx" };
   }
 

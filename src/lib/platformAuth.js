@@ -120,8 +120,18 @@ export function validateRbacUsersEnv() {
  */
 export function subscribePlatformSession(onChange) {
   if (!supabase) {
-    onChange({ session: null, checked: true, issue: "not_configured" });
-    return () => {};
+    const emitLocal = () => {
+      const persisted = readPersistedAuthSession();
+      const local = typeof window !== "undefined"
+        && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost" || window.location.hostname === "::1")
+        && process.env.NODE_ENV !== "production"
+        && persisted?.access_token?.includes(".");
+      onChange({ session: local ? persisted : null, checked: true, issue: local ? null : "not_configured" });
+    };
+    emitLocal();
+    if (typeof window === "undefined") return () => {};
+    window.addEventListener("nac-platform-session", emitLocal);
+    return () => window.removeEventListener("nac-platform-session", emitLocal);
   }
 
   let cancelled = false;

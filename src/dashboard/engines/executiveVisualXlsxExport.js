@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import * as XLSX from "../../platform/spreadsheet/legacyWorkbook";
 import { businessDayExportNote } from "../utils/businessDay";
 import { waiterSalesValue } from "../utils/waiterSalesMetric";
 
@@ -28,7 +28,7 @@ function sectionOn(sections, key) {
   return sections?.[key] !== false;
 }
 
-export function exportExecutiveVisualXLSX(payload) {
+export async function exportExecutiveVisualXLSX(payload) {
   const {
     attachment,
     timeShift,
@@ -257,7 +257,7 @@ export function exportExecutiveVisualXLSX(payload) {
     );
   }
 
-  const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  const buf = await XLSX.write(wb);
   downloadBlob(
     new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
     `nac-executive-intelligence-${branch}.xlsx`,
