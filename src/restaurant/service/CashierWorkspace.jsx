@@ -138,6 +138,21 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     return Promise.resolve(dispatch(action, payload, success));
   }
 
+  async function sendProduct(item) {
+    if (!selected) return;
+    const result = await run("addItem", [selected.id, {
+      itemId: item.itemId || item.id,
+      quantity: 1,
+      modifierIds: [],
+      clientKey: `csh-${item.itemId || item.id}-${Date.now()}`,
+    }], "Item sent. TEST MODE.");
+    if (!result?.ok) return;
+    const open = (result.state?.bills || []).some((row) => row.sessionId === selected.id && !row.finalizedAt && Number.isFinite(row.total));
+    if (!open) {
+      await run("openBill", selected.id, "Bill opened in the local development database. No payment was captured.");
+    }
+  }
+
   async function openBillView(session) {
     setSelectedId(session.id);
     setMenuTableId(null);
@@ -313,7 +328,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 </div>
                 <div className="csh-products">
                   {products.map((item) => (
-                    <button key={item.itemId || item.id} type="button" onClick={() => selected && run("addItem", [selected.id, { itemId: item.itemId || item.id, quantity: 1, modifierIds: [], clientKey: `csh-${item.itemId || item.id}-${Date.now()}` }], "Item sent. TEST MODE.")}>
+                    <button key={item.itemId || item.id} type="button" onClick={() => sendProduct(item)}>
                       {item.name}
                     </button>
                   ))}

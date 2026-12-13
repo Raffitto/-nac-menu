@@ -118,6 +118,36 @@ test("channel amounts stay on screen until Pay", async () => {
   expect(keys[0]).not.toBe(keys[1]);
 });
 
+test("a sent product opens a bill when the check has no total", async () => {
+  const dispatch = jest.fn(() => Promise.resolve({ ok: true, state: { bills: [] } }));
+  render(
+    <CashierWorkspace
+      restaurant={{
+        state: {
+          developmentDatabase: true,
+          sessions: [{ id: "session-1", status: "open", tableId: "khobar:12", guestId: "guest-1" }],
+          tables: [{ id: "khobar:12", label: "12" }],
+          guests: [{ id: "guest-1", name: "Eggs Check" }],
+          orders: [{ id: "order-1", sessionId: "session-1", items: [] }],
+          bills: [],
+          payments: [],
+          visits: [],
+          shifts: [],
+          adjustments: [],
+        },
+      }}
+      dispatch={dispatch}
+      screen={{ billRequests: {}, tenders: {}, notes: {} }}
+      setScreen={() => {}}
+      role="cashier"
+      menu={{ lines: [{ itemId: "eggs", name: "Scrambled Eggs", categoryName: "Breakfast", price: 49 }], rejected: 0, unavailable: 0 }}
+    />,
+  );
+  openBill();
+  fireEvent.click(screen.getByRole("button", { name: "Scrambled Eggs" }));
+  await waitFor(() => expect(dispatch.mock.calls.map((call) => call[0])).toEqual(["addItem", "openBill"]));
+});
+
 test("an unpriced check does not show a zero balance", () => {
   renderCashier(
     { id: "bill-1", sessionId: "session-1", status: "open", total: null, outstanding: null, amountProvenance: "unavailable", paid: false },
