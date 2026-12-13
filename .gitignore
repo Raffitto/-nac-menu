@@ -48,3 +48,6 @@ menu-selling-prices.csv
 
 # Non-production recipe proposal / handoff runtime state
 staging/recipe-evidence/state/
+
+# Local Netlify folder
+.netlify

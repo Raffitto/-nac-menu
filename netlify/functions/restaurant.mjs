@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import "./stagingCataloguePath.mjs";
 import { handleWebRequest } from "../../scripts/local-restaurant/server.mjs";
 import { isNacOsDeployHost } from "../../src/restaurant/mainSiteWorkspace.js";
@@ -7,6 +10,21 @@ import {
   assertProductionIdentityUrl,
   assertStagingCredentialPair,
 } from "../../src/restaurant/security/stagingTarget.js";
+
+function bundledCertificate() {
+  const candidates = [
+    join(dirname(fileURLToPath(import.meta.url)), "supabase-root-2021.pem"),
+    join(process.cwd(), "netlify/functions/supabase-root-2021.pem"),
+  ];
+  for (const path of candidates) {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      // The next candidate is the included-files path.
+    }
+  }
+  return "";
+}
 
 function setting(name) {
   const env = globalThis.Netlify?.env;
@@ -80,7 +98,7 @@ function mainSiteRequest(req) {
   process.env.RESTAURANT_MAIN_SITE = "1";
   process.env.RESTAURANT_IDENTITY_IS_PRODUCTION = "1";
   process.env.RESTAURANT_DATABASE_URL = databaseUrl;
-  process.env.RESTAURANT_DATABASE_CA = setting("RESTAURANT_DATABASE_CA");
+  process.env.RESTAURANT_DATABASE_CA = setting("RESTAURANT_DATABASE_CA") || bundledCertificate();
   process.env.SUPABASE_URL = identityUrl;
   process.env.SUPABASE_ANON_KEY = anonKey;
   process.env.NAC_STAGING = "";
@@ -122,5 +140,8 @@ export default async (req) => {
 
 export const config = {
   path: ["/api/restaurant", "/api/restaurant/*"],
-  includedFiles: ["src/catalogue/guest-menu-baseline-khobar.json"],
+  includedFiles: [
+    "src/catalogue/guest-menu-baseline-khobar.json",
+    "netlify/functions/supabase-root-2021.pem",
+  ],
 };
