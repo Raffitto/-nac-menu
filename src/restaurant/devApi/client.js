@@ -1,6 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { readPersistedAuthSession } from "../../lib/platformAuth";
-import { assertHostedFrontendConfig } from "../security/stagingTarget";
+import { assertHostedFrontendConfig, assertMainSiteFrontendConfig } from "../security/stagingTarget";
 import { restaurantApiBase, usesHostedRestaurantAuth } from "./endpoint";
 
 const KEY = "nac-dev-restaurant-token";
@@ -34,6 +34,7 @@ function persistedTokenCurrent() {
 function hostedFrontendEnv() {
   return {
     REACT_APP_RESTAURANT_HOSTED: process.env.REACT_APP_RESTAURANT_HOSTED,
+    REACT_APP_RESTAURANT_MAIN_SITE: process.env.REACT_APP_RESTAURANT_MAIN_SITE,
     REACT_APP_SUPABASE_URL: process.env.REACT_APP_SUPABASE_URL,
     REACT_APP_DATABASE_URL: process.env.REACT_APP_DATABASE_URL,
     REACT_APP_RESTAURANT_DATABASE_URL: process.env.REACT_APP_RESTAURANT_DATABASE_URL,
@@ -46,6 +47,12 @@ function hostedFrontendEnv() {
 }
 
 async function authorizationHeader() {
+  if (process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1") {
+    if (!supabase || !assertMainSiteFrontendConfig(hostedFrontendEnv()).ok) return "";
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token || "";
+    return token.includes(".") ? `Bearer ${token}` : "";
+  }
   if (usesHostedRestaurantAuth() && supabase && assertHostedFrontendConfig(hostedFrontendEnv()).ok) {
     const { data } = await supabase.auth.getSession();
     const token = data?.session?.access_token || "";

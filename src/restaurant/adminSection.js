@@ -1,10 +1,12 @@
 import { isRestaurantLoopback } from "./demoMode";
+import { isNacOsDeployHost } from "./mainSiteWorkspace";
 import { isProductionHost } from "./stagingMode";
 
 /**
- * Local admin-shell entry for Restaurant OS.
- * A production build, Netlify deploy, or hosted restaurant flag keeps the section closed.
- * The flag does not authorize API calls. Service sessions still require the restaurant API.
+ * Restaurant OS inside the authenticated admin shell.
+ * The nac-os flag opens that shell only on this site's own hostnames.
+ * It does not authorize API calls. Service sessions still require the restaurant API.
+ * Every other production hostname stays closed.
  */
 export function restaurantAdminSectionEnabled({
   nodeEnv = process.env.NODE_ENV,
@@ -12,8 +14,10 @@ export function restaurantAdminSectionEnabled({
   context = process.env.CONTEXT,
   hosted = process.env.REACT_APP_RESTAURANT_HOSTED,
   staging = process.env.REACT_APP_NAC_STAGING,
+  mainSite = process.env.REACT_APP_RESTAURANT_MAIN_SITE,
   hostname = typeof window !== "undefined" ? window.location.hostname : "",
 } = {}) {
+  if (mainSite === "1" && isNacOsDeployHost(hostname)) return true;
   if (isProductionHost(hostname)) return false;
   if (staging === "1") return true;
   if (nodeEnv === "production") return false;

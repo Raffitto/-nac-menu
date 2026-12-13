@@ -24,7 +24,9 @@ export function resolveRestaurantApiBase({ api = "", hosted = "", localBase = ""
 export function restaurantApiBase() {
   const configured = String(process.env.REACT_APP_RESTAURANT_API || "").trim().replace(/\/$/, "");
   if (configured) return alignLocalApiHost(configured);
-  if (process.env.REACT_APP_RESTAURANT_HOSTED === "1") return "/api/restaurant";
+  if (process.env.REACT_APP_RESTAURANT_HOSTED === "1" || process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1") {
+    return "/api/restaurant";
+  }
   if (process.env.NODE_ENV !== "production") {
     // localhost prefers IPv6 on this Mac, and the API listens on IPv4.
     // A phone on the same Wi-Fi uses the computer's private address.
@@ -36,5 +38,5 @@ export function restaurantApiBase() {
 }
 
 export function usesHostedRestaurantAuth() {
-  return process.env.REACT_APP_RESTAURANT_HOSTED === "1";
+  return process.env.REACT_APP_RESTAURANT_HOSTED === "1" || process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1";
 }

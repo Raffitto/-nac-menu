@@ -188,3 +188,81 @@ export function assertStagingCredentialPair(databaseUrl, supabaseUrl) {
   }
   return { ok: true };
 }
+
+const PROJECT_REF_PATTERN = /^[a-z0-9]{20}$/;
+
+function forbiddenActivityRef(ref) {
+  if (ref === PRODUCTION_PROJECT_REF) return "production_database";
+  if (ref === RETIRED_STAGING_PROJECT_REF) return "retired_staging_project";
+  if (ref === STAGING_PROJECT_REF) return "staging_activity_forbidden";
+  return "";
+}
+
+/** Read-only identity for the existing main OS. Not a restaurant database. */
+export function assertProductionIdentityUrl(supabaseUrl) {
+  const raw = String(supabaseUrl || "").trim();
+  if (!raw) return { ok: false, reason: "service_unavailable" };
+  if (containsRetiredStagingProjectRef(raw)) return { ok: false, reason: "retired_staging_project" };
+  if (containsProjectRef(raw, STAGING_PROJECT_REF)) return { ok: false, reason: "staging_activity_forbidden" };
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, reason: "service_unavailable" };
+  }
+  const host = safeDecode(parsed.hostname || "").toLowerCase();
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) {
+    return { ok: false, reason: "identity_project_forbidden" };
+  }
+  if (host !== `${PRODUCTION_PROJECT_REF}.supabase.co`) {
+    return { ok: false, reason: "identity_project_forbidden" };
+  }
+  return { ok: true };
+}
+
+/**
+ * The main-site build keeps the existing business Supabase URL.
+ * A restaurant database URL or service-role key must not be in the frontend.
+ */
+export function assertMainSiteFrontendConfig(env = {}) {
+  for (const name of FRONTEND_SECRET_NAMES) {
+    if (String(env[name] || "").trim()) return { ok: false, reason: "frontend_secret_forbidden" };
+  }
+  if (String(env.REACT_APP_RESTAURANT_MAIN_SITE || "") !== "1") return { ok: true, mainSite: false };
+  const identity = assertProductionIdentityUrl(env.REACT_APP_SUPABASE_URL || "");
+  if (!identity.ok) return { ...identity, mainSite: true };
+  return { ok: true, mainSite: true };
+}
+
+/**
+ * Synthetic restaurant activity uses one explicit project.
+ * Production, the retired project, and the staging activity project are refused.
+ */
+export function assertIsolatedRestaurantDatabaseUrl(databaseUrl, projectRef) {
+  const ref = String(projectRef || "").trim().toLowerCase();
+  const forbidden = forbiddenActivityRef(ref);
+  if (forbidden) return { ok: false, reason: forbidden };
+  if (!PROJECT_REF_PATTERN.test(ref)) return { ok: false, reason: "database_project_forbidden" };
+  const raw = String(databaseUrl || "").trim();
+  if (!raw) return { ok: false, reason: "database_missing" };
+  if (containsProductionProjectRef(raw)) return { ok: false, reason: "production_database" };
+  if (containsRetiredStagingProjectRef(raw)) return { ok: false, reason: "retired_staging_project" };
+  if (containsProjectRef(raw, STAGING_PROJECT_REF)) return { ok: false, reason: "staging_activity_forbidden" };
+  let parsed;
+  try {
+    parsed = new URL(raw.replace(/^postgres(ql)?:\/\//, "http://"));
+  } catch {
+    return { ok: false, reason: "database_url_invalid" };
+  }
+  const { host, role, userRef } = databaseIdentity(parsed);
+  if (role !== "nac_restaurant_api") return { ok: false, reason: "database_role_forbidden" };
+  if (userRef && userRef !== ref) return { ok: false, reason: "database_project_forbidden" };
+  const direct = host === `db.${ref}.supabase.co`;
+  const pooler = host.endsWith(".pooler.supabase.com") && !host.includes(PRODUCTION_PROJECT_REF);
+  if (!direct && !pooler) return { ok: false, reason: "database_host_forbidden" };
+  if (pooler && userRef !== ref) return { ok: false, reason: "database_project_forbidden" };
+  if (direct && userRef) return { ok: false, reason: "database_project_forbidden" };
+  const port = parsed.port ? Number(parsed.port) : 5432;
+  if (port !== 5432) return { ok: false, reason: "database_port_forbidden" };
+  return { ok: true, projectRef: ref };
+}
