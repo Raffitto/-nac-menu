@@ -40,6 +40,12 @@ function writeDraft(billId, rows) {
   else sessionStorage.setItem(`${STORAGE}:${billId}`, JSON.stringify(rows));
 }
 
+function menuLines(menu) {
+  if (Array.isArray(menu)) return menu;
+  if (Array.isArray(menu?.lines)) return menu.lines;
+  return [];
+}
+
 export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role, menu = [], reload }) {
   const state = restaurant.state;
   const [sectionId, setSectionId] = useState(() => (
@@ -73,11 +79,12 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const remaining = remainingMinor(dueMinor, allocations);
   const discount = discountExplanation(role);
   const tables = (state.tables || []).filter((row) => row.active !== false && !row.removed && sectionForTable(row) === sectionId);
+  const catalogue = menuLines(menu);
   const categories = useMemo(() => {
-    const names = [...new Set((menu || []).map((row) => row.categoryName || "Menu"))];
+    const names = [...new Set(catalogue.map((row) => row.categoryName || "Menu"))];
     return ["All", ...names];
-  }, [menu]);
-  const products = (menu || []).filter((row) => {
+  }, [catalogue]);
+  const products = catalogue.filter((row) => {
     const name = `${row.name || ""} ${row.categoryName || ""}`.toLowerCase();
     if (category !== "All" && (row.categoryName || "Menu") !== category) return false;
     return !query || name.includes(query.toLowerCase());

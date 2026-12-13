@@ -42,6 +42,35 @@ test("a snapshotted bill shows the persisted amount", () => {
   expect(screen.queryByText(RECONSTRUCTED_LIMIT)).not.toBeInTheDocument();
 });
 
+test("the catalogue object does not blank the cashier", () => {
+  render(
+    <CashierWorkspace
+      restaurant={{
+        state: {
+          developmentDatabase: true,
+          sessions: [{ id: "session-1", status: "open", tableId: "khobar:12", guestId: "guest-1" }],
+          tables: [{ id: "khobar:12", label: "12" }],
+          guests: [{ id: "guest-1", name: "Eggs Check" }],
+          orders: [{ id: "order-1", sessionId: "session-1", items: [{ id: "line-1", name: "Olives", price: 101, status: "served", modifiers: [] }] }],
+          bills: [{ id: "bill-1", sessionId: "session-1", status: "open", total: 101, totalMinor: 10100, outstanding: 101, amountProvenance: "snapshot", paid: false }],
+          payments: [],
+          visits: [],
+          shifts: [],
+          adjustments: [],
+        },
+      }}
+      dispatch={() => ({ ok: false })}
+      screen={{ billRequests: {}, tenders: {}, notes: {} }}
+      setScreen={() => {}}
+      role="cashier"
+      menu={{ lines: [{ itemId: "olives", name: "Olives", categoryName: "Starters", price: 12 }], rejected: 0, unavailable: 0 }}
+    />,
+  );
+  openBill();
+  expect(screen.getByRole("button", { name: "Olives" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Starters" })).toBeInTheDocument();
+});
+
 test("channel amounts stay on screen until Pay", () => {
   const dispatch = jest.fn(() => ({ ok: false }));
   render(
