@@ -160,6 +160,8 @@ describe("NAC OS Restaurant navigation", () => {
     expect(adminViewFromLocation("overview", { restaurantSection: true })).toBe("restaurant");
     window.history.replaceState({}, "", "/");
     const admin = fs.readFileSync(path.resolve("src/dashboard/AdminDashboard.jsx"), "utf8");
+    const navigation = fs.readFileSync(path.resolve("src/dashboard/navigation.js"), "utf8");
+    expect(navigation).toContain("Restaurant · development/test");
     expect(admin).not.toContain('href="/?restaurant-db=1"');
     expect(admin).not.toContain("RestaurantPilotLink");
   });

@@ -189,21 +189,14 @@ export function assertStagingCredentialPair(databaseUrl, supabaseUrl) {
   return { ok: true };
 }
 
-const PROJECT_REF_PATTERN = /^[a-z0-9]{20}$/;
-
-function forbiddenActivityRef(ref) {
-  if (ref === PRODUCTION_PROJECT_REF) return "production_database";
-  if (ref === RETIRED_STAGING_PROJECT_REF) return "retired_staging_project";
-  if (ref === STAGING_PROJECT_REF) return "staging_activity_forbidden";
-  return "";
-}
-
 /** Read-only identity for the existing main OS. Not a restaurant database. */
 export function assertProductionIdentityUrl(supabaseUrl) {
   const raw = String(supabaseUrl || "").trim();
   if (!raw) return { ok: false, reason: "service_unavailable" };
+  if (containsProductionProjectRef(raw) && !raw.toLowerCase().includes(`${PRODUCTION_PROJECT_REF}.supabase.co`)) {
+    return { ok: false, reason: "production_database" };
+  }
   if (containsRetiredStagingProjectRef(raw)) return { ok: false, reason: "retired_staging_project" };
-  if (containsProjectRef(raw, STAGING_PROJECT_REF)) return { ok: false, reason: "staging_activity_forbidden" };
   let parsed;
   try {
     parsed = new URL(raw);
@@ -235,34 +228,20 @@ export function assertMainSiteFrontendConfig(env = {}) {
 }
 
 /**
- * Synthetic restaurant activity uses one explicit project.
- * Production, the retired project, and the staging activity project are refused.
+ * Restaurant development activity is allowed only on the verified second project.
+ * Production and the retired project stay refused. The main OS database is not a target.
  */
 export function assertIsolatedRestaurantDatabaseUrl(databaseUrl, projectRef) {
   const ref = String(projectRef || "").trim().toLowerCase();
-  const forbidden = forbiddenActivityRef(ref);
-  if (forbidden) return { ok: false, reason: forbidden };
-  if (!PROJECT_REF_PATTERN.test(ref)) return { ok: false, reason: "database_project_forbidden" };
-  const raw = String(databaseUrl || "").trim();
-  if (!raw) return { ok: false, reason: "database_missing" };
-  if (containsProductionProjectRef(raw)) return { ok: false, reason: "production_database" };
-  if (containsRetiredStagingProjectRef(raw)) return { ok: false, reason: "retired_staging_project" };
-  if (containsProjectRef(raw, STAGING_PROJECT_REF)) return { ok: false, reason: "staging_activity_forbidden" };
-  let parsed;
-  try {
-    parsed = new URL(raw.replace(/^postgres(ql)?:\/\//, "http://"));
-  } catch {
-    return { ok: false, reason: "database_url_invalid" };
+  const raw = String(databaseUrl || "");
+  if (ref === PRODUCTION_PROJECT_REF || containsProductionProjectRef(raw)) {
+    return { ok: false, reason: "production_database" };
   }
-  const { host, role, userRef } = databaseIdentity(parsed);
-  if (role !== "nac_restaurant_api") return { ok: false, reason: "database_role_forbidden" };
-  if (userRef && userRef !== ref) return { ok: false, reason: "database_project_forbidden" };
-  const direct = host === `db.${ref}.supabase.co`;
-  const pooler = host.endsWith(".pooler.supabase.com") && !host.includes(PRODUCTION_PROJECT_REF);
-  if (!direct && !pooler) return { ok: false, reason: "database_host_forbidden" };
-  if (pooler && userRef !== ref) return { ok: false, reason: "database_project_forbidden" };
-  if (direct && userRef) return { ok: false, reason: "database_project_forbidden" };
-  const port = parsed.port ? Number(parsed.port) : 5432;
-  if (port !== 5432) return { ok: false, reason: "database_port_forbidden" };
+  if (ref === RETIRED_STAGING_PROJECT_REF || containsRetiredStagingProjectRef(raw)) {
+    return { ok: false, reason: "retired_staging_project" };
+  }
+  if (ref !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
+  const checked = assertStagingDatabaseUrl(databaseUrl);
+  if (!checked.ok) return checked;
   return { ok: true, projectRef: ref };
 }

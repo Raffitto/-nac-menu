@@ -87,6 +87,9 @@ export default function ServiceShell({
   const [screen, setScreen] = useState(emptyScreen);
   const [banner, setBanner] = useState(() => {
     if (demoAccess) return devToken() ? "Opening the saved demo session." : "Signing in as the Khobar manager.";
+    if (databaseMode && process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1") {
+      return "Development/test mode. No payment is captured.";
+    }
     return databaseMode ? "Local development database. Not production." : operationalStatus(restaurant.state);
   });
   const [revision, setRevision] = useState(0);
@@ -276,7 +279,9 @@ export default function ServiceShell({
         const label = ROLES.find((row) => row.id === data.role)?.label || data.role;
         setBanner(`${label} session is active.`);
       } else if (hostedAuth) {
-        setBanner("Signed in with the NAC OS session.");
+        setBanner(process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
+          ? "Development/test mode. Signed in with the NAC OS session. Payments are not captured."
+          : "Signed in with the NAC OS session.");
       }
       if (data.state.branchId) setBranchId(data.state.branchId);
     });
@@ -670,7 +675,9 @@ export default function ServiceShell({
         <details className="svc-dev">
           <summary>Developer</summary>
           <p className="svc-sim">{databaseMode
-            ? "Local development database on this computer. Not production. Payments are not captured."
+            ? (process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
+              ? "Development/test mode on NAC OS. Synthetic records only. Payments are not captured."
+              : "Local development database on this computer. Not production. Payments are not captured.")
             : "Simulated service only. Payments, printers, guest notifications, and production systems are not connected."}</p>
           <p className="svc-truth">{ROLES.find((row) => row.id === role)?.hint || "Service workspace."}</p>
           {identity.ok ? (
@@ -711,10 +718,14 @@ export default function ServiceShell({
             setRestaurantBranch(result.state.branchId);
           }
           setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
-          setBanner("Signed in with the NAC OS session.");
+          setBanner(process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
+            ? "Development/test mode. Signed in with the NAC OS session. Payments are not captured."
+            : "Signed in with the NAC OS session.");
         }}>
           <h2>NAC staff sign-in</h2>
-          <p>Uses the NAC OS session already on this device. No restaurant password is stored here.</p>
+          <p>{process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
+            ? "Development/test mode. Uses the NAC OS session already on this device. Payments are not captured."
+            : "Uses the NAC OS session already on this device. No restaurant password is stored here."}</p>
           <button type="submit" className="svc-primary">Continue</button>
         </form>
       ) : databaseMode && !devSession && demoAccess ? (

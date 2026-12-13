@@ -107,7 +107,7 @@ test("a hosted restaurant page accepts only the staging project and no frontend 
 test("the main-site workspace keeps business identity and refuses staging activity", () => {
   const isolated = "abcde12345abcde12345";
   expect(assertProductionIdentityUrl("https://zeyhvjuraqnlbdycgrme.supabase.co")).toEqual({ ok: true });
-  expect(assertProductionIdentityUrl(`https://${STAGING_PROJECT_REF}.supabase.co`).reason).toBe("staging_activity_forbidden");
+  expect(assertProductionIdentityUrl(`https://${STAGING_PROJECT_REF}.supabase.co`).reason).toBe("identity_project_forbidden");
   expect(assertMainSiteFrontendConfig({
     REACT_APP_RESTAURANT_MAIN_SITE: "1",
     REACT_APP_SUPABASE_URL: "https://zeyhvjuraqnlbdycgrme.supabase.co",
@@ -115,7 +115,7 @@ test("the main-site workspace keeps business identity and refuses staging activi
   expect(assertMainSiteFrontendConfig({
     REACT_APP_RESTAURANT_MAIN_SITE: "1",
     REACT_APP_SUPABASE_URL: `https://${STAGING_PROJECT_REF}.supabase.co`,
-  }).reason).toBe("staging_activity_forbidden");
+  }).reason).toBe("identity_project_forbidden");
   expect(assertMainSiteFrontendConfig({
     REACT_APP_RESTAURANT_MAIN_SITE: "1",
     REACT_APP_SUPABASE_URL: "https://zeyhvjuraqnlbdycgrme.supabase.co",
@@ -124,17 +124,17 @@ test("the main-site workspace keeps business identity and refuses staging activi
   expect(assertIsolatedRestaurantDatabaseUrl(
     `postgresql://nac_restaurant_api:secret@db.${isolated}.supabase.co:5432/postgres`,
     isolated,
-  )).toEqual({ ok: true, projectRef: isolated });
+  ).reason).toBe("database_project_forbidden");
   expect(assertIsolatedRestaurantDatabaseUrl(
     `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres`,
     STAGING_PROJECT_REF,
-  ).reason).toBe("staging_activity_forbidden");
+  )).toEqual({ ok: true, projectRef: STAGING_PROJECT_REF });
   expect(assertIsolatedRestaurantDatabaseUrl(
     "postgresql://nac_restaurant_api:secret@db.zeyhvjuraqnlbdycgrme.supabase.co:5432/postgres",
     isolated,
   ).reason).toBe("production_database");
   expect(assertIsolatedRestaurantDatabaseUrl(
-    `postgresql://postgres:secret@db.${isolated}.supabase.co:5432/postgres`,
-    isolated,
+    `postgresql://postgres.${STAGING_PROJECT_REF}:secret@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres`,
+    STAGING_PROJECT_REF,
   ).reason).toBe("database_role_forbidden");
 });

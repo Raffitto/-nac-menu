@@ -173,7 +173,9 @@ export function shellNavItems({ restaurantSection = false } = {}) {
   if (!restaurantSection) return NAV_ITEMS;
   const restaurant = {
     id: "restaurant",
-    label: "Restaurant",
+    label: process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
+      ? "Restaurant · development/test"
+      : "Restaurant",
     legacyViews: ["restaurant", "reception", "kitchen", "cashier"],
   };
   const menuAt = NAV_ITEMS.findIndex((item) => item.id === "menu");
