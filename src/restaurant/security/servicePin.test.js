@@ -155,6 +155,35 @@ test("a five-digit PIN signs in the staff record on that device and locks the ke
   expect(JSON.stringify(locked)).not.toContain("13579");
 });
 
+test("a missing pin lookup column does not abort the login transaction", async () => {
+  const db = memoryDb();
+  const device = await registerServiceDevice(db.query, { branchId: "khobar", label: "Khobar iPad" });
+  await enrollStaffPin(db.query, { employeeId: "staging-waiter", branchId: "khobar", role: "waiter", pin: "13579" });
+  let open = true;
+  const query = async (sql, params) => {
+    if (sql === "savepoint staff_pin_lookup" || sql === "release savepoint staff_pin_lookup") return { rows: [] };
+    if (sql === "rollback to savepoint staff_pin_lookup") {
+      open = true;
+      return { rows: [] };
+    }
+    if (!open) {
+      const aborted = new Error("current transaction is aborted, commands ignored until end of transaction block");
+      aborted.code = "25P02";
+      throw aborted;
+    }
+    if (String(sql).includes("pin_lookup")) {
+      open = false;
+      const missing = new Error("column pin_lookup does not exist");
+      missing.code = "42703";
+      throw missing;
+    }
+    return db.query(sql, params);
+  };
+  const signed = await loginWithDevicePin(query, { pin: "13579", deviceSecret: device.deviceSecret });
+  expect(signed).toMatchObject({ ok: true, role: "waiter", employeeId: "staging-waiter" });
+  expect(open).toBe(true);
+});
+
 test("management login requires a second factor", () => {
   const at = Date.UTC(2026, 10, 21, 12, 0, 0);
   const secret = "synthetic-management-factor";

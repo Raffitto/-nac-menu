@@ -14,6 +14,7 @@ const NOTE_PATH = "/Users/raffiazarian/Documents/NAC-OS-SHARED/handoffs/cursor/k
 const ROLES = [
   ["cashier", "staging-king-cashier"],
   ["kitchen", "staging-king-kitchen"],
+  ["manager", "staging-king-manager"],
 ];
 
 function loadEnv(file) {

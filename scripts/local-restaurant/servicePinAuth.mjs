@@ -185,11 +185,11 @@ async function staffForPin(query, branchId, pin) {
   }
   let indexed = null;
   try {
-    indexed = (await query(
+    indexed = await withLookupSavepoint(query, async () => (await query(
       `select employee_id, branch_id, role, pin_hash, pin_salt, pin_lookup, failed_attempts, locked_until, revoked_at, tenant_id
        from restaurant_service_pins where branch_id = $1 and pin_lookup = $2 and revoked_at is null`,
       [branchId, lookup],
-    )).rows;
+    )).rows);
   } catch (error) {
     if (error?.code !== "42703" && !String(error?.message || "").includes("unexpected sql")) throw error;
   }
