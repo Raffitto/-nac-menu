@@ -10,7 +10,7 @@ import {
   removeAllocation,
   toMinor,
 } from "./cashierDesk";
-import FloorCanvas from "./FloorCanvas";
+import ServiceFloor from "./ServiceFloor";
 import { activeLayout } from "./layoutDocument";
 import { hostTables } from "./floorLayout";
 import {
@@ -79,7 +79,6 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const floorTables = layout ? hostTables(layout, state) : null;
   const [view, setView] = useState("floor");
   const [selectedId, setSelectedId] = useState(null);
-  const [menuTableId, setMenuTableId] = useState(null);
   const [channelId, setChannelId] = useState(null);
   const [custom, setCustom] = useState("");
   const [tip, setTip] = useState("");
@@ -204,7 +203,6 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
 
   async function openBillView(session) {
     setSelectedId(session.id);
-    setMenuTableId(null);
     setView("bill");
     const existing = state.bills.find((row) => row.sessionId === session.id && !row.finalizedAt);
     if (!existing && orderFor(session)?.items?.length) {
@@ -300,34 +298,22 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   return (
     <div className="csh" data-view={view}>
       {view === "floor" && (
-        <section className="csh-floor" aria-label="Tables">
-          <header className="csh-floor-bar">
-            <h2>Tables</h2>
-            {notice && <p role="status">{notice}</p>}
-          </header>
-          <FloorCanvas
+        <section className="desk-floor" aria-label="Restaurant floor">
+          {notice && <p role="status">{notice}</p>}
+          <ServiceFloor
             state={state}
-            tables={floorTables || undefined}
-            zones={layout?.zones}
-            initialFit
+            layout={layout}
+            tables={layout ? null : floorTables}
             onSelect={(label) => {
               const table = (state.tables || []).find((row) => String(row.label) === String(label) && row.active !== false && !row.removed);
               const session = table && openSessions.find((row) => row.tableId === table.id || (row.combinedTableIds || []).includes(table.id));
-              setMenuTableId(session ? table.id : null);
+              if (!session) {
+                setNotice("This table has no open bill.");
+                return;
+              }
+              openBillView(session);
             }}
           />
-          {menuTableId && (
-            <div className="csh-menu" role="menu">
-              <button type="button" onClick={() => openBillView(openSessions.find((row) => row.tableId === menuTableId))}>View Bill</button>
-              <button type="button" onClick={printCheck}>Print Check</button>
-              <button type="button" onClick={() => {
-                const name = window.prompt("Table owner name. This label stays on this screen and is not a payment.");
-                if (!name) return;
-                setScreen((prev) => ({ ...prev, tableOwners: { ...(prev.tableOwners || {}), [menuTableId]: name } }));
-                setMenuTableId(null);
-              }}>Change Table Owner</button>
-            </div>
-          )}
         </section>
       )}
 

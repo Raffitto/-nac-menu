@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import FloorCanvas from "./FloorCanvas";
+import ServiceFloor from "./ServiceFloor";
 import { activeLayout } from "./layoutDocument";
 import { hostTables } from "./floorLayout";
 import {
@@ -614,11 +614,11 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
           </aside>
           <section className="desk-floor" aria-label="Restaurant floor">
             {khobar || floorTables.length ? (
-              <FloorCanvas
+              <ServiceFloor
                 state={state}
-                tables={floorTables}
+                layout={layout}
+                tables={layout ? null : floorTables}
                 selectedLabel={selectedLabel || selected?.label || null}
-                initialFit
                 onSelect={chooseTable}
               />
             ) : (

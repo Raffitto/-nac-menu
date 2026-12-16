@@ -14,6 +14,7 @@ export default function PinPad({
   syncing = false,
   busy = false,
   onRegister,
+  confirmLabel = "",
 }) {
   const [digits, setDigits] = useState("");
 
@@ -28,7 +29,7 @@ export default function PinPad({
   function press(key) {
     if (busy) return;
     const next = pinDigits(digits, key);
-    if (pinComplete(next) && key !== "clear") {
+    if (!confirmLabel && pinComplete(next) && key !== "clear") {
       setDigits("");
       onComplete(next);
       return;
@@ -58,6 +59,16 @@ export default function PinPad({
           </button>
         ))}
       </div>
+      {confirmLabel ? (
+        <button type="button" className="nac-pin-sync" disabled={!pinComplete(digits) || busy} onClick={() => {
+          const pin = digits;
+          setDigits("");
+          onComplete(pin);
+        }}
+        >
+          {confirmLabel}
+        </button>
+      ) : null}
       {message ? <p className="nac-pin-message" role="status">{message}</p> : <p className="nac-pin-message" />}
       {onRegister ? (
         <button type="button" className="nac-pin-sync" onClick={onRegister} disabled={busy}>

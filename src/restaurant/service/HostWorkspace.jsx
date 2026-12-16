@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import FloorCanvas from "./FloorCanvas";
+import ServiceFloor from "./ServiceFloor";
 import ReceptionTimeline from "./ReceptionTimeline";
 import ReceptionPace from "./ReceptionPace";
 import { currentSeatedCovers, guestHistory } from "../platformContract";
 import { serviceDateValue as dateValue, shiftServiceDate } from "./floorLayout";
 import { DEFAULT_SHIFTS, activeLayout } from "./layoutDocument";
-import { hostTables } from "./floorLayout";
 import { floorPhase, recommendTables, recommendTableCombos } from "./seatingAdvice";
 import { waitRange } from "../pro/operations";
 import { planDurationEdit, planTimeDrop, servicePeriodDraft } from "../pro/phase5Reservations";
@@ -121,7 +120,6 @@ export default function HostWorkspace({
   const [waitOpen, setWaitOpen] = useState(false);
   const [drag, setDrag] = useState(null);
   const [combineOffer, setCombineOffer] = useState(null);
-  const [floorFilter, setFloorFilter] = useState("all");
   const [turnover, setTurnover] = useState(() => {
     try {
       return window.localStorage.getItem("nac-turnover") === "cleaning" ? "cleaning" : "immediate";
@@ -1151,25 +1149,13 @@ export default function HostWorkspace({
                 <ReceptionPace state={state} reservations={visibleReservations} periods={namedPeriods} onCreatePeriod={createPeriod} />
               ) : (
               <>
-              <div className="desk-floors" role="group" aria-label="Floors">
-                <button type="button" aria-pressed={floorFilter === "all"} onClick={() => setFloorFilter("all")}>All floors</button>
-                {[...new Set(state.tables.map((row) => row.floorId).filter(Boolean))].map((floor) => (
-                  <button key={floor} type="button" aria-pressed={floorFilter === floor} onClick={() => setFloorFilter(floor)}>{floor}</button>
-                ))}
-              </div>
-              <FloorCanvas
+              <ServiceFloor
                 state={state}
-                zones={layout?.zones}
-                tables={hostTables(layout, state).filter((table) => {
-                  if (floorFilter === "all") return true;
-                  const service = state.tables.find((row) => row.label === table.label);
-                  return (service?.floorId || table.floorId) === floorFilter;
-                })}
+                layout={layout}
                 selectedLabel={activeLabel}
                 hotLabel={drag?.over || null}
                 pickedLabels={pickedLabels}
                 combinePick={multiMode}
-                initialFit
                 onSelect={chooseTable}
                 onPullGuest={(label, x, y) => {
                   const hit = document.elementFromPoint(x, y);
@@ -1177,29 +1163,6 @@ export default function HostWorkspace({
                   if (dest) dropRef.current({ kind: "move", from: label }, dest);
                 }}
               />
-              <details className="desk-numbers">
-                <summary>Table numbers</summary>
-              <div aria-label="Table numbers">
-                {state.tables
-                  .filter((row) => row.active !== false && !row.removed && (floorFilter === "all" || row.floorId === floorFilter))
-                  .slice()
-                  .sort((left, right) => Number(left.label) - Number(right.label) || String(left.label).localeCompare(String(right.label)))
-                  .map((table) => (
-                    <button
-                      key={table.id}
-                      type="button"
-                      data-status={table.status}
-                      data-phase={floorPhase(table, state.reservations) || undefined}
-                      data-picked={pickedLabels.includes(table.label) ? "true" : undefined}
-                      aria-pressed={table.label === activeLabel}
-                      onClick={() => chooseTable(table.label)}
-                    >
-                      {table.label}
-                      {pickedLabels.includes(table.label) ? <span aria-hidden="true"> ✓</span> : null}
-                    </button>
-                  ))}
-              </div>
-              </details>
               </>
               )}
             </>

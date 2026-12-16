@@ -32,6 +32,17 @@ test("the pad stays off the production host", () => {
   expect(stagingPinRoutePath("/api/restaurant/state")).toBe(false);
 });
 
+test("Access Register sends a completed PIN", () => {
+  const submitted = [];
+  render(<PinPad confirmLabel="Access Register" onComplete={(pin) => submitted.push(pin)} />);
+  const access = screen.getByRole("button", { name: "Access Register" });
+  expect(access).toBeDisabled();
+  for (const key of ["1", "2", "3", "4", "5"]) fireEvent.click(screen.getByRole("button", { name: key }));
+  expect(submitted).toEqual([]);
+  fireEvent.click(access);
+  expect(submitted).toEqual(["12345"]);
+});
+
 test("a wrong PIN shakes and a fifth digit submits once", () => {
   const submitted = [];
   const { rerender } = render(<PinPad onComplete={(pin) => submitted.push(pin)} onSync={() => {}} />);

@@ -6,7 +6,6 @@ const { RECONSTRUCTED_LIMIT } = require("../priceSnapshot");
 
 function openBill() {
   fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
-  fireEvent.click(screen.getByRole("button", { name: "View Bill" }));
 }
 
 function renderCashier(bill, items) {
@@ -61,7 +60,8 @@ test("cashier uses the same reception floor layout", () => {
       layoutDoc={layoutDoc}
     />,
   );
-  expect(screen.queryByRole("button", { name: "Indoor" })).not.toBeInTheDocument();
+  expect(screen.getByTestId("service-floor")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "All floors" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Table 12/ })).toBeInTheDocument();
   expect(hostTables(layout, state).map((row) => row.label)).toEqual(layout.tables.map((row) => row.label));
 });

@@ -712,6 +712,7 @@ export default function ServiceShell({
       <PinPad
         title={pinBind ? "Manager PIN to register this device" : "Enter your login PIN"}
         onComplete={pinBind ? bindStaffDevice : submitStaffPin}
+        confirmLabel={pinBind ? "" : "Access Register"}
         onSync={pinBind ? undefined : syncStaffPins}
         onRegister={!readPinDevice() && !pinBind ? () => { setPinBind(true); setPinMessage("A manager enters their PIN once. Then staff use their own PIN."); } : undefined}
         message={pinMessage}
