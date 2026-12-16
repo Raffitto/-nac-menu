@@ -2813,7 +2813,7 @@ export async function handleNodeRequest(req, res) {
       }
       const result = await withGuestBranch("khobar", (client) => bindDeviceWithManagerPin(
         (sql, params) => client.query(sql, params),
-        { pin: body.managerPin, attemptKey: body.attemptKey, branchId: "khobar" },
+        { pin: body.managerPin || body.pin, attemptKey: body.attemptKey, branchId: "khobar" },
       ));
       send(res, result.ok ? 200 : 401, result.ok
         ? { ok: true, deviceSecret: result.deviceSecret, branchId: result.branchId }
