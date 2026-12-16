@@ -3267,17 +3267,9 @@ async function loadSupabaseSession(token, headers) {
   };
 }
 
-async function loadSession(token, headers = {}) {
-  if (token && String(token).split(".").length === 3) {
-    const managed = await loadManagementJwt(token, headers);
-    if (managed) return managed;
-    return loadSupabaseSession(token, headers);
-  }
-  if (process.env.RESTAURANT_AUTH_MODE === "supabase") return loadSupabaseSession(token, headers);
-  if (!token) return null;
+async function loadServicePinSession(token) {
+  if (!token || String(token).split(".").length === 3) return null;
   const tokenHash = hashToken(token);
-  const row = (await appPool.query(DEV_SESSION_LOOKUP_SQL, [tokenHash])).rows[0];
-  if (row) return { email: row.email, role: row.role, branchId: row.branch_id, tokenHash: row.token_hash, audience: "development" };
   let service = null;
   try {
     service = (await appPool.query(
@@ -3304,6 +3296,22 @@ async function loadSession(token, headers = {}) {
     tenantId: service.tenant_id || null,
     tokenHash,
   };
+}
+
+async function loadSession(token, headers = {}) {
+  if (token && String(token).split(".").length === 3) {
+    const managed = await loadManagementJwt(token, headers);
+    if (managed) return managed;
+    return loadSupabaseSession(token, headers);
+  }
+  const service = token ? await loadServicePinSession(token) : null;
+  if (service) return service;
+  if (process.env.RESTAURANT_AUTH_MODE === "supabase") return loadSupabaseSession(token, headers);
+  if (!token) return null;
+  const tokenHash = hashToken(token);
+  const row = (await appPool.query(DEV_SESSION_LOOKUP_SQL, [tokenHash])).rows[0];
+  if (row) return { email: row.email, role: row.role, branchId: row.branch_id, tokenHash: row.token_hash, audience: "development" };
+  return null;
 }
 
 export async function ensureRestaurantPool() {

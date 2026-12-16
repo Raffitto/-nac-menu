@@ -476,6 +476,7 @@
 .kh-booth, .kh-sofa { border-radius: 16px 16px 4px 4px; }
 .kh-counter, .kh-communal { border-radius: 4px; }
 .kh-table[data-status="open"] { box-shadow: inset 0 0 0 3px #1f7a4d; }
+.kh-table[data-status="cleaning"] { box-shadow: inset 0 0 0 3px #6d5e1e; background: #f4efd8; }
 .kh-table[data-status="assigned"] { box-shadow: inset 0 0 0 3px #a15c00; background: #fff1d6; }
 .kh-table[data-status="occupied"] { box-shadow: inset 0 0 0 3px #8f3b2b; background: #fde8e4; }
 .kh-table[data-status="map"] { background: #d9d4cc; color: #3c3832; }

@@ -32,7 +32,7 @@ import AdminBootShell from "./components/AdminBootShell";
 import NacActionPresenter from "./components/NacActionPresenter";
 import { isScrollableView, OVERVIEW_TABS, adminViewFromLocation, shellNavItems, syncAdminViewLocation } from "./navigation";
 import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
-import { nacStagingEnabled, STAGING_LABEL } from "../restaurant/stagingMode";
+import { nacStagingEnabled, STAGING_LABEL, stagingPinEntryRequested } from "../restaurant/stagingMode";
 import { isUnifiedOverviewEnabled } from "./config/unifiedOverview";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
 import HubTabs from "./components/HubTabs";
@@ -139,6 +139,13 @@ export default function AdminDashboard(props) {
           />
           <NacActionPresenter />
         </>
+      );
+    }
+    if (!session && stagingPinEntryRequested(window.location.hostname, window.location.search) && restaurantAdminSectionEnabled()) {
+      return (
+        <Suspense fallback={<ViewFallback label="Opening Restaurant…" />}>
+          <RestaurantSim databaseMode platformAuth />
+        </Suspense>
       );
     }
     if (!session) {

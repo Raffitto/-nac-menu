@@ -66,6 +66,39 @@ test("cashier uses the same reception floor layout", () => {
   expect(hostTables(layout, state).map((row) => row.label)).toEqual(layout.tables.map((row) => row.label));
 });
 
+test("a paid table in cleaning is not labeled open", () => {
+  const layoutDoc = defaultLayoutDocument();
+  const layout = layoutDoc.layouts[0];
+  const table = layout.tables.find((row) => row.label === "57");
+  const state = {
+    developmentDatabase: true,
+    sessions: [],
+    tables: [{ id: table.id, label: "57", active: true, status: "cleaning", hold: "cleaning" }],
+    guests: [],
+    orders: [],
+    bills: [],
+    payments: [],
+    visits: [],
+    shifts: [],
+    adjustments: [],
+    reservations: [],
+  };
+  render(
+    <CashierWorkspace
+      restaurant={{ state }}
+      dispatch={() => ({ ok: false })}
+      screen={{ billRequests: {}, tenders: {}, notes: {} }}
+      setScreen={() => {}}
+      role="cashier"
+      layoutDoc={layoutDoc}
+    />,
+  );
+  const seat = screen.getByRole("button", { name: /Table 57/ });
+  expect(seat).toHaveAccessibleName(/Cleaning/);
+  expect(seat).not.toHaveAccessibleName(/Open/);
+  expect(seat).toHaveAttribute("data-status", "cleaning");
+});
+
 test("a snapshotted bill shows the persisted amount", () => {
   renderCashier(
     { id: "bill-1", sessionId: "session-1", status: "open", total: 100, totalMinor: 10000, outstanding: 100, amountProvenance: "snapshot", paid: false },

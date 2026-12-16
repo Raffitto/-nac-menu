@@ -2,6 +2,7 @@ import { supabase } from "../../lib/supabase";
 import { readPersistedAuthSession } from "../../lib/platformAuth";
 import { assertHostedFrontendConfig, assertMainSiteFrontendConfig } from "../security/stagingTarget";
 import { restaurantApiBase, usesHostedRestaurantAuth } from "./endpoint";
+import { pinPadHostAllowed } from "../stagingMode";
 
 const KEY = "nac-dev-restaurant-token";
 const BRANCH_KEY = "nac-restaurant-branch";
@@ -47,6 +48,9 @@ function hostedFrontendEnv() {
 }
 
 async function authorizationHeader() {
+  const service = devToken();
+  const pinHost = typeof window !== "undefined" && pinPadHostAllowed(window.location.hostname);
+  if (pinHost && service && !service.includes(".")) return `Bearer ${service}`;
   if (process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1") {
     if (!supabase || !assertMainSiteFrontendConfig(hostedFrontendEnv()).ok) return "";
     const { data } = await supabase.auth.getSession();

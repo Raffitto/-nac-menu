@@ -23,6 +23,13 @@ export function pinPadHostAllowed(hostname = "") {
   return false;
 }
 
+/** Preview and staging hosts can open the restaurant PIN pad without the production staff account. */
+export function stagingPinEntryRequested(hostname = "", search = "") {
+  if (!pinPadHostAllowed(hostname)) return false;
+  const query = String(search || "").replace(/^\?/, "");
+  return new URLSearchParams(query).get("view") === "restaurant";
+}
+
 export function nacStagingEnabled({
   staging = process.env.REACT_APP_NAC_STAGING,
   hostname = typeof window !== "undefined" ? window.location.hostname : "",

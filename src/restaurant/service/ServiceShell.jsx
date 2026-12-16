@@ -34,8 +34,7 @@ const PIN_DEVICE_KEY = "nac-pin-device";
 
 function staffPinPadOn() {
   if (typeof window === "undefined") return false;
-  if (!pinPadHostAllowed(window.location.hostname)) return false;
-  return process.env.REACT_APP_RESTAURANT_PIN_PAD === "1" || nacStagingEnabled();
+  return pinPadHostAllowed(window.location.hostname);
 }
 
 function readPinDevice() {
@@ -614,6 +613,12 @@ export default function ServiceShell({
     setPinLocked(false);
     setPinMessage("");
     pinActivity.current = Date.now();
+    const data = await devState();
+    if (data?.state) {
+      revisionRef.current = data.revision ?? data.state.revision ?? revisionRef.current;
+      setRestaurant((prev) => ({ ...prev, state: data.state, menu: prev.menu }));
+      setRevision(revisionRef.current);
+    }
   }
 
   async function syncStaffPins() {
