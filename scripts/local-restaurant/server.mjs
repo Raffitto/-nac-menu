@@ -1763,6 +1763,15 @@ async function act(client, email, action, payload, branchId, role, session = nul
     }
     if (updated > 0) {
       await recordItemTransitions(client, id, scopedStation, email);
+      const changed = (await client.query(
+        `select id from restaurant_order_items
+         where order_id = $1 and branch_id = $2 and status = $3
+           and ($4::text is null or station_code = $4)`,
+        [id, grant.branch_id, status, scopedStation],
+      )).rows;
+      for (const item of changed) {
+        await postKitchenConsumption(client, item.id, status, grant.branch_id);
+      }
     }
     return { ok: true };
   }
