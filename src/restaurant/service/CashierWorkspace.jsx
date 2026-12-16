@@ -335,7 +335,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             tables={layout ? null : floorTables}
             onSelect={(label) => {
               const table = (state.tables || []).find((row) => String(row.label) === String(label) && row.active !== false && !row.removed);
-              const session = table && openSessions.find((row) => row.tableId === table.id || (row.combinedTableIds || []).includes(table.id));
+              const session = table && openSessions.find((row) => row.tableId === table.id || (row.combinedTableIds || []).includes(table.id) || row.id === table.sessionId);
               if (!session) {
                 setNotice("This table has no open bill.");
                 return;
