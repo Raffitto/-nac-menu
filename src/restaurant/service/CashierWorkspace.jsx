@@ -24,6 +24,7 @@ import {
 } from "./serviceShared";
 import PinPad from "./StaffPinPad";
 import { managerPinRequired } from "./pinPad";
+import { dedupeOrderableLines } from "./posCatalogue";
 
 const STORAGE = "nac-cashier-allocations";
 
@@ -111,11 +112,11 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     const names = [...new Set(catalogue.map((row) => row.categoryName || "Menu"))];
     return ["All", ...names];
   }, [catalogue]);
-  const products = catalogue.filter((row) => {
+  const products = dedupeOrderableLines(catalogue.filter((row) => {
     const name = `${row.name || ""} ${row.categoryName || ""}`.toLowerCase();
     if (category !== "All" && (row.categoryName || "Menu") !== category) return false;
     return !query || name.includes(query.toLowerCase());
-  }).slice(0, 24);
+  })).slice(0, 24);
 
   useEffect(() => {
     setAllocations(bill ? readDraft(bill.id) : []);

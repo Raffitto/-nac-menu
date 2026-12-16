@@ -273,6 +273,15 @@ export async function enrollStaffPin(query, { employeeId, branchId, role, pin })
       [employeeId, branchId, role, stored.hash, stored.salt],
     );
   }
+  try {
+    await query(
+      "select public.restaurant_ensure_service_grant($1, $2, $3)",
+      [employeeId, branchId, grantRole],
+    );
+  } catch (error) {
+    const message = String(error?.message || "");
+    if (error?.code !== "P0001" && error?.code !== "42501" && !/unexpected sql/.test(message)) throw error;
+  }
   return { ok: true, audit: auditAuthEvent({ event: "pin_enrolled", employeeId, branchId }) };
 }
 

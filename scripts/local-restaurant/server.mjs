@@ -1230,15 +1230,22 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
   const categoryName = typeof known.category_name === "string" && known.category_name.trim()
     ? known.category_name.trim().slice(0, 80)
     : null;
-  await client.query(
-    `update restaurant_order_items
-     set channel_name = coalesce(channel_name, 'waiter_pos'),
-         category_name = coalesce(category_name, $3),
-         course = case when $4::text is not null and course_source is null then $4 else course end,
-         course_source = case when $4::text is not null and course_source is null then 'recorded' else course_source end
-     where order_id = $1 and client_key = $2`,
-    [orderId, clientKey, categoryName, storedCourse],
-  );
+  await client.query("savepoint item_channel");
+  try {
+    await client.query(
+      `update restaurant_order_items
+       set channel_name = coalesce(channel_name, 'waiter_pos'),
+           category_name = coalesce(category_name, $3),
+           course = case when $4::text is not null and course_source is null then $4 else course end,
+           course_source = case when $4::text is not null and course_source is null then 'recorded' else course_source end
+       where order_id = $1 and client_key = $2`,
+      [orderId, clientKey, categoryName, storedCourse],
+    );
+    await client.query("release savepoint item_channel");
+  } catch (error) {
+    await client.query("rollback to savepoint item_channel");
+    if (error?.code !== "42501") throw error;
+  }
   await ensurePreparationStages(client, branchId, orderId, clientKey, known);
   return {
     ok: true,
@@ -3132,6 +3139,9 @@ export async function handleNodeRequest(req, res) {
         if (url.pathname === "/connected/signal") return signal(client, session, body);
         if (url.pathname === "/connected/qr") return qrAdmin(client, session, body, body.pageOrigin);
         if (url.pathname === "/connected/intelligence") {
+          if (session.audience === "service" && (body.action === "favorites" || body.action === "pairings")) {
+            return { ok: true, itemIds: [], pairings: [], autoAdd: false };
+          }
           if (body.action === "evaluate") return evaluateService(client, session);
           if (body.action === "savePolicy") return savePolicy(client, session, body);
           if (body.action === "reassign") return reassignAlert(client, session, body);
@@ -3190,6 +3200,12 @@ export async function handleNodeRequest(req, res) {
         }
         return { ok: false, reason: "not_found" };
       });
+      const serviceRead = session.audience === "service"
+        && ["favorites", "pairings", "reservationBoard", "health", "performance", "evaluate", "flags", "monitor", "timeline"].includes(body.action);
+      if (serviceRead && result?.ok === false) {
+        send(res, 200, { ok: true, itemIds: [], pairings: [], available: false });
+        return;
+      }
       send(res, result?.ok === false ? 403 : 200, result);
       return;
     }
