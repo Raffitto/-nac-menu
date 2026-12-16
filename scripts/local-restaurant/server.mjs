@@ -1346,6 +1346,19 @@ const PRIVILEGED_WRITES = new Set([
   "complimentaryItem",
 ]);
 
+async function stationActorRole(client, branchId, fallback) {
+  try {
+    const looked = await client.query(
+      "select public.restaurant_station_actor_role($1) as role",
+      [branchId],
+    );
+    return looked.rows[0]?.role || fallback;
+  } catch (error) {
+    if (error?.code !== "42883") throw error;
+    return fallback;
+  }
+}
+
 async function act(client, email, action, payload, branchId, role, session = null) {
   if (payload && typeof payload === "object" && !Array.isArray(payload)) {
     delete payload.managerPin;
@@ -1665,10 +1678,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const orderId = action === "markServed" ? (Array.isArray(payload) ? payload[0] : payload) : payload[0];
     const status = action === "markServed" ? "served" : payload[1];
     const station = action === "setKitchenStatus" ? payload[2] : null;
-    const actorRole = (await client.query(
-      "select public.restaurant_station_actor_role($1) as role",
-      [grant.branch_id],
-    )).rows[0]?.role || grant.role;
+    const actorRole = await stationActorRole(client, grant.branch_id, grant.role);
     if (action === "setKitchenStatus") {
       if (!["accepted", "preparing", "ready", "cancelled"].includes(status)) {
         throw new Error("status_invalid");
@@ -1792,10 +1802,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
     };
   }
   if (action === "setItemStatus") {
-    const actorRole = (await client.query(
-      "select public.restaurant_station_actor_role($1) as role",
-      [grant.branch_id],
-    )).rows[0]?.role || grant.role;
+    const actorRole = await stationActorRole(client, grant.branch_id, grant.role);
     const [itemId, status] = payload;
     if (!["accepted", "preparing", "ready", "served", "cancelled"].includes(status)) {
       throw new Error("status_invalid");
@@ -2110,13 +2117,14 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const allocations = Array.isArray(body.allocations) ? body.allocations : [];
     if (!allocations.length) throw new Error("amount_invalid");
     const bill = (await client.query(
-      `select id, session_id from restaurant_bills
+      `select id, session_id, status, finalized_at from restaurant_bills
        where id = $1 or (session_id = $1 and status = 'open' and finalized_at is null)
        order by case when id = $1 then 0 else 1 end, created_at desc
        limit 1`,
       [body.billId || body.sessionId],
     )).rows[0];
     if (!bill) throw new Error("bill_not_found");
+    if (bill.status !== "open" || bill.finalized_at) throw new Error("bill_not_open");
     for (const row of allocations) {
       const method = row.tender === "cash" ? "cash" : row.tender === "card" ? "card" : row.tender === "transfer" || row.tender === "other" ? "other" : null;
       if (!method) throw new Error("tender_not_configured");
@@ -2136,6 +2144,13 @@ async function act(client, email, action, payload, branchId, role, session = nul
     )).rows[0];
     if (open?.status === "open") {
       await client.query("select restaurant_close_paid($1)", [sessionId]);
+      const seat = (await client.query(
+        "select table_id from restaurant_sessions where id = $1",
+        [sessionId],
+      )).rows[0];
+      if (seat?.table_id) {
+        await client.query("select restaurant_set_table_hold($1, $2)", [seat.table_id, null]);
+      }
     }
     return { ok: true, paymentCaptured: false, testMode: true };
   }
