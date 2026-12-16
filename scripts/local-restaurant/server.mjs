@@ -61,6 +61,7 @@ import { handlePhase4 } from "./phase4.mjs";
 import { handlePhase5 } from "./phase5.mjs";
 import { handleSecurityAction, revokeCurrentDevSession } from "./securityActions.mjs";
 import { decideManagementLogin, loginWithServicePin, loginWithDevicePin, registerServiceDevice, enrollServicePin, revokeServiceSession, syncServiceStaff, verifyManagerPin, bindDeviceWithManagerPin } from "./servicePinAuth.mjs";
+import { pinLookup, SERVICE_SESSION_MS } from "../../src/restaurant/security/servicePin.js";
 import { pinPadHostAllowed } from "../../src/restaurant/stagingMode.js";
 import {
   DEV_SESSION_LOOKUP_SQL,
@@ -2747,9 +2748,36 @@ export async function handleNodeRequest(req, res) {
         send(res, 403, { ok: false, reason: "pin_login_unavailable" });
         return;
       }
+      let lookup = "";
+      try {
+        lookup = pinLookup(body.pin);
+      } catch {
+        send(res, 401, { ok: false, reason: "pin_rejected" });
+        return;
+      }
+      const deviceHash = createHash("sha256").update(String(body.deviceSecret || "")).digest("hex");
+      const deviceKey = `device:${deviceHash.slice(0, 16)}`;
+      const token = randomBytes(24).toString("hex");
+      const tokenHash = hashToken(token);
+      const expiresAt = new Date(Date.now() + SERVICE_SESSION_MS).toISOString();
+      let opened = null;
+      try {
+        opened = (await appPool.query(
+          "select public.restaurant_accept_pin_pad($1, $2, $3, $4::timestamptz, $5) as session",
+          [deviceHash, lookup, tokenHash, expiresAt, deviceKey],
+        )).rows[0]?.session || null;
+      } catch (error) {
+        if (error?.code !== "42883") throw error;
+      }
+      if (opened) {
+        send(res, opened.ok ? 200 : 401, opened.ok
+          ? { ok: true, token, audience: "service", role: opened.role, branchId: opened.branchId, employeeId: opened.employeeId, mfaVerified: false, expiresAt: opened.expiresAt }
+          : { ok: false, reason: opened.reason });
+        return;
+      }
       const branchId = (await appPool.query(
         "select branch_id from restaurant_lookup_service_device($1)",
-        [createHash("sha256").update(String(body.deviceSecret || "")).digest("hex")],
+        [deviceHash],
       )).rows[0]?.branch_id;
       if (!branchId) {
         send(res, 401, { ok: false, reason: "device_forbidden" });
@@ -3153,6 +3181,12 @@ export async function handleNodeRequest(req, res) {
       const data = await withStaff(session.email, session.branchId, (client) => snapshot(client, session.branchId));
       res.usageKind = "snapshot";
       send(res, 200, { ...data, role: session.role, email: session.email, syncMs: Date.now() - started });
+      return;
+    }
+    if (url.pathname === "/connected/intelligence" && req.method === "GET") {
+      send(res, 200, session.audience === "service"
+        ? { ok: true, available: false, itemIds: [], pairings: [], autoAdd: false }
+        : { ok: true, available: false });
       return;
     }
     if (url.pathname.startsWith("/connected/") && req.method === "POST") {

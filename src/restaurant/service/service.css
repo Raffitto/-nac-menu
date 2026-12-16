@@ -2695,9 +2695,7 @@
 .svc.svc-live .kh-viewport,
 .svc.svc-live .desk-floor .kh-viewport,
 .svc.svc-live .desk .desk-group,
-.svc.svc-live .desk .desk-list ul button,
-.svc.svc-live .desk .kh-table,
-.svc.svc-live .desk .kh-table[data-status="open"] {
+.svc.svc-live .desk .desk-list ul button {
   background: #f9f9f7;
   color: #30484e;
   border-color: rgba(143, 122, 87, 0.45);
@@ -2719,4 +2717,50 @@
 .svc.svc-live .pos-tile-name,
 .svc.svc-live .pos-tile-price {
   color: #30484e;
+}
+.svc.svc-live .kh-table[data-status="open"],
+.svc.svc-live .csh-floor .kh-table[data-status="open"],
+.svc.svc-live .desk .kh-table[data-status="open"] {
+  background: #f9f9f7;
+  color: #30484e;
+  border-color: #8f7a57;
+}
+.svc-live,
+.svc-live * {
+  font-family: "Cormorant Garamond", Georgia, serif;
+}
+.svc-live h1,
+.svc-live h2,
+.svc-live h3,
+.svc-live .svc-kicker {
+  font-family: "Josefin Sans", sans-serif;
+  letter-spacing: 0.05em;
+}
+.svc-live .desk-list,
+.svc-live .desk-list *,
+.svc-live .pos-ticket,
+.svc-live .pos-ticket *,
+.svc-live .csh,
+.svc-live .csh *,
+.svc-live .svc-lines,
+.svc-live .svc-lines * {
+  font-family: system-ui, sans-serif;
+}
+.svc.svc-live .kh-table[data-status="occupied"],
+.svc.svc-live .kh-table[data-status="combined"] {
+  background: #1f7a4d;
+  color: #fff;
+}
+.svc.svc-live .kh-table[data-status="assigned"],
+.svc.svc-live .kh-table[data-status="open"][data-phase="reserved"] {
+  background: #c47d12;
+  color: #fff;
+}
+.svc.svc-live .kh-table[data-status="cleaning"] {
+  background: #c56a12;
+  color: #fff;
+}
+.svc.svc-live .kh-table[data-status="open"][data-phase="arrived"] {
+  background: #1d4e89;
+  color: #fff;
 }

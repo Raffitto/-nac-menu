@@ -2,6 +2,17 @@ import baseline from "../../catalogue/guest-menu-baseline-khobar.json";
 import { buildOrderingCatalogue } from "../catalogueAdapter";
 import { catalogueAudit, dedupeOrderableLines, presentLines, sectionGroups } from "./posCatalogue";
 
+test("three King Prawn Rendang cards at 62 SAR collapse to one", () => {
+  const lines = [1, 2, 3].map((index) => ({
+    itemId: `prawn-${index}`,
+    name: "King Prawn Rendang",
+    price: 62,
+    calories: 472,
+    orderable: true,
+  }));
+  expect(dedupeOrderableLines(lines)).toHaveLength(1);
+});
+
 test("all products keeps one card for the same dish at the same price", () => {
   const lines = [
     { itemId: "a", catalogueKey: "a", name: "King Prawn Rendang", price: 120, categoryId: "evening", sectionName: "Mains", sectionSort: 5, orderable: true },
