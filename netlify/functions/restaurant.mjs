@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import "./stagingCataloguePath.mjs";
 import { handleWebRequest } from "../../scripts/local-restaurant/server.mjs";
 import { isNacOsDeployHost } from "../../src/restaurant/mainSiteWorkspace.js";
+import { pinPadHostAllowed, stagingPinRoutePath } from "../../src/restaurant/stagingMode.js";
 import {
   PRODUCTION_PROJECT_REF,
   assertIsolatedRestaurantDatabaseUrl,
@@ -81,7 +82,8 @@ function mainSiteRequest(req) {
     }
   }
   const authorization = settingHeader(req, "authorization");
-  if (!/^Bearer\s+\S+/.test(authorization)) return closed(401, "sign_in_required");
+  const pinRoute = pinPadHostAllowed(host.split(":")[0]) && stagingPinRoutePath(new URL(req.url).pathname);
+  if (!pinRoute && !/^Bearer\s+\S+/.test(authorization)) return closed(401, "sign_in_required");
   const databaseUrl = setting("RESTAURANT_DATABASE_URL");
   const projectRef = setting("RESTAURANT_PROJECT_REF");
   const database = assertIsolatedRestaurantDatabaseUrl(databaseUrl, projectRef);

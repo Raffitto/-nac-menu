@@ -30,6 +30,14 @@ export function stagingPinEntryRequested(hostname = "", search = "") {
   return new URLSearchParams(query).get("view") === "restaurant";
 }
 
+export function stagingPinRoutePath(pathname = "") {
+  let path = String(pathname || "");
+  for (const prefix of ["/api/restaurant", "/.netlify/functions/restaurant"]) {
+    if (path === prefix || path.startsWith(`${prefix}/`)) path = path.slice(prefix.length) || "/";
+  }
+  return path === "/service/pin/pad" || path === "/service/pin/sync";
+}
+
 export function nacStagingEnabled({
   staging = process.env.REACT_APP_NAC_STAGING,
   hostname = typeof window !== "undefined" ? window.location.hostname : "",

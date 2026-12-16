@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import PinPad from "./StaffPinPad";
 import { idleLocked, managerPinRequired, pinComplete, pinDigits } from "./pinPad";
-import { pinPadHostAllowed, stagingPinEntryRequested } from "../stagingMode";
+import { pinPadHostAllowed, stagingPinEntryRequested, stagingPinRoutePath } from "../stagingMode";
 
 test("five digits fill the pad and clear empties it", () => {
   expect(pinDigits("", "4")).toBe("4");
@@ -28,6 +28,8 @@ test("the pad stays off the production host", () => {
   expect(stagingPinEntryRequested("nac-os.netlify.app", "?view=restaurant")).toBe(false);
   expect(stagingPinEntryRequested("preview--nac-os.netlify.app", "?view=restaurant")).toBe(true);
   expect(stagingPinEntryRequested("preview--nac-os.netlify.app", "")).toBe(false);
+  expect(stagingPinRoutePath("/api/restaurant/service/pin/sync")).toBe(true);
+  expect(stagingPinRoutePath("/api/restaurant/state")).toBe(false);
 });
 
 test("a wrong PIN shakes and a fifth digit submits once", () => {
