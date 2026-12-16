@@ -2688,3 +2688,21 @@
 .svc-live .pos-art {
   background: #f3efe6;
 }
+.svc.svc-live .desk,
+.svc.svc-live .desk-list,
+.svc.svc-live .desk-floor,
+.svc.svc-live .desk-top,
+.svc.svc-live .kh-viewport,
+.svc.svc-live .desk-floor .kh-viewport,
+.svc.svc-live .desk .desk-group,
+.svc.svc-live .desk .desk-list ul button,
+.svc.svc-live .desk .kh-table,
+.svc.svc-live .desk .kh-table[data-status="open"] {
+  background: #f9f9f7;
+  color: #30484e;
+  border-color: rgba(143, 122, 87, 0.45);
+}
+.svc.svc-live .desk .desk-overview span {
+  background: #f3efe6;
+  color: #30484e;
+}
