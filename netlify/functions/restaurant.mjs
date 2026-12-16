@@ -97,9 +97,12 @@ function mainSiteRequest(req) {
   const transport = transportClosed();
   if (transport) return transport;
   lockOperations();
-  if (pinPadHostAllowed(host.split(":")[0])) {
+  const previewHost = pinPadHostAllowed(host.split(":")[0]);
+  if (previewHost) {
     process.env.RESTAURANT_CONSUMPTION = "staging";
     process.env.NAC_STAGING = "1";
+  } else {
+    process.env.NAC_STAGING = "";
   }
   process.env.RESTAURANT_MAIN_SITE = "1";
   process.env.RESTAURANT_IDENTITY_IS_PRODUCTION = "1";
@@ -107,7 +110,6 @@ function mainSiteRequest(req) {
   process.env.RESTAURANT_DATABASE_CA = setting("RESTAURANT_DATABASE_CA") || bundledCertificate();
   process.env.SUPABASE_URL = identityUrl;
   process.env.SUPABASE_ANON_KEY = anonKey;
-  process.env.NAC_STAGING = "";
   return null;
 }
 

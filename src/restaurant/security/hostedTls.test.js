@@ -283,6 +283,15 @@ describe("source and build contain no TLS bypass", () => {
     expect(entry).toContain('setting("NODE_TLS_REJECT_UNAUTHORIZED") === "0"');
     expect(entry).toContain('setting("PGOPTIONS").trim()');
     expect(entry).toContain('process.env.RESTAURANT_CONSUMPTION = ""');
+    expect(entry).toContain(`const previewHost = pinPadHostAllowed(host.split(":")[0]);
+  if (previewHost) {
+    process.env.RESTAURANT_CONSUMPTION = "staging";
+    process.env.NAC_STAGING = "1";
+  } else {
+    process.env.NAC_STAGING = "";
+  }`);
+    const mainSite = entry.slice(entry.indexOf("function mainSiteRequest"), entry.indexOf("export default"));
+    expect(mainSite.lastIndexOf('process.env.NAC_STAGING = ""')).toBe(mainSite.indexOf('process.env.NAC_STAGING = ""'));
     expect(entry).toContain('process.env.FOODICS_WRITES = "off"');
     expect(entry).toContain('process.env.GUEST_NOTIFICATIONS = "off"');
     expect(entry).toContain('process.env.PAYMENTS = "simulated"');
