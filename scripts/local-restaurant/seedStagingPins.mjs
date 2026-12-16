@@ -21,8 +21,8 @@ function loadEnv(file) {
   }
 }
 
-function fiveDigit() {
-  return String(Math.floor(Math.random() * 100000)).padStart(5, "0");
+function fourDigit() {
+  return String(Math.floor(Math.random() * 10000)).padStart(4, "0");
 }
 
 async function main() {
@@ -39,7 +39,7 @@ async function main() {
   const pool = new pg.Pool({ ...config, max: 1 });
   const client = await pool.connect();
   const pins = new Set();
-  while (pins.size < ROLES.length) pins.add(fiveDigit());
+  while (pins.size < ROLES.length) pins.add(fourDigit());
   const chosen = [...pins];
   let deviceSecret = "";
   try {
@@ -73,7 +73,7 @@ async function main() {
     "Device label: Staging shared iPad",
     `Device secret: ${deviceSecret}`,
     ...ROLES.map((role, index) => `${role}  employee staging-${role}  pin ${chosen[index]}`),
-    "PINs are five digits. The staff record sets the role.",
+    "PINs are four digits. The staff record sets the role.",
   ];
   fs.writeFileSync(OUT_PATH, `${lines.join("\n")}\n`, { mode: 0o600 });
   fs.chmodSync(OUT_PATH, 0o600);

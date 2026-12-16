@@ -128,37 +128,37 @@ test("a service PIN cannot become a management session", async () => {
   expect(again.reason).toBe("session_not_active");
 });
 
-test("a five-digit PIN signs in the staff record on that device and locks the keypad", async () => {
+test("a four-digit PIN signs in the staff record on that device and locks the keypad", async () => {
   const db = memoryDb();
   const device = await registerServiceDevice(db.query, { branchId: "khobar", label: "Khobar iPad" });
-  await enrollStaffPin(db.query, { employeeId: "staging-waiter", branchId: "khobar", role: "waiter", pin: "13579" });
-  await enrollStaffPin(db.query, { employeeId: "staging-manager", branchId: "khobar", role: "manager", pin: "24680" });
-  await expect(enrollStaffPin(db.query, { employeeId: "staging-other", branchId: "khobar", role: "cashier", pin: "13579" })).rejects.toThrow(/pin_in_use/);
+  await enrollStaffPin(db.query, { employeeId: "staging-waiter", branchId: "khobar", role: "waiter", pin: "1357" });
+  await enrollStaffPin(db.query, { employeeId: "staging-manager", branchId: "khobar", role: "manager", pin: "2468" });
+  await expect(enrollStaffPin(db.query, { employeeId: "staging-other", branchId: "khobar", role: "cashier", pin: "1357" })).rejects.toThrow(/pin_in_use/);
   const synced = await syncServiceStaff(db.query, { deviceSecret: device.deviceSecret });
   expect(synced.users.map((row) => row.role)).toEqual(["manager", "waiter"]);
-  expect(JSON.stringify(synced)).not.toContain("13579");
-  const signed = await loginWithDevicePin(db.query, { pin: "13579", deviceSecret: device.deviceSecret });
+  expect(JSON.stringify(synced)).not.toContain("1357");
+  const signed = await loginWithDevicePin(db.query, { pin: "1357", deviceSecret: device.deviceSecret });
   expect(signed).toMatchObject({ ok: true, role: "waiter", employeeId: "staging-waiter", audience: "service" });
-  expect(JSON.stringify(signed)).not.toContain("13579");
+  expect(JSON.stringify(signed)).not.toContain("1357");
   const other = await registerServiceDevice(db.query, { branchId: "riyadh", label: "Other" });
-  const wrongDevice = await loginWithDevicePin(db.query, { pin: "13579", deviceSecret: other.deviceSecret });
+  const wrongDevice = await loginWithDevicePin(db.query, { pin: "1357", deviceSecret: other.deviceSecret });
   expect(wrongDevice.ok).toBe(false);
-  const manager = await verifyManagerPin(db.query, { pin: "24680", deviceSecret: device.deviceSecret, branchId: "khobar" });
+  const manager = await verifyManagerPin(db.query, { pin: "2468", deviceSecret: device.deviceSecret, branchId: "khobar" });
   expect(manager).toMatchObject({ ok: true, role: "manager" });
-  const cashierPin = await verifyManagerPin(db.query, { pin: "13579", deviceSecret: device.deviceSecret, branchId: "khobar" });
+  const cashierPin = await verifyManagerPin(db.query, { pin: "1357", deviceSecret: device.deviceSecret, branchId: "khobar" });
   expect(cashierPin.reason).toBe("manager_pin_required");
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    await loginWithDevicePin(db.query, { pin: "00000", deviceSecret: device.deviceSecret });
+    await loginWithDevicePin(db.query, { pin: "0000", deviceSecret: device.deviceSecret });
   }
-  const locked = await loginWithDevicePin(db.query, { pin: "13579", deviceSecret: device.deviceSecret });
+  const locked = await loginWithDevicePin(db.query, { pin: "1357", deviceSecret: device.deviceSecret });
   expect(locked.reason).toBe("pin_locked");
-  expect(JSON.stringify(locked)).not.toContain("13579");
+  expect(JSON.stringify(locked)).not.toContain("1357");
 });
 
 test("a missing pin lookup column does not abort the login transaction", async () => {
   const db = memoryDb();
   const device = await registerServiceDevice(db.query, { branchId: "khobar", label: "Khobar iPad" });
-  await enrollStaffPin(db.query, { employeeId: "staging-waiter", branchId: "khobar", role: "waiter", pin: "13579" });
+  await enrollStaffPin(db.query, { employeeId: "staging-waiter", branchId: "khobar", role: "waiter", pin: "1357" });
   let open = true;
   const query = async (sql, params) => {
     if (sql === "savepoint staff_pin_lookup" || sql === "release savepoint staff_pin_lookup") return { rows: [] };
@@ -179,7 +179,7 @@ test("a missing pin lookup column does not abort the login transaction", async (
     }
     return db.query(sql, params);
   };
-  const signed = await loginWithDevicePin(query, { pin: "13579", deviceSecret: device.deviceSecret });
+  const signed = await loginWithDevicePin(query, { pin: "1357", deviceSecret: device.deviceSecret });
   expect(signed).toMatchObject({ ok: true, role: "waiter", employeeId: "staging-waiter" });
   expect(open).toBe(true);
 });

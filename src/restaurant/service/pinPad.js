@@ -1,4 +1,4 @@
-export const PIN_LENGTH = 5;
+export const PIN_LENGTH = 4;
 export const IDLE_LOCK_MS = 2 * 60 * 1000;
 export const MANAGER_PIN_ACTIONS = Object.freeze(["voidItem", "discountBill", "recordRefund"]);
 

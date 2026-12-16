@@ -19,7 +19,7 @@ export const SERVICE_SESSION_MS = 12 * 60 * 60 * 1000;
 
 const SCRYPT = Object.freeze({ N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
 
-export const STAFF_PIN_LENGTH = 5;
+export const STAFF_PIN_LENGTH = 4;
 
 export function assertSixDigitPin(pin) {
   const text = String(pin ?? "");
@@ -56,7 +56,7 @@ export function hashStaffPin(pin, salt = randomBytes(16)) {
 export function pinMatches(pin, stored) {
   try {
     const text = String(pin ?? "");
-    if (!/^\d{5}$/.test(text) && !/^\d{6}$/.test(text)) return false;
+    if (!/^\d{4}$/.test(text) && !/^\d{6}$/.test(text)) return false;
     const salt = Buffer.from(String(stored?.salt || ""), "hex");
     const expected = Buffer.from(String(stored?.hash || ""), "hex");
     if (salt.length < 16 || expected.length !== 32) return false;

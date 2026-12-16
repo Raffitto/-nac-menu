@@ -83,6 +83,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const [custom, setCustom] = useState("");
   const [tip, setTip] = useState("");
   const [showTip, setShowTip] = useState(false);
+  const [payMode, setPayMode] = useState("balance");
+  const [tipChannel, setTipChannel] = useState(null);
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
@@ -129,6 +131,35 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
 
   function remember(next) {
     setAllocations(next);
+  }
+
+  function openPay(mode) {
+    setPayMode(mode);
+    setTipChannel(null);
+    setChannelId(null);
+    setView("pay");
+    setNotice("");
+  }
+
+  function chooseMethod(channel) {
+    if (!Number.isFinite(dueMajor)) {
+      setNotice("The amount is unavailable. Nothing was added.");
+      return;
+    }
+    if (payMode === "part") {
+      setChannelId(channel.id);
+      setCustom("");
+      return;
+    }
+    setTipChannel(channel);
+  }
+
+  function acceptTip(tipMinor) {
+    if (!tipChannel) return;
+    const result = addAllocation(allocations, { channel: tipChannel, dueMinor, tipMinor });
+    remember(result.allocations);
+    setNotice(result.rejected ? "That amount was not added." : "");
+    setTipChannel(null);
   }
 
   function chooseFull(channel) {
@@ -256,6 +287,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       }
       writeDraft(bill.id, []);
       setAllocations([]);
+      if (typeof window.print === "function") window.print();
       setView("floor");
       setSelectedId(null);
       setNotice("Table updated. The payment was simulated.");
@@ -269,7 +301,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const ticket = (
     <aside className="csh-ticket" aria-label="Bill ticket">
       <header className="csh-ticket-head">
-        <p className="csh-kicker">{selected ? tableGroupLabel(state, selected.tableId) : "No table"}</p>
+        <p className="csh-kicker">DINE IN (Table {selected ? tableGroupLabel(state, selected.tableId).replace(/^Table\s*/i, "") : "—"})</p>
         <p className="csh-guest">{selected ? guestName(state, selected.guestId) : ""}</p>
         <p className="csh-ref">{order ? checkLabel(order.id) : "No order yet"}</p>
       </header>
@@ -284,12 +316,9 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       <footer className="csh-ticket-foot">
         {Number.isInteger(bill?.vatMinor) && <p>Tax {money(bill.vatMinor / 100)}</p>}
         {bill?.amountProvenance === "reconstructed" && bill.amountLimitation && <p>{bill.amountLimitation}</p>}
-        {view === "bill" ? (
-          <button type="button" className="csh-total" onClick={() => { setView("pay"); setNotice(""); }}>
-            TOTAL {totalLabel}
-          </button>
-        ) : (
-          <p className="csh-total-label">Total {totalLabel}</p>
+        <p className="csh-total-label">TOTAL {totalLabel}</p>
+        {view === "bill" && (
+          <button type="button" className="csh-total" onClick={() => openPay("balance")}>PAY</button>
         )}
       </footer>
     </aside>
@@ -324,24 +353,13 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             {view === "bill" && (
               <>
                 <div className="csh-tools" aria-label="Check tools">
-                  <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
-                  <button type="button" onClick={() => setNotice("Kitchen display is unchanged. No new ticket was sent.")}><ToolIcon d={TOOLS.kitchen} />Kitchen</button>
-                  <button type="button" disabled={!bill} onClick={() => {
-                    const line = order?.items?.find((item) => item.status !== "cancelled");
-                    if (!line || !bill) return;
-                    askManager("voidItem", { billId: bill.id, itemId: line.id, reason: "Manager void", idempotencyKey: `void:${line.id}` }, "Item voided. The line stays in the history and the bill stays unpaid.");
-                  }}><ToolIcon d={TOOLS.void} />Void</button>
+                  <button type="button" onClick={() => openPay("part")}>Split</button>
                   <button type="button" disabled={!bill || (!discount.permitted && role !== "cashier" && role !== "manager")} onClick={() => {
                     if (!bill) return;
                     askManager("discountBill", { billId: bill.id, basis: "amount", value: 5, reason: "Fixed manager discount", idempotencyKey: `fixed-5:${bill.id}` }, "Five SAR recorded. The bill stays unpaid.");
                   }}><ToolIcon d={TOOLS.discount} />Discount</button>
-                  <button type="button" onClick={() => {
-                    const line = order?.items?.[0];
-                    const note = window.prompt("Note for this check. It is not a charge.");
-                    if (!line || !note) return;
-                    setScreen((prev) => ({ ...prev, notes: { ...prev.notes, [line.id]: note } }));
-                  }}><ToolIcon d={TOOLS.notes} />Notes</button>
-                  <button type="button" onClick={() => setNotice("Tag saved on this screen. It is not a charge.")}><ToolIcon d={TOOLS.tags} />Tags</button>
+                  <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
+                  <button type="button" onClick={() => openPay("balance")}>Pay</button>
                   <button type="button" onClick={() => setNotice(state.developmentDatabase ? "Separate checks stay unpaid until simulated payments are recorded. No payment gateway is used." : SEPARATE_BILL_MESSAGE)}><ToolIcon d={TOOLS.more} />More</button>
                 </div>
                 <label className="csh-search">Search products
@@ -355,6 +373,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 <div className="csh-products">
                   {products.map((item) => (
                     <button key={item.itemId || item.id} type="button" onClick={() => sendProduct(item)}>
+                      <span className="csh-photo" aria-hidden="true">{String(item.name || "?").slice(0, 1)}</span>
                       {item.name}
                     </button>
                   ))}
@@ -364,38 +383,46 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             )}
             {view === "pay" && (
               <>
-                <button type="button" className="csh-back" onClick={() => setView("bill")}>Back</button>
-                <h2>Payment</h2>
-                <p className="csh-note">Test mode. Pay does not take a card or cash payment.</p>
-                <div className="csh-channels">
+                <h2>PAYMENT METHODS</h2>
+                <p className="csh-note">Simulated. Pay does not take a card or cash payment.</p>
+                <div className="csh-channels" aria-label="Payment methods">
                   {PAYMENT_CHANNELS.map((channel) => (
-                    <button key={channel.id} type="button" onClick={() => { setChannelId(channel.id); setCustom(""); }}>
+                    <button key={channel.id} type="button" onClick={() => chooseMethod(channel)}>
                       {channel.label}
                     </button>
                   ))}
                 </div>
-                {channelId && !Number.isFinite(dueMajor) && <p>The amount is unavailable. Nothing was added.</p>}
-                {channelId && Number.isFinite(dueMajor) && (
+                {payMode === "part" && channelId && Number.isFinite(dueMajor) && (
                   <div className="csh-sheet" role="presentation">
                   <div className="csh-sheet-card" role="dialog" aria-label="Amount">
                     <button type="button" onClick={() => chooseFull(PAYMENT_CHANNELS.find((row) => row.id === channelId))}>
                       {minorToAmount(remaining)} SAR
                     </button>
-                    <button type="button" onClick={() => setCustom(custom || "")}>Custom</button>
                     <div className="csh-keypad" role="group" aria-label="Amount keypad">
                       {["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "C"].map((key) => (
                         <button key={key} type="button" onClick={() => setCustom((current) => keypadDigit(current, key))}>{key === "C" ? "Clear" : key}</button>
                       ))}
                     </div>
                     <p>Custom amount {custom || "0"} SAR</p>
-                    <button type="button" onClick={() => setShowTip((value) => !value)}>{showTip ? "Hide custom tip" : "No tip"}</button>
-                    {showTip && <input aria-label="Custom tip" inputMode="decimal" value={tip} onChange={(event) => setTip(event.target.value)} />}
                     <button type="button" onClick={() => chooseCustom(PAYMENT_CHANNELS.find((row) => row.id === channelId))}>Add amount</button>
                     <button type="button" onClick={() => setChannelId(null)}>Cancel</button>
                   </div>
                   </div>
                 )}
-                <h3>To pay</h3>
+                {tipChannel && (
+                  <div className="csh-sheet" role="presentation">
+                    <div className="csh-sheet-card" role="dialog" aria-label="Tip Suggestions">
+                      <h3>Tip Suggestions</h3>
+                      <button type="button" onClick={() => acceptTip(Math.round(remaining * 0.1))}>10%</button>
+                      <button type="button" onClick={() => acceptTip(Math.round(remaining * 0.15))}>15%</button>
+                      <button type="button" onClick={() => setShowTip(true)}>Custom</button>
+                      {showTip && <input aria-label="Custom tip" inputMode="decimal" value={tip} onChange={(event) => setTip(event.target.value)} />}
+                      {showTip && <button type="button" onClick={() => acceptTip(toMinor(tip) || 0)}>Add tip</button>}
+                      <button type="button" onClick={() => acceptTip(0)}>No Tip</button>
+                    </div>
+                  </div>
+                )}
+                <h3>TO PAY</h3>
                 <ul className="csh-lines">
                   {allocations.map((row) => (
                     <li key={row.id}>
@@ -410,11 +437,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 <p>Remaining {Number.isFinite(dueMajor) ? `${minorToAmount(remaining)} SAR` : "unavailable"}</p>
                 {notice && <p role="status">{notice}</p>}
                 <button type="button" className="csh-total" disabled={!canSubmitPayment(dueMinor, allocations, submitting)} onClick={submitPayment}>
-                  {submitting ? "Confirming" : "Pay"}
+                  {submitting ? "Paying" : "PAY"}
                 </button>
               </>
             )}
           </section>
+          <nav className="csh-nav" aria-label="Register">
+            <button type="button" onClick={() => setView("floor")}>HOME</button>
+            <button type="button" onClick={() => setView("bill")}>ORDERS</button>
+            <button type="button" onClick={() => setView("floor")}>TABLES</button>
+            <button type="button" onClick={() => { setQuery(""); setView("bill"); }}>+ NEW</button>
+          </nav>
         </div>
       )}
       {managerGate && (

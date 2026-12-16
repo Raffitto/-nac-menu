@@ -31,7 +31,7 @@ function loadEnv(file) {
 
 function fiveDigit(used) {
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const pin = String(Math.floor(Math.random() * 100000)).padStart(5, "0");
+    const pin = String(Math.floor(Math.random() * 10000)).padStart(4, "0");
     if (!used.has(pin)) return pin;
   }
   throw new Error("pin_generation_failed");
@@ -64,7 +64,7 @@ async function main() {
     throw new Error("database_target_rejected");
   }
   const current = fs.readFileSync(OUT_PATH, "utf8");
-  const used = new Set(current.match(/\b\d{5}\b/g) || []);
+  const used = new Set(current.match(/\b\d{4}\b/g) || []);
   const { config } = restaurantPoolConfig(url);
   const pool = new pg.Pool({ ...config, max: 1 });
   const client = await pool.connect();

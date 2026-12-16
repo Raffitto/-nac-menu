@@ -1,4 +1,6 @@
 import { render, screen } from "@testing-library/react";
+import { KHOBAR_TABLES } from "../layouts/khobarFloor";
+import { FLOOR_SECTIONS, floorSection } from "./floorSections";
 import CashierWorkspace from "./CashierWorkspace";
 import HostWorkspace from "./HostWorkspace";
 import WaiterWorkspace from "./WaiterWorkspace";
@@ -39,11 +41,21 @@ const state = {
 
 function floorSignature() {
   const floor = screen.getByTestId("service-floor");
-  const tables = [...floor.querySelectorAll(".kh-table")].map((node) => node.getAttribute("data-label")).sort();
+  const tables = [...floor.querySelectorAll(".floor-card")].map((node) => node.getAttribute("data-label")).sort();
   const sections = [...floor.querySelectorAll("[aria-label='Floors'] button")].map((node) => node.textContent);
-  const legend = floor.querySelector(".kh-legend")?.textContent;
-  return { tables, sections, legend };
+  return { tables, sections };
 }
+
+test("every Khobar table is on one of the five sections", () => {
+  const ids = new Set(FLOOR_SECTIONS.map((row) => row.id));
+  const seen = new Set();
+  KHOBAR_TABLES.forEach((table) => {
+    const section = floorSection(table);
+    expect(ids.has(section)).toBe(true);
+    seen.add(section);
+  });
+  expect([...seen].sort()).toEqual([...ids].sort());
+});
 
 test("reception, waiter, and cashier render the same floor", () => {
   const { unmount: unmountHost } = render(
@@ -90,7 +102,8 @@ test("reception, waiter, and cashier render the same floor", () => {
   );
   const cashier = floorSignature();
 
-  expect(cashier.tables).toEqual(["12", "50"]);
+  expect(cashier.tables).toEqual(["12"]);
+  expect(cashier.sections).toEqual(["Indoor Right", "Outdoor Left", "Outdoor Right", "Outdoor Lagoon", "Bar Section"]);
   expect(cashier).toEqual(host);
   expect(cashier).toEqual(waiter);
 });

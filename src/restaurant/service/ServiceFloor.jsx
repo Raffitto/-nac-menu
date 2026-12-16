@@ -1,79 +1,83 @@
-import React, { useState } from "react";
-import FloorCanvas from "./FloorCanvas";
+import React, { useMemo, useState } from "react";
 import { hostTables } from "./floorLayout";
+import { FLOOR_SECTIONS, floorSection, minutesSeated, seatedBorder } from "./floorSections";
+import { guestName, reservationByTable } from "./serviceShared";
 
-/** One Khobar floor for reception, waiter, and cashier. */
+function serviceFor(state, table) {
+  return (state.tables || []).find((row) => row.id === table.id)
+    || (state.tables || []).find((row) => String(row.label) === String(table.label) && !row.removed)
+    || null;
+}
+
+/** One floor for reception, waiter, and cashier. Section changes stay on this screen. */
 export default function ServiceFloor({
   state,
   layout = null,
   tables: tablesProp = null,
   selectedLabel = null,
   onSelect,
-  hotLabel = null,
-  pickedLabels = [],
-  combinePick = false,
-  onPullGuest,
+  owners = {},
 }) {
-  const [floorFilter, setFloorFilter] = useState("all");
-  const tables = tablesProp || (layout ? hostTables(layout, state) : null);
-  const floors = [...new Set((state.tables || []).map((row) => row.floorId).filter(Boolean))];
-  const shown = tables
-    ? tables.filter((table) => {
-      if (floorFilter === "all") return true;
-      const service = (state.tables || []).find((row) => row.label === table.label);
-      return (service?.floorId || table.floorId || table.zone) === floorFilter;
-    })
-    : undefined;
-  const numberTables = (state.tables || [])
-    .filter((row) => row.active !== false && !row.removed && (floorFilter === "all" || row.floorId === floorFilter))
-    .slice()
-    .sort((left, right) => Number(left.label) - Number(right.label) || String(left.label).localeCompare(String(right.label)));
+  const [section, setSection] = useState(FLOOR_SECTIONS[0].id);
+  const source = tablesProp || (layout ? hostTables(layout, state) : null) || (state.tables || []);
+  const cards = useMemo(() => source
+    .filter((table) => table.active !== false && !table.removed)
+    .map((table) => {
+      const service = serviceFor(state, table);
+      const session = (state.sessions || []).find((row) => row.status === "open" && (row.tableId === service?.id || row.id === service?.sessionId));
+      const reservation = service ? reservationByTable(state, service.id) : null;
+      const minutes = minutesSeated(session?.seatedAt);
+      return {
+        id: service?.id || table.id,
+        label: String(table.label),
+        status: service?.status || "open",
+        section: floorSection({ ...table, floorId: service?.floorId || table.floorId, zone: table.zone || table.floorId }),
+        minutes,
+        border: seatedBorder(minutes),
+        server: owners[service?.id] || owners[table.id] || "—",
+        covers: reservation?.partySize ?? session?.partySize ?? "—",
+        guest: reservation ? guestName(state, reservation.guestId) : "",
+      };
+    }), [source, state, owners]);
+  const visible = cards.filter((card) => card.section === section);
 
   return (
-    <div data-testid="service-floor">
-      <div className="desk-floors" role="group" aria-label="Floors">
-        <button type="button" aria-pressed={floorFilter === "all"} onClick={() => setFloorFilter("all")}>All floors</button>
-        {floors.map((floor) => (
-          <button key={floor} type="button" aria-pressed={floorFilter === floor} onClick={() => setFloorFilter(floor)}>{floor}</button>
+    <div className="floor-board" data-testid="service-floor">
+      <div className="floor-cards" role="list">
+        {visible.map((card) => (
+          <button
+            key={card.id}
+            type="button"
+            className="floor-card"
+            data-label={card.label}
+            data-status={card.status}
+            data-section={card.section}
+            aria-pressed={card.label === selectedLabel}
+            aria-label={`Table ${card.label}. ${card.status === "open" ? "Open" : card.status === "cleaning" ? "Cleaning" : card.status}. ${card.covers} guests. ${card.minutes == null ? "Not seated" : `${card.minutes} minutes`}`}
+            style={{ borderTopColor: card.border }}
+            onClick={() => onSelect(card.label)}
+          >
+            <strong>{card.label}</strong>
+            <span>{card.minutes == null ? "—" : `${card.minutes}m`}</span>
+            <span>{card.server}</span>
+            <span>{card.covers}</span>
+            {card.guest ? <em>{card.guest}</em> : null}
+          </button>
         ))}
       </div>
-      <FloorCanvas
-        state={state}
-        zones={layout?.zones}
-        tables={shown}
-        selectedLabel={selectedLabel}
-        hotLabel={hotLabel}
-        pickedLabels={pickedLabels}
-        combinePick={combinePick}
-        initialFit
-        onSelect={onSelect}
-        onPullGuest={onPullGuest}
-      />
-      <details className="desk-numbers">
-        <summary>Table numbers</summary>
-        <div aria-label="Table numbers">
-          {numberTables.map((table) => (
-            <button
-              key={table.id}
-              type="button"
-              data-status={table.status}
-              aria-pressed={table.label === selectedLabel}
-              onClick={() => onSelect(table.label)}
-            >
-              {table.label}
-            </button>
-          ))}
-        </div>
-      </details>
-      <p className="kh-legend" aria-label="Table status legend">
-        <span data-legend="open">Available</span>
-        <span data-legend="assigned">Reserved</span>
-        <span data-legend="occupied">Occupied</span>
-        <span data-legend="combined">Combined</span>
-        <span data-legend="arrived">Arrived</span>
-        <span data-legend="cleaning">Cleaning</span>
-        <span data-legend="blocked">Unavailable</span>
-      </p>
+      <div className="floor-tabs" role="tablist" aria-label="Floors">
+        {FLOOR_SECTIONS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={section === item.id}
+            onClick={() => setSection(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

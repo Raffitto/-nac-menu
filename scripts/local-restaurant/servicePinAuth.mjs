@@ -274,11 +274,14 @@ export async function enrollStaffPin(query, { employeeId, branchId, role, pin })
     );
   }
   try {
+    await query("savepoint service_grant");
     await query(
       "select public.restaurant_ensure_service_grant($1, $2, $3)",
       [employeeId, branchId, grantRole],
     );
+    await query("release savepoint service_grant");
   } catch (error) {
+    try { await query("rollback to savepoint service_grant"); } catch { /* The grant denial already aborted only this savepoint. */ }
     const message = String(error?.message || "");
     if (error?.code !== "P0001" && error?.code !== "42501" && !/unexpected sql/.test(message)) throw error;
   }

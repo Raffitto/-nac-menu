@@ -61,7 +61,8 @@ test("cashier uses the same reception floor layout", () => {
     />,
   );
   expect(screen.getByTestId("service-floor")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "All floors" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Indoor Right" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Bar Section" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Table 12/ })).toBeInTheDocument();
   expect(hostTables(layout, state).map((row) => row.label)).toEqual(layout.tables.map((row) => row.label));
 });
@@ -93,6 +94,7 @@ test("a paid table in cleaning is not labeled open", () => {
       layoutDoc={layoutDoc}
     />,
   );
+  fireEvent.click(screen.getByRole("tab", { name: "Outdoor Lagoon" }));
   const seat = screen.getByRole("button", { name: /Table 57/ });
   expect(seat).toHaveAccessibleName(/Cleaning/);
   expect(seat).not.toHaveAccessibleName(/Open/);
@@ -105,7 +107,8 @@ test("a snapshotted bill shows the persisted amount", () => {
     [{ id: "line-1", name: "2 Eggs Any Style", price: 100, priceMinor: 10000, status: "queued", modifiers: [] }],
   );
   openBill();
-  expect(screen.getByRole("button", { name: /TOTAL 100 SAR/ })).toBeInTheDocument();
+  expect(screen.getByText(/TOTAL 100 SAR/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "PAY" })).toBeInTheDocument();
   expect(screen.queryByText(/Persisted total/)).not.toBeInTheDocument();
   expect(screen.queryByText(RECONSTRUCTED_LIMIT)).not.toBeInTheDocument();
 });
@@ -164,7 +167,7 @@ test("channel amounts stay on screen until Pay", async () => {
     />,
   );
   openBill();
-  fireEvent.click(screen.getByRole("button", { name: /TOTAL/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
   fireEvent.click(screen.getByRole("button", { name: "Mastercard" }));
   fireEvent.click(screen.getByRole("button", { name: "4" }));
   fireEvent.click(screen.getByRole("button", { name: "0" }));
@@ -173,8 +176,8 @@ test("channel amounts stay on screen until Pay", async () => {
   fireEvent.click(screen.getByRole("button", { name: /61\.00 SAR/ }));
   expect(dispatch).not.toHaveBeenCalled();
   expect(screen.getByText("Remaining 0.00 SAR")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Pay" })).toBeEnabled();
-  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+  expect(screen.getByRole("button", { name: "PAY" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "PAY" }));
   await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
   expect(dispatch.mock.calls[0][0]).toBe("settleSimulatedCheck");
   expect(dispatch.mock.calls[0][1].allocations.map((row) => [row.tender, row.amount])).toEqual([
@@ -222,11 +225,11 @@ test("an unpriced check does not show a zero balance", () => {
     [{ id: "line-1", name: "Olives", price: null, status: "served", modifiers: [] }],
   );
   openBill();
-  fireEvent.click(screen.getByRole("button", { name: /TOTAL/ }));
+  fireEvent.click(screen.getByRole("button", { name: "PAY" }));
   fireEvent.click(screen.getByRole("button", { name: "Mada" }));
   expect(screen.getByText("Remaining unavailable")).toBeInTheDocument();
   expect(screen.getByText("The amount is unavailable. Nothing was added.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Pay" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "PAY" })).toBeDisabled();
 });
 
 test("a legacy bill identifies the reconstructed amount", () => {
