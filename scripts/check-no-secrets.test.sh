@@ -64,6 +64,10 @@ N
 printf 'const STRIPE = "sk_live_%s"; // no-secrets-allow\n' "$(r "$AN" 30)" > src/allowed.ts
 # binary file containing a secret-shaped string: skipped explicitly (-I)
 { printf '\x00\x01PNG\x00'; printf 'sk_live_%s' "$(r "$AN" 30)"; printf '\x00\xff'; } > src/blob.bin
+printf '%s\n' "-----BEGIN CERTIFICATE-----" "MII" "-----END CERTIFICATE-----" > src/ca.pem
+begin_private="-----BEGIN PRIVATE ""KEY-----"
+end_private="-----END PRIVATE ""KEY-----"
+printf '%s\n' "$begin_private" "$(r "$AN" 40)" "$end_private" > src/key.pem
 git add -A >/dev/null 2>&1
 OUT=$(bash scripts/check-no-secrets.sh 2>&1); RC=$?
 echo "$OUT"; echo "exit=$RC"
@@ -72,9 +76,11 @@ for e in src/pos_*.expect; do
   f="${e%.expect}.txt"; rule=$(cat "$e")
   if echo "$OUT" | grep -q "^SECRET-PATTERN  $f:1  rule=$rule\$"; then echo "OK   detected $rule ($f)"; else echo "FAIL missed $rule ($f)"; pass=0; fi
 done
-for f in src/neg.ts src/allowed.ts src/blob.bin; do
+for f in src/neg.ts src/allowed.ts src/blob.bin src/ca.pem; do
   if echo "$OUT" | grep -q " $f:"; then echo "FAIL false positive in $f"; pass=0; else echo "OK   not reported: $f"; fi
 done
+if echo "$OUT" | grep -q "^FORBIDDEN-FILE  src/key.pem\$"; then echo "OK   private key pem forbidden"; else echo "FAIL private key pem not forbidden"; pass=0; fi
+if echo "$OUT" | grep -q "^FORBIDDEN-FILE  src/ca.pem\$"; then echo "FAIL public certificate pem forbidden"; pass=0; else echo "OK   public certificate pem allowed"; fi
 leak=0; for v in "${POS[@]}"; do case "$OUT" in *"$v"*) leak=1;; esac; done
 for frag in sk_live_ rk_live_ 'SG.' npm_ ghp_ '1//0' eyJ nfp_ re_ key_ 'postgresql://'; do case "$OUT" in *"$frag"*) leak=1;; esac; done
 [ "$leak" -eq 0 ] && echo "OK   no secret value (or prefix) printed" || { echo "FAIL value printed"; pass=0; }

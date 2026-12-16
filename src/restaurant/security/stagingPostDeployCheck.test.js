@@ -7,7 +7,7 @@ MII
 
 test("the staging checklist accepts session port 5432 and rejects transaction port 6543", () => {
   const env = {
-    RESTAURANT_DATABASE_URL: "postgresql://nac_restaurant_api.tilzbcxvaehcgygqdzkx:secret@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres",
+    RESTAURANT_DATABASE_URL: "postgresql://nac_restaurant_api.tilzbcxvaehcgygqdzkx:pw@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres",
     RESTAURANT_DATABASE_CA: ca.replace("MII", "MII"),
     SUPABASE_URL: "https://tilzbcxvaehcgygqdzkx.supabase.co",
     SUPABASE_ANON_KEY: "present",
