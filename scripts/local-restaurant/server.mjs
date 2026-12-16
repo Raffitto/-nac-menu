@@ -1347,13 +1347,16 @@ const PRIVILEGED_WRITES = new Set([
 ]);
 
 async function stationActorRole(client, branchId, fallback) {
+  await client.query("savepoint station_actor");
   try {
     const looked = await client.query(
       "select public.restaurant_station_actor_role($1) as role",
       [branchId],
     );
+    await client.query("release savepoint station_actor");
     return looked.rows[0]?.role || fallback;
   } catch (error) {
+    await client.query("rollback to savepoint station_actor");
     if (error?.code !== "42883") throw error;
     return fallback;
   }
