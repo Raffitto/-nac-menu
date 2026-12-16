@@ -36,6 +36,7 @@ export default function ServiceFloor({
         border: seatedBorder(minutes),
         server: owners[service?.id] || owners[table.id] || "—",
         covers: reservation?.partySize ?? session?.partySize ?? "—",
+        seats: Number.isInteger(service?.maxSeats) && service.maxSeats > 0 ? service.maxSeats : null,
         guest: reservation ? guestName(state, reservation.guestId) : "",
       };
     }), [source, state, owners]);
@@ -53,14 +54,15 @@ export default function ServiceFloor({
             data-status={card.status}
             data-section={card.section}
             aria-pressed={card.label === selectedLabel}
-            aria-label={`Table ${card.label}. ${card.status === "open" ? "Open" : card.status === "cleaning" ? "Cleaning" : card.status}. ${card.covers} guests. ${card.minutes == null ? "Not seated" : `${card.minutes} minutes`}`}
+            aria-label={`Table ${card.label}. ${card.status === "open" ? "Open" : card.status === "cleaning" ? "Cleaning" : card.status}. ${card.seats == null ? "Seats not verified" : `${card.seats} seats`}. ${card.covers} guests. ${card.minutes == null ? "Not seated" : `${card.minutes} minutes`}`}
             style={{ borderTopColor: card.border }}
             onClick={() => onSelect(card.label)}
           >
             <strong>{card.label}</strong>
             <span>{card.minutes == null ? "—" : `${card.minutes}m`}</span>
             <span>{card.server}</span>
-            <span>{card.covers}</span>
+            <span>{card.covers === "—" ? "—" : `${card.covers} guests`}</span>
+            <span>{card.seats == null ? "Seats —" : `${card.seats} seats`}</span>
             {card.guest ? <em>{card.guest}</em> : null}
           </button>
         ))}

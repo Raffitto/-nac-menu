@@ -120,6 +120,7 @@ export const REASON_MESSAGES = Object.freeze({
   table_in_service: "This table is currently in service.",
   affogato_stages_required: "This item does not have multi-stage preparation.",
   station_not_configured: "No active station is configured for this item.",
+  party_too_large: "That party is larger than this table's seats.",
 });
 
 export function mappedReasonText(reason, fallback = "Sign in failed.") {

@@ -108,6 +108,8 @@ test("a snapshotted bill shows the persisted amount", () => {
   );
   openBill();
   expect(screen.getByText(/TOTAL 100 SAR/)).toBeInTheDocument();
+  expect(screen.getByText(/New/)).toBeInTheDocument();
+  expect(screen.getByText("incl. VAT 15%")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "PAY" })).toBeInTheDocument();
   expect(screen.queryByText(/Persisted total/)).not.toBeInTheDocument();
   expect(screen.queryByText(RECONSTRUCTED_LIMIT)).not.toBeInTheDocument();

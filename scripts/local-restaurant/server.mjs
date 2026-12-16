@@ -23,7 +23,7 @@ import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../sr
 import { ensureKhobarTables } from "./ensureKhobarTables.mjs";
 import { khobarOperationalByLabel } from "../../src/restaurant/layouts/khobarFloor.js";
 import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
-import { khobarAutomaticStation, khobarPreparationStages, preparationLabel, stageRoleAllowed } from "../../src/restaurant/service/khobarStationRoute.js";
+import { khobarAutomaticStation, khobarPreparationStages, preparationLabel, serviceCourse, stageRoleAllowed } from "../../src/restaurant/service/khobarStationRoute.js";
 import { affogatoNeedsRunnerHandoff, affogatoRequiresRunnerHandoff, canAdvanceAffogatoStage, preparationLabelWithHandoff } from "../../src/restaurant/service/affogatoHandoff.js";
 import { handoffFromDbRow } from "../../src/restaurant/service/affogatoHandoffStore.js";
 import { consumptionEnabled, khobarNacStockPlan } from "../../src/restaurant/inventory/kitchenConsumption.js";
@@ -1520,7 +1520,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const partySize = Number(payload?.partySize);
     if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("party_size_required");
     const seat = (await client.query(
-      "select id, active, removed_at, hold from restaurant_tables where id = $1 and branch_id = $2",
+      "select id, label, active, removed_at, hold, verified_seats from restaurant_tables where id = $1 and branch_id = $2",
       [tableId, grant.branch_id],
     )).rows[0];
     if (!seat || seat.active === false || seat.removed_at) throw new Error("table_inactive");
@@ -1530,6 +1530,10 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [tableId, grant.branch_id],
     )).rows[0];
     if (open) throw new Error("table_unavailable");
+    const verified = Number(seat.verified_seats);
+    const ops = grant.branch_id === "khobar" ? khobarOps.get(String(seat.label)) : null;
+    const seats = Number.isInteger(verified) ? verified : (Number.isFinite(ops?.covers) && ops.covers >= 1 ? ops.covers : null);
+    if (seats != null && partySize > seats) throw new Error("party_too_large");
     const guest = (await client.query(
       "select * from restaurant_create_guest($1, $2, $3)",
       [grant.branch_id, "Walk-in", null],
@@ -1605,7 +1609,11 @@ async function act(client, email, action, payload, branchId, role, session = nul
     });
     if (!checked.ok) throw new Error(checked.reason);
     const noteText = [item?.instructions, drafts.instruction].filter(Boolean).join(". ");
-    const note = noteText ? noteText.slice(0, 140) : null;
+    const sectionName = (menu.sections || []).find((row) => String(row.id) === String(known.section_id))?.name_en || "";
+    const forcedCourse = serviceCourse(sectionName);
+    const course = forcedCourse || item?.course;
+    const noteBody = forcedCourse ? noteText.replace(/Course:\s*[^.]*/, `Course: ${forcedCourse}`) : noteText;
+    const note = noteBody ? noteBody.slice(0, 140) : null;
     const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
     const guestAllergy = (await client.query(
       `select nullif(trim(g.allergies), '') as allergies
@@ -1628,7 +1636,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
       allergy,
       clientKey,
       branchId: grant.branch_id,
-      course: item?.course,
+      course,
     });
     if (saved?.ok && clientKey) {
       await client.query("delete from restaurant_waiter_drafts where session_id = $1 and client_key = $2", [sessionId, clientKey]);

@@ -2849,7 +2849,34 @@
   height: 72px;
   margin-bottom: 6px;
   border-radius: 12px;
-  background: #30484e;
-  color: #d4bd92;
+  background: rgba(212, 189, 146, 0.38);
+  color: #30484e;
   font-family: "Josefin Sans", sans-serif;
+}
+.svc.svc-live .desk button:not(.svc-primary),
+.svc.svc-live .desk-drawer button:not(.svc-primary),
+.svc.svc-live .desk-modal button:not(.svc-primary),
+.svc.svc-live .pos-tile,
+.svc.svc-live .pos-nav button,
+.svc.svc-live .pos-course button,
+.svc.svc-live .pos-course-bar button,
+.svc.svc-live .svc-stations button,
+.svc.svc-live .svc-kds button,
+.svc.svc-live .svc-kitchen button:not(.svc-primary),
+.svc.svc-live .csh button,
+.svc.svc-live .csh-products button,
+.svc.svc-live .floor-card,
+.svc.svc-live .floor-tabs button {
+  background: rgba(249, 249, 247, 0.72);
+  color: #30484e;
+  border-color: rgba(212, 189, 146, 0.9);
+  backdrop-filter: blur(16px) saturate(1.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35);
+}
+.svc.svc-live .floor-tabs button[aria-selected="true"],
+.svc.svc-live .svc-stations button[aria-pressed="true"],
+.svc.svc-live button.svc-primary {
+  background: rgba(48, 72, 78, 0.9);
+  color: #f9f9f7;
+  border-color: rgba(212, 189, 146, 0.95);
 }

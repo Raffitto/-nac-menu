@@ -77,9 +77,13 @@ export function preparationLabel(stages = []) {
   return "Completed";
 }
 
+export function serviceCourse(section) {
+  return BAR_SECTIONS.has(String(section || "").trim()) ? "Drinks" : null;
+}
+
 export function stageRoleAllowed(role, station) {
   if (["manager", "administrator", "supervisor"].includes(role)) return true;
   if (station === "kitchen" && ["kitchen", "chef"].includes(role)) return true;
-  if (station === "bar" && ["bar", "barista"].includes(role)) return true;
+  if (station === "bar" && ["bar", "barista", "kitchen", "chef"].includes(role)) return true;
   return false;
 }

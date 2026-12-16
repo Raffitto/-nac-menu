@@ -23,6 +23,19 @@ import {
   tableGroupLabel,
 } from "./serviceShared";
 import PinPad from "./StaffPinPad";
+
+function billLineMark(item) {
+  const station = item.stationName || (item.station === "bar" ? "Bar" : item.station === "kitchen" ? "Kitchen" : "");
+  const course = item.course || "";
+  let state = "Unready";
+  if (item.status === "draft") state = "Unsent";
+  else if (item.status === "queued" || item.status === "ordered" || item.status === "accepted") state = "New";
+  else if (item.status === "preparing") state = "Preparing";
+  else if (item.status === "ready") state = "Ready";
+  else if (item.status === "served") state = "Served";
+  else if (item.status === "cancelled") state = "Voided";
+  return [state, station, course].filter(Boolean).join(" · ");
+}
 import { managerPinRequired } from "./pinPad";
 import { dedupeOrderableLines } from "./posCatalogue";
 
@@ -309,14 +322,22 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
         {(order?.items || []).map((item) => (
           <li key={item.id}>
             <span>{item.quantity || 1} × {item.name}</span>
+            <span>{billLineMark(item)}</span>
             <span>{item.status === "cancelled" ? "Voided" : money(item.price)}</span>
+          </li>
+        ))}
+        {(state.orderDrafts || []).filter((row) => row.sessionId === selected?.id).map((row) => (
+          <li key={row.id}>
+            <span>{row.quantity || 1} × {row.name}</span>
+            <span>Unsent{row.course ? ` · ${row.course}` : ""}</span>
+            <span>{money(row.linePrice)}</span>
           </li>
         ))}
       </ul>
       <footer className="csh-ticket-foot">
-        {Number.isInteger(bill?.vatMinor) && <p>Tax {money(bill.vatMinor / 100)}</p>}
         {bill?.amountProvenance === "reconstructed" && bill.amountLimitation && <p>{bill.amountLimitation}</p>}
         <p className="csh-total-label">TOTAL {totalLabel}</p>
+        {Number.isFinite(dueMajor) || Number.isFinite(bill?.total) ? <p>incl. VAT 15%</p> : null}
         {view === "bill" && (
           <button type="button" className="csh-total" onClick={() => openPay("balance")}>PAY</button>
         )}

@@ -14,6 +14,7 @@ import {
   ticketForOrder,
 } from "./serviceShared";
 import { presentLines, sectionGroups } from "./posCatalogue";
+import { serviceCourse } from "./khobarStationRoute";
 import { stageOpenCheck, stagePreviousVisit } from "../pro/phase5";
 
 const COURSE_PRESETS = ["Drinks", "Appetizers", "Mains", "Desserts"];
@@ -46,7 +47,7 @@ function courseGroups(courses, drafts, items) {
 }
 
 function guestStatus(status) {
-  if (status === "queued" || status === "ordered" || status === "accepted") return "Sent";
+  if (status === "queued" || status === "ordered" || status === "accepted") return "New";
   if (status === "preparing" || status === "assigned") return "Preparing";
   if (status === "ready") return "Ready";
   if (status === "served") return "Served";
@@ -247,7 +248,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     }
     if (service && service.status === "open") {
       setCoverTable(service);
-      setCovers("2");
+      const cap = Number.isInteger(service.maxSeats) && service.maxSeats > 0 ? service.maxSeats : null;
+      setCovers(cap ? String(Math.min(2, cap)) : "2");
     }
   }
 
@@ -255,6 +257,11 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     event.preventDefault();
     if (!coverTable) return;
     const partySize = Number(covers);
+    const cap = Number.isInteger(coverTable.maxSeats) && coverTable.maxSeats > 0 ? coverTable.maxSeats : null;
+    if (!Number.isInteger(partySize) || partySize < 1 || (cap && partySize > cap)) {
+      report(cap ? `Table ${coverTable.label} seats ${cap}.` : "Enter the number of covers.");
+      return;
+    }
     const result = dispatch("openWalkIn", { tableId: coverTable.id, partySize }, "Dining session open. Menu is ready to punch.");
     if (result?.ok === false) return;
     setSelectedId(coverTable.id);
@@ -317,7 +324,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       modifierIds: config.modifierIds,
       modifiers: mods,
       instructions: config.instructions.trim(),
-      course,
+      course: serviceCourse(config.line.sectionName) || course,
       held: false,
       seat: /^[1-9]\d*$/.test(String(seat)) ? Number(seat) : null,
       unitPrice: unit,
@@ -634,11 +641,12 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                   aria-label="Covers"
                   inputMode="numeric"
                   min="1"
-                  max="12"
+                  max={Number.isInteger(coverTable.maxSeats) && coverTable.maxSeats > 0 ? coverTable.maxSeats : 12}
                   value={covers}
                   onChange={(event) => setCovers(event.target.value)}
                 />
               </label>
+              <p>{Number.isInteger(coverTable.maxSeats) && coverTable.maxSeats > 0 ? `This table seats ${coverTable.maxSeats}.` : "Seat count is not verified for this table."}</p>
               <button type="submit" className="svc-primary">Open table</button>
             </form>
           )}
@@ -740,7 +748,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                         )}
                         {row.instructions ? <span className="pos-line-meta">{row.instructions}</span> : null}
                         {Number.isInteger(row.seat) ? <span className="pos-line-meta">Seat {row.seat}</span> : null}
-                        <span className="pos-line-status">{row.held ? "Held" : "Not sent"}</span>
+                        <span className="pos-line-status">{row.held ? "Held" : "Unsent"}</span>
                         <label>
                           Move course
                           <select aria-label={`Move ${row.name}`} value={row.course} onChange={(event) => moveDraft(row, event.target.value)}>
@@ -760,7 +768,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                           <span className="pos-line-meta">{pricedModifierText(item.modifiers)}</span>
                         )}
                         {item.instructions ? <span className="pos-line-meta">{item.instructions}</span> : null}
-                        <span className="pos-line-status">{guestStatus(item.status)}</span>
+                        <span className="pos-line-status">{[guestStatus(item.status), item.stationName || (item.station === "bar" ? "Bar" : item.station === "kitchen" ? "Kitchen" : ""), item.course].filter(Boolean).join(" · ")}</span>
                         <button type="button" disabled={item.status === "cancelled"} onClick={() => repeatSent(item)}>Repeat</button>
                       </li>
                     ))}

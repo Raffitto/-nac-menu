@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { khobarAutomaticStation, khobarPreparationStages, preparationLabel, stageRoleAllowed } from "./khobarStationRoute";
+import { khobarAutomaticStation, khobarPreparationStages, preparationLabel, serviceCourse, stageRoleAllowed } from "./khobarStationRoute";
 
 test("Khobar food stays in the kitchen, drinks go to the bar, and affogato has two stages", () => {
   const catalogue = JSON.parse(fs.readFileSync(path.join(process.cwd(), "src/catalogue/guest-menu-baseline-khobar.json"), "utf8"));
@@ -36,6 +36,10 @@ test("Khobar food stays in the kitchen, drinks go to the bar, and affogato has t
   expect(preparationLabel([{ station: "kitchen", status: "complete" }, { station: "bar", status: "cancelled" }])).toBe("Cancelled");
   expect(stageRoleAllowed("barista", "bar")).toBe(true);
   expect(stageRoleAllowed("barista", "kitchen")).toBe(false);
-  expect(stageRoleAllowed("kitchen", "bar")).toBe(false);
+  expect(stageRoleAllowed("kitchen", "bar")).toBe(true);
+  expect(stageRoleAllowed("chef", "bar")).toBe(true);
+  expect(stageRoleAllowed("bar", "bar")).toBe(true);
+  expect(serviceCourse("Fresh Juices")).toBe("Drinks");
+  expect(serviceCourse("Mains")).toBe(null);
   expect(stageRoleAllowed("manager", "bar")).toBe(true);
 });
