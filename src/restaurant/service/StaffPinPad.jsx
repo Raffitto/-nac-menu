@@ -29,7 +29,7 @@ export default function PinPad({
 
   return (
     <section className={`nac-pin${shake ? " is-shake" : ""}`} aria-label="Staff PIN">
-      <div className="nac-pin-mark" aria-hidden="true">NAC</div>
+      <img className="nac-pin-mark" src="/nac-logo.svg" alt="NAC" />
       <h1>{title}</h1>
       <div className="nac-pin-dots" aria-label={`${digits.length} of ${PIN_LENGTH} digits`}>
         {Array.from({ length: PIN_LENGTH }, (_, index) => (

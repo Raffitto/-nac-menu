@@ -26,7 +26,7 @@ import { canBookParty } from "../../src/restaurant/service/bookingInventory.js";
 import { khobarAutomaticStation, khobarPreparationStages, preparationLabel, stageRoleAllowed } from "../../src/restaurant/service/khobarStationRoute.js";
 import { affogatoNeedsRunnerHandoff, affogatoRequiresRunnerHandoff, canAdvanceAffogatoStage, preparationLabelWithHandoff } from "../../src/restaurant/service/affogatoHandoff.js";
 import { handoffFromDbRow } from "../../src/restaurant/service/affogatoHandoffStore.js";
-import { consumptionEnabled } from "../../src/restaurant/inventory/kitchenConsumption.js";
+import { consumptionEnabled, khobarNacStockPlan } from "../../src/restaurant/inventory/kitchenConsumption.js";
 import { planEligibleKitchenConsumption, resolveConsumptionSource } from "../../src/restaurant/inventory/consumptionEligibility.js";
 import { coveredBalance, departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
@@ -1307,12 +1307,13 @@ async function postKitchenConsumption(client, itemId, status, branchId) {
       handoffConfirmed: handoff?.confirmed === true,
       stageRecipeSplit: handoffRequired ? false : true,
     });
-    if (!plan.post) return plan;
+    const nacPlan = khobarNacStockPlan(plan, { branchId, recipe });
+    if (!nacPlan.post) return nacPlan;
     const posted = await client.query(
       "select ingredient_id, quantity, kind from restaurant_post_consumption($1, $2, $3, $4, $5, $6::jsonb)",
-      [item.id, recipe.versionId, plan.kind, plan.reason, plan.idempotencyKey, JSON.stringify(plan.movements)],
+      [item.id, recipe.versionId, nacPlan.kind, nacPlan.reason, nacPlan.idempotencyKey, JSON.stringify(nacPlan.movements)],
     );
-    return { ...plan, posted: posted.rowCount };
+    return { ...nacPlan, posted: posted.rowCount };
   } catch (error) {
     if (error?.code === "42P01" || error?.code === "42883") return { post: false, reason: "consumption_disabled" };
     throw error;

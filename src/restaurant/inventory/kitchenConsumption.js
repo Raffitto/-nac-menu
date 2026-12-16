@@ -15,6 +15,21 @@ export function consumptionEnabled(env = process.env) {
 
 export const CONSUMPTION_TRIGGER = "kitchen_accepted";
 
+/** Foodics names in the NAC- set are the NAC brand. Other prefixes stay out of Khobar stock. */
+export function nacKhobarBrand(name) {
+  return String(name || "").startsWith("NAC-");
+}
+
+export function khobarNacStockPlan(plan, { branchId, recipe } = {}) {
+  if (branchId !== "khobar" || !plan) return plan;
+  if (!plan.post) return plan;
+  const movements = (plan.movements || []).filter((row) => nacKhobarBrand(row.name));
+  if (!nacKhobarBrand(recipe?.name) || !movements.length) {
+    return { ...plan, post: false, reason: "brand_excluded", movements: [], activated: false };
+  }
+  return { ...plan, movements, activated: false };
+}
+
 const DECIMAL_PATTERN = /^\d+(\.\d+)?$/;
 
 /** null = absent, false = present but not a positive decimal, string = valid. */
