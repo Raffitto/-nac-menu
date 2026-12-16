@@ -31,7 +31,13 @@ fail=0
 while IFS= read -r f; do
   case "$f" in
     *.env.example|*.env.sample|*.env.template) ;;
-    .env|*/.env|.env.*|*/.env.*|*.pem|*.p12|*.pfx|*.key|*service-account*.json|*credentials*.json|.npmrc|*/.npmrc)
+    *.pem)
+      # A public certificate is not a credential. A private key in a pem still fails here and below.
+      if grep -q "PRIVATE KEY" "$f" || ! grep -q "BEGIN CERTIFICATE" "$f"; then
+        echo "FORBIDDEN-FILE  $f"; fail=1
+      fi
+      ;;
+    .env|*/.env|.env.*|*/.env.*|*.p12|*.pfx|*.key|*service-account*.json|*credentials*.json|.npmrc|*/.npmrc)
       echo "FORBIDDEN-FILE  $f"; fail=1 ;;
   esac
 done < <(git ls-files)
