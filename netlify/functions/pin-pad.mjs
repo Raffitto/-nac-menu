@@ -21,9 +21,9 @@ function stagingApi() {
   } catch {
     host = "";
   }
-  if (!key || host !== "tilzbcxvaehcgygqdzkx.supabase.co" || host.includes(PRODUCTION_PROJECT_REF)) {
-    const error = new Error("staging_api_rejected");
-    error.reason = "staging_api_rejected";
+  if (!url || !key || host !== "tilzbcxvaehcgygqdzkx.supabase.co" || host.includes(PRODUCTION_PROJECT_REF)) {
+    const error = new Error(!url ? "staging_url_missing" : !key ? "staging_key_missing" : "staging_host_rejected");
+    error.reason = error.message;
     throw error;
   }
   return { url: url.replace(/\/$/, ""), key };
