@@ -1,0 +1,103 @@
+const PRODUCTION_HOSTS = new Set([
+  "nac-os.netlify.app",
+  "nacos.netlify.app",
+  "nacmenu.netlify.app",
+  "nac-khobar-reviews.netlify.app",
+]);
+
+function hostAllowed(hostname) {
+  const host = String(hostname || "").trim().toLowerCase().split(":")[0];
+  if (!host || PRODUCTION_HOSTS.has(host)) return false;
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
+  return host.endsWith("--nac-os.netlify.app") || host === "nac-os-staging.netlify.app" || host.endsWith("--nac-os-staging.netlify.app");
+}
+
+function json(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store", "x-nac-pin-pad": "edge" },
+  });
+}
+
+async function lookup(pin) {
+  if (!/^\d{4}$/.test(String(pin || ""))) throw new Error("pin_invalid");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("nac-khobar-staging-pin-lookup-v1"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(String(pin)));
+  return [...new Uint8Array(sig)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function randomToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export default async (request) => {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/restaurant/service/pin/pad" || request.method !== "POST") {
+    return json(404, { ok: false, reason: "not_found" });
+  }
+  const host = request.headers.get("x-forwarded-host") || url.host;
+  if (!hostAllowed(host)) return json(403, { ok: false, reason: "pin_login_unavailable" });
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+  let pinLookup = "";
+  try {
+    pinLookup = await lookup(body.pin);
+  } catch {
+    return json(401, { ok: false, reason: "pin_rejected" });
+  }
+  const apiUrl = Netlify.env.get("RESTAURANT_STAGING_SUPABASE_URL") || "";
+  const apiKey = Netlify.env.get("RESTAURANT_STAGING_SUPABASE_ANON_KEY") || "";
+  let apiHost = "";
+  try {
+    apiHost = new URL(apiUrl).hostname;
+  } catch {
+    apiHost = "";
+  }
+  if (!apiUrl || !apiKey || apiHost !== "tilzbcxvaehcgygqdzkx.supabase.co") {
+    return json(503, { ok: false, reason: !apiUrl ? "staging_url_missing" : !apiKey ? "staging_key_missing" : "staging_host_rejected" });
+  }
+  const deviceHash = await sha256(String(body.deviceSecret || ""));
+  const token = randomToken();
+  const response = await fetch(`${apiUrl.replace(/\/$/, "")}/rest/v1/rpc/restaurant_accept_pin_pad`, {
+    method: "POST",
+    headers: { apikey: apiKey, authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      p_device_hash: deviceHash,
+      p_lookup: pinLookup,
+      p_token_hash: await sha256(token),
+      p_expires: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+      p_device_key: `device:${deviceHash.slice(0, 16)}`,
+    }),
+  });
+  const opened = await response.json().catch(() => null);
+  if (!response.ok || !opened?.ok) return json(401, { ok: false, reason: opened?.reason || "pin_rejected" });
+  return json(200, {
+    ok: true,
+    token,
+    audience: "service",
+    role: opened.role,
+    branchId: opened.branchId,
+    employeeId: opened.employeeId,
+    mfaVerified: false,
+    expiresAt: opened.expiresAt,
+  });
+};
+
+export const config = { path: "/api/restaurant/service/pin/pad" };
