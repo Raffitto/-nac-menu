@@ -17,6 +17,7 @@ import { verifySupabaseAccessToken } from "./hostedAuth.mjs";
 import { selectStaffGrant } from "./staffGrant.mjs";
 import { restaurantPoolConfig } from "./databaseTls.mjs";
 import { actionNeedsFullSnapshot, loadSnapshotBundle } from "./snapshotBundle.mjs";
+import { HOSTED_POOL_IDLE_MS, PAYMENT_RESULT_SQL, revisionConflict, sameKeyDecision } from "./paySlot.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPublishedCatalogue } from "../../src/restaurant/catalogue/publishedCatalogue.js";
 import { evidenceAccess, filterEvidence, readRestaurantEvidence } from "../../src/restaurant/unification/evidenceFeed.js";
@@ -677,14 +678,15 @@ async function withStaff(email, branchId, fn, options = {}) {
   const client = await appPool.connect();
   try {
     await client.query("begin");
-    await client.query("select set_config('request.jwt.claim.email', $1, true)", [email]);
-    await client.query("select set_config('nac.branch', $1, true)", [branchId]);
     await client.query(
-      "select set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($1), ''), true)",
-      [branchId],
+      `select
+         set_config('request.jwt.claim.email', $1, true),
+         set_config('nac.branch', $2, true),
+         set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($2), ''), true)`,
+      [email, branchId],
     );
     const result = await fn(client);
-    if (options.notify !== false) {
+    if (options.notify !== false && result?.ok !== false && result?.idempotent !== true) {
       const notice = JSON.stringify({
         id: randomBytes(12).toString("hex"),
         branchId,
@@ -2049,16 +2051,37 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [body.billId || body.sessionId],
     )).rows[0];
     if (!bill) throw new Error("bill_not_found");
+    const prepared = [];
     for (const row of allocations) {
       const method = row.tender === "cash" ? "cash" : row.tender === "card" ? "card" : row.tender === "transfer" || row.tender === "other" ? "other" : null;
       if (!method) throw new Error("tender_not_configured");
       const amountMinor = decimalToMinor(row.amount);
       if (amountMinor == null || amountMinor <= 0) throw new Error("amount_invalid");
       if (!row.idempotencyKey) throw new Error("idempotency_key_required");
-      await client.query(
-        "select id from restaurant_record_simulated_payment($1, $2, $3, $4)",
-        [bill.id, method, amountMinor, row.idempotencyKey],
-      );
+      prepared.push({ method, amountMinor, key: String(row.idempotencyKey) });
+    }
+    const stored = (await client.query(
+      `select idempotency_key, method, amount_minor
+       from restaurant_payments
+       where bill_id = $1 and idempotency_key = any($2::text[])`,
+      [bill.id, prepared.map((row) => row.key)],
+    )).rows;
+    const decision = sameKeyDecision(
+      prepared.map((row) => ({ key: row.key, method: row.method, amount: row.amountMinor })),
+      stored,
+    );
+    if (decision === "conflict") throw new Error("idempotency_conflict");
+    if (decision === "duplicate") {
+      return { ok: true, idempotent: true, paymentCaptured: false, testMode: true };
+    }
+    let insertedHere = false;
+    for (const row of prepared) {
+      const recorded = (await client.query(PAYMENT_RESULT_SQL, [bill.id, row.method, row.amountMinor, row.key])).rows[0];
+      if (!recorded?.id) throw new Error("service_action_failed");
+      if (recorded.inserted_here === true) insertedHere = true;
+    }
+    if (!insertedHere) {
+      return { ok: true, idempotent: true, paymentCaptured: false, testMode: true };
     }
     await client.query("select id from restaurant_finalize_simulated_bill($1)", [bill.id]);
     const sessionId = body.sessionId || bill.session_id;
@@ -3070,11 +3093,14 @@ export async function handleNodeRequest(req, res) {
           "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
           [session.branchId],
         )).rows[0].revision;
-        if (body.expectedRevision != null && Number(body.expectedRevision) !== current && body.action !== "pay") {
-          return { ok: false, reason: "service_conflict" };
+        if (revisionConflict(body.expectedRevision, current, body.action)) {
+          return { ok: false, reason: "service_conflict", revision: current, paymentCaptured: false };
         }
         const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role, session);
-        if (acted?.ok !== false) await publishFromAction(client, session, body.action, body.payload, acted);
+        if (acted?.ok !== false && acted?.idempotent !== true) {
+          await publishFromAction(client, session, body.action, body.payload, acted);
+        }
+        if (acted?.idempotent === true) return { ...acted, revision: current };
         if (!actionNeedsFullSnapshot(body.action) && acted?.ok !== false) {
           const revision = (await client.query(
             "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
@@ -3218,7 +3244,8 @@ export async function ensureRestaurantPool() {
       ...config,
       max: 1,
       connectionTimeoutMillis: 8000,
-      idleTimeoutMillis: 1000,
+      idleTimeoutMillis: HOSTED_POOL_IDLE_MS,
+      keepAlive: true,
     });
     try {
       await appPool.query("select 1");
