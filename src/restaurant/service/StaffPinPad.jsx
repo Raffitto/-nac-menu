@@ -21,11 +21,19 @@ export default function PinPad({
     if (shake) setDigits("");
   }, [shake]);
 
+  useEffect(() => {
+    setDigits("");
+  }, [title]);
+
   function press(key) {
     if (busy) return;
     const next = pinDigits(digits, key);
+    if (pinComplete(next) && key !== "clear") {
+      setDigits("");
+      onComplete(next);
+      return;
+    }
     setDigits(next);
-    if (pinComplete(next) && key !== "clear") onComplete(next);
   }
 
   return (

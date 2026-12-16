@@ -39,6 +39,9 @@ test("a wrong PIN shakes and a fifth digit submits once", () => {
   expect(screen.getByRole("button", { name: "Sync Users" })).toBeInTheDocument();
   for (const key of ["1", "2", "3", "4", "5"]) fireEvent.click(screen.getByRole("button", { name: key }));
   expect(submitted).toEqual(["12345"]);
+  fireEvent.click(screen.getByRole("button", { name: "6" }));
+  expect(submitted).toEqual(["12345"]);
+  expect(screen.getByLabelText("1 of 5 digits")).toBeInTheDocument();
   rerender(<PinPad onComplete={(pin) => submitted.push(pin)} shake />);
   expect(screen.getByLabelText("0 of 5 digits")).toBeInTheDocument();
 });
