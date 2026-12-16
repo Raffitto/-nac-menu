@@ -1,9 +1,13 @@
 import {
   enrollServicePin,
+  enrollStaffPin,
+  loginWithDevicePin,
   loginWithServicePin,
   managementGate,
   registerServiceDevice,
   revokeServiceSession,
+  syncServiceStaff,
+  verifyManagerPin,
 } from "../../../scripts/local-restaurant/servicePinAuth.mjs";
 import { managementLoginDecision, totpCode } from "./servicePin";
 
@@ -35,6 +39,17 @@ function memoryDb() {
       if (index >= 0) tables.pins[index] = next;
       else tables.pins.push(next);
       return { rows: [], rowCount: 1 };
+    }
+    if (sql.includes("from restaurant_auth_audit")) {
+      const attempts = tables.audit.filter((row) => row.branch_id === params[0] && row.employee_id === params[1] && row.event === "pin_rejected" && row.created_at > params[2]).length;
+      return { rows: [{ attempts }] };
+    }
+    if (sql.startsWith("insert into restaurant_auth_audit")) {
+      tables.audit.push({ branch_id: params[0], employee_id: params[1], event: "pin_rejected", created_at: new Date().toISOString() });
+      return { rows: [], rowCount: 1 };
+    }
+    if (sql.includes("from restaurant_service_pins where branch_id")) {
+      return { rows: tables.pins.filter((item) => item.branch_id === params[0] && !item.revoked_at) };
     }
     if (sql.includes("from restaurant_service_pins")) {
       const row = tables.pins.find((item) => item.employee_id === params[0] && item.branch_id === params[1]);
@@ -111,6 +126,33 @@ test("a service PIN cannot become a management session", async () => {
   expect(revoked.ok).toBe(true);
   const again = await revokeServiceSession(accepted.query, session.token);
   expect(again.reason).toBe("session_not_active");
+});
+
+test("a five-digit PIN signs in the staff record on that device and locks the keypad", async () => {
+  const db = memoryDb();
+  const device = await registerServiceDevice(db.query, { branchId: "khobar", label: "Khobar iPad" });
+  await enrollStaffPin(db.query, { employeeId: "staging-waiter", branchId: "khobar", role: "waiter", pin: "13579" });
+  await enrollStaffPin(db.query, { employeeId: "staging-manager", branchId: "khobar", role: "manager", pin: "24680" });
+  await expect(enrollStaffPin(db.query, { employeeId: "staging-other", branchId: "khobar", role: "cashier", pin: "13579" })).rejects.toThrow(/pin_in_use/);
+  const synced = await syncServiceStaff(db.query, { deviceSecret: device.deviceSecret });
+  expect(synced.users.map((row) => row.role)).toEqual(["manager", "waiter"]);
+  expect(JSON.stringify(synced)).not.toContain("13579");
+  const signed = await loginWithDevicePin(db.query, { pin: "13579", deviceSecret: device.deviceSecret });
+  expect(signed).toMatchObject({ ok: true, role: "waiter", employeeId: "staging-waiter", audience: "service" });
+  expect(JSON.stringify(signed)).not.toContain("13579");
+  const other = await registerServiceDevice(db.query, { branchId: "riyadh", label: "Other" });
+  const wrongDevice = await loginWithDevicePin(db.query, { pin: "13579", deviceSecret: other.deviceSecret });
+  expect(wrongDevice.ok).toBe(false);
+  const manager = await verifyManagerPin(db.query, { pin: "24680", deviceSecret: device.deviceSecret, branchId: "khobar" });
+  expect(manager).toMatchObject({ ok: true, role: "manager" });
+  const cashierPin = await verifyManagerPin(db.query, { pin: "13579", deviceSecret: device.deviceSecret, branchId: "khobar" });
+  expect(cashierPin.reason).toBe("manager_pin_required");
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await loginWithDevicePin(db.query, { pin: "00000", deviceSecret: device.deviceSecret });
+  }
+  const locked = await loginWithDevicePin(db.query, { pin: "13579", deviceSecret: device.deviceSecret });
+  expect(locked.reason).toBe("pin_locked");
+  expect(JSON.stringify(locked)).not.toContain("13579");
 });
 
 test("management login requires a second factor", () => {

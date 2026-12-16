@@ -16,17 +16,32 @@ import {
 import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
 import LayoutEditor from "./LayoutEditor";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
+import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPinPadLogin, devPinSync, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
 import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
-import { nacStagingEnabled, STAGING_LABEL } from "../stagingMode";
+import { nacStagingEnabled, pinPadHostAllowed, STAGING_LABEL } from "../stagingMode";
+import PinPad from "./StaffPinPad";
+import { idleLocked } from "./pinPad";
 import ManagementEvidence from "../workspace/ManagementEvidence";
 import RunnerWorkspace from "../workspace/RunnerWorkspace";
 import { defaultWorkspace, workspaceGroups, workspacesForSession } from "../workspace/navigation";
 import { flushWaiterQueue, paymentMustNotQueue, queueInterruptedOrder } from "../offline/waiterQueue";
 import "./service.css";
+
+const PIN_DEVICE_KEY = "nac-pin-device";
+
+function staffPinPadOn() {
+  if (typeof window === "undefined") return false;
+  if (!pinPadHostAllowed(window.location.hostname)) return false;
+  return process.env.REACT_APP_RESTAURANT_PIN_PAD === "1" || nacStagingEnabled();
+}
+
+function readPinDevice() {
+  if (typeof localStorage === "undefined") return "";
+  return localStorage.getItem(PIN_DEVICE_KEY) || "";
+}
 
 const ROLES = [
   { id: "host", label: "Host", hint: "Book guests, seat tables, and keep the door list." },
@@ -100,11 +115,40 @@ export default function ServiceShell({
   const [devEmail, setDevEmail] = useState("host.khobar@nac.test");
   const [devPassword, setDevPassword] = useState("");
   const [devSession, setDevSession] = useState(null);
+  const pinPadOn = staffPinPadOn();
+  const [pinLocked, setPinLocked] = useState(pinPadOn);
+  const [pinMessage, setPinMessage] = useState("");
+  const [pinShake, setPinShake] = useState(false);
+  const [pinSyncing, setPinSyncing] = useState(false);
+  const [pinBranch, setPinBranch] = useState("");
+  const pinActivity = useRef(Date.now());
   const [pilotClosed, setPilotClosed] = useState(false);
   const [serviceLoaded, setServiceLoaded] = useState(false);
   const revisionRef = useRef(0);
   const layoutStorage = developmentStorage(storage);
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
+
+  function lockPinPad() {
+    setDevToken("");
+    setDevSession(null);
+    setPinLocked(true);
+    setPinMessage("");
+    setPinShake(false);
+  }
+
+  useEffect(() => {
+    if (!pinPadOn || pinLocked) return undefined;
+    const mark = () => { pinActivity.current = Date.now(); };
+    const names = ["pointerdown", "keydown"];
+    names.forEach((name) => window.addEventListener(name, mark));
+    const timer = window.setInterval(() => {
+      if (idleLocked(pinActivity.current, Date.now())) lockPinPad();
+    }, 5000);
+    return () => {
+      names.forEach((name) => window.removeEventListener(name, mark));
+      window.clearInterval(timer);
+    };
+  }, [pinPadOn, pinLocked]);
 
   useEffect(() => {
     if (roleRef.current === role) return;
@@ -554,6 +598,37 @@ export default function ServiceShell({
     }) : async () => ({ ok: true, state: restaurant.state }),
   };
 
+  async function submitStaffPin(pin) {
+    const result = await devPinPadLogin({ pin, deviceSecret: readPinDevice() });
+    if (!result?.ok || result.audience !== "service") {
+      setPinShake(true);
+      setPinMessage(mappedReasonText(result?.reason, "That PIN was not recognized."));
+      window.setTimeout(() => setPinShake(false), 450);
+      return;
+    }
+    setDevToken(result.token);
+    setDevSession(result);
+    setRole(result.role);
+    setBranchId(result.branchId || branchId);
+    setWorkspace(defaultWorkspace(result.role));
+    setPinLocked(false);
+    setPinMessage("");
+    pinActivity.current = Date.now();
+  }
+
+  async function syncStaffPins() {
+    setPinSyncing(true);
+    const result = await devPinSync({ deviceSecret: readPinDevice() });
+    setPinSyncing(false);
+    if (result?.deviceSecret && typeof localStorage !== "undefined") localStorage.setItem(PIN_DEVICE_KEY, result.deviceSecret);
+    if (!result?.ok) {
+      setPinMessage(mappedReasonText(result?.reason, "Users could not be synced."));
+      return;
+    }
+    setPinBranch(result.branchId === "khobar" ? "NAC Khobar" : (result.branchId || ""));
+    setPinMessage("Users synced.");
+  }
+
   if (pilotClosed) {
     return (
       <main data-testid="pilot-closed" style={{ minHeight: "100vh", background: "#0a0908", color: "#f9f9f7", fontFamily: "system-ui, sans-serif", padding: 24 }}>
@@ -561,6 +636,19 @@ export default function ServiceShell({
         <h1>Restaurant Pilot Mode is off</h1>
         <p>This session is closed. Guest ordering and guest payments stay off.</p>
       </main>
+    );
+  }
+
+  if (pinPadOn && pinLocked) {
+    return (
+      <PinPad
+        onComplete={submitStaffPin}
+        onSync={syncStaffPins}
+        message={pinMessage}
+        shake={pinShake}
+        branchLabel={pinBranch}
+        syncing={pinSyncing}
+      />
     );
   }
 
@@ -651,6 +739,9 @@ export default function ServiceShell({
           ))}
         </nav>
         <span className="svc-role-chip">Signed in as {ROLES.find((row) => row.id === role)?.label || role}</span>
+        {pinPadOn && (
+          <button type="button" className="nac-pin-switch" onClick={lockPinPad}>Switch user</button>
+        )}
         <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Desk access
           <select aria-label="Desk access" value={access} onChange={(event) => { setAccess(event.target.value); setEditing(false); }}>

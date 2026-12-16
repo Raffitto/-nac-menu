@@ -14,6 +14,15 @@ export function isProductionHost(hostname = "") {
   return PRODUCTION_HOSTS.includes(host);
 }
 
+export function pinPadHostAllowed(hostname = "") {
+  const host = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "").split("%")[0].split(":")[0];
+  if (!host || isProductionHost(host)) return false;
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
+  if (host.endsWith("--nac-os.netlify.app")) return true;
+  if (host === "nac-os-staging.netlify.app" || host.endsWith("--nac-os-staging.netlify.app")) return true;
+  return false;
+}
+
 export function nacStagingEnabled({
   staging = process.env.REACT_APP_NAC_STAGING,
   hostname = typeof window !== "undefined" ? window.location.hostname : "",

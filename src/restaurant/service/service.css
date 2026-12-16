@@ -2326,3 +2326,92 @@
 .svc-paid { margin: 8px 0; padding: 12px 14px; border-radius: 12px; background: #1e4a38; color: #f4fbf7; font-weight: 700; }
 .desk-numbers summary { min-height: 44px; cursor: pointer; }
 .mgr-board button { min-height: 44px; border-radius: 12px; }
+
+.nac-pin {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 48px 24px calc(32px + env(safe-area-inset-bottom, 0px));
+  background: #f2f2f7;
+  color: #1c1c1e;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+}
+.nac-pin-mark {
+  font-size: 42px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  line-height: 1;
+}
+.nac-pin h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #3a3a3c;
+}
+.nac-pin-dots { display: flex; gap: 14px; min-height: 18px; }
+.nac-pin-dots span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #d1d1d6;
+  transition: background 160ms ease, transform 160ms ease;
+}
+.nac-pin-dots span.is-on { background: #1c1c1e; transform: scale(1.05); }
+.nac-pin-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 88px);
+  gap: 18px;
+  justify-content: center;
+  margin-top: 8px;
+}
+.nac-pin-keys button {
+  width: 88px;
+  height: 76px;
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  color: #1c1c1e;
+  font: 600 28px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: transform 120ms ease, background 120ms ease;
+}
+.nac-pin-keys button:active { transform: scale(0.96); background: #e5e5ea; }
+.nac-pin-keys .is-zero { grid-column: 1; }
+.nac-pin-keys .is-clear { grid-column: 3; font-size: 22px; }
+.nac-pin-sync {
+  width: min(300px, 100%);
+  min-height: 52px;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  color: #1c1c1e;
+  font: 500 17px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.nac-pin-message { min-height: 22px; margin: 0; color: #8e8e93; font-size: 15px; text-align: center; }
+.nac-pin-branch { margin: 12px 0 0; color: #aeaeb2; font-size: 13px; }
+.nac-pin.is-shake .nac-pin-dots { animation: nac-pin-shake 420ms ease; }
+@keyframes nac-pin-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(10px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+.nac-pin-switch {
+  width: auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: transparent;
+}
+.nac-pin-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #f2f2f7;
+}

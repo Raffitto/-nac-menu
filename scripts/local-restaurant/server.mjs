@@ -60,7 +60,8 @@ import { handlePhase3 } from "./phase3.mjs";
 import { handlePhase4 } from "./phase4.mjs";
 import { handlePhase5 } from "./phase5.mjs";
 import { handleSecurityAction, revokeCurrentDevSession } from "./securityActions.mjs";
-import { decideManagementLogin, loginWithServicePin, registerServiceDevice, enrollServicePin, revokeServiceSession } from "./servicePinAuth.mjs";
+import { decideManagementLogin, loginWithServicePin, loginWithDevicePin, registerServiceDevice, enrollServicePin, revokeServiceSession, syncServiceStaff, verifyManagerPin } from "./servicePinAuth.mjs";
+import { pinPadHostAllowed } from "../../src/restaurant/stagingMode.js";
 import {
   DEV_SESSION_LOOKUP_SQL,
   STAFF_GRANT_LOOKUP_SQL,
@@ -428,6 +429,11 @@ function browserOrigin(origin) {
     return fallback;
   }
   return fallback;
+}
+
+function stagingPinRequestAllowed(req) {
+  const host = String(req.headers?.host || req.headers?.["x-forwarded-host"] || "").split(",")[0];
+  return pinPadHostAllowed(host);
 }
 
 function demoSessionRequestAllowed(req) {
@@ -1324,15 +1330,23 @@ const PRIVILEGED_WRITES = new Set([
 ]);
 
 async function act(client, email, action, payload, branchId, role, session = null) {
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    delete payload.managerPin;
+    delete payload.deviceSecret;
+  }
+  const needsManagerPin = action === "voidItem" || action === "discountBill" || action === "recordRefund";
+  const actorIsManager = session?.role === "manager" || session?.role === "administrator" || role === "manager" || role === "administrator";
+  if (needsManagerPin && !actorIsManager && !session?.managerApproved) throw new Error("manager_pin_required");
   const isPrivilegedAction = PRIVILEGED_WRITES.has(action)
     || (action === "setItemStatus" && Array.isArray(payload) && payload[1] === "cancelled")
     || (action === "setKitchenStatus" && Array.isArray(payload) && payload[1] === "cancelled");
   let grant;
   if (session?.audience === "service") {
-    if (isPrivilegedAction) {
+    const managerStepUp = needsManagerPin && (actorIsManager || session?.managerApproved);
+    if (isPrivilegedAction && !managerStepUp) {
       throw new Error("management_session_required");
     }
-    if (!serviceActionAllowed(session.role, action)) throw new Error(MANAGEMENT_REASON.has(action) ? "management_session_required" : "role_forbidden");
+    if (!serviceActionAllowed(session.role, action) && !session?.managerApproved) throw new Error(MANAGEMENT_REASON.has(action) ? "management_session_required" : "role_forbidden");
     email = session.email;
     role = grantRoleForService(session.role);
     if (!email || !role) throw new Error("role_forbidden");
@@ -2647,6 +2661,64 @@ export async function handleNodeRequest(req, res) {
       send(res, 200, issued);
       return;
     }
+    if (url.pathname === "/service/pin/pad" && req.method === "POST") {
+      if (!stagingPinRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "pin_login_unavailable" });
+        return;
+      }
+      const branchId = (await appPool.query(
+        "select branch_id from restaurant_lookup_service_device($1)",
+        [createHash("sha256").update(String(body.deviceSecret || "")).digest("hex")],
+      )).rows[0]?.branch_id;
+      if (!branchId) {
+        send(res, 401, { ok: false, reason: "device_forbidden" });
+        return;
+      }
+      const result = await withGuestBranch(branchId, (client) => loginWithDevicePin(
+        (sql, params) => client.query(sql, params),
+        { pin: body.pin, deviceSecret: body.deviceSecret },
+      ));
+      if (result.ok && result.audit) {
+        await withGuestBranch(branchId, (client) => client.query(
+          "insert into restaurant_auth_audit (branch_id, employee_id, event) values ($1, $2, $3)",
+          [result.audit.branchId, result.audit.employeeId, result.audit.event],
+        )).catch(() => {});
+      }
+      send(res, result.ok ? 200 : 401, result.ok
+        ? { ok: true, token: result.token, audience: result.audience, role: result.role, branchId: result.branchId, employeeId: result.employeeId, mfaVerified: false, expiresAt: result.expiresAt }
+        : { ok: false, reason: result.reason });
+      return;
+    }
+    if (url.pathname === "/service/pin/sync" && req.method === "POST") {
+      if (!stagingPinRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "pin_login_unavailable" });
+        return;
+      }
+      if (!body.deviceSecret) {
+        const created = await withGuestBranch("khobar", (client) => registerServiceDevice(
+          (sql, params) => client.query(sql, params),
+          { branchId: "khobar", label: "Staging iPad" },
+        ));
+        send(res, 200, { ok: true, deviceSecret: created.deviceSecret, branchId: "khobar", users: [] });
+        return;
+      }
+      const branchId = (await appPool.query(
+        "select branch_id from restaurant_lookup_service_device($1)",
+        [createHash("sha256").update(String(body.deviceSecret || "")).digest("hex")],
+      )).rows[0]?.branch_id;
+      if (!branchId) {
+        send(res, 401, { ok: false, reason: "device_forbidden" });
+        return;
+      }
+      const result = await withGuestBranch(branchId, (client) => syncServiceStaff(
+        (sql, params) => client.query(sql, params),
+        { deviceSecret: body.deviceSecret },
+      ));
+      send(res, result.ok ? 200 : 401, result.ok
+        ? { ok: true, branchId: result.branchId, users: result.users }
+        : { ok: false, reason: result.reason });
+      return;
+    }
     if (url.pathname === "/service/pin/login" && req.method === "POST") {
       if (!demoSessionRequestAllowed(req)) {
         send(res, 403, { ok: false, reason: "pin_login_local_only" });
@@ -2840,7 +2912,7 @@ export async function handleNodeRequest(req, res) {
       if (await handleGuest(res, url.pathname, body, req)) return;
     }
     const token = String(req.headers.authorization || "").replace(/^Bearer /, "");
-    const session = await loadSession(token, req.headers);
+    let session = await loadSession(token, req.headers);
     staffSession = session;
     if (session?.error) {
       send(res, session.error === "rate_limited" ? 429 : 403, { ok: false, reason: session.error, paymentCaptured: false });
@@ -3065,6 +3137,30 @@ export async function handleNodeRequest(req, res) {
       return;
     }
     if (url.pathname === "/act" && req.method === "POST") {
+      const needsManagerPin = body.action === "voidItem" || body.action === "discountBill" || body.action === "recordRefund";
+      const actorIsManager = session.role === "manager" || session.role === "administrator";
+      if (needsManagerPin && !actorIsManager) {
+        const managerPin = body.payload?.managerPin;
+        const managerDevice = body.payload?.deviceSecret;
+        if (body.payload && typeof body.payload === "object") {
+          delete body.payload.managerPin;
+          delete body.payload.deviceSecret;
+        }
+        const approved = managerPin && managerDevice
+          ? await withGuestBranch(session.branchId, (client) => verifyManagerPin(
+            (sql, params) => client.query(sql, params),
+            { pin: managerPin, deviceSecret: managerDevice, branchId: session.branchId },
+          ))
+          : { ok: false, reason: "manager_pin_required" };
+        if (!approved.ok) {
+          send(res, 403, { ok: false, reason: approved.reason || "manager_pin_required" });
+          return;
+        }
+        session = { ...session, managerApproved: true };
+      } else if (body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)) {
+        delete body.payload.managerPin;
+        delete body.payload.deviceSecret;
+      }
       const result = await withStaff(session.email, session.branchId, async (client) => {
         const current = (await client.query(
           "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",

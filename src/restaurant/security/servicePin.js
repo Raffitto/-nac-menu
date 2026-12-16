@@ -4,6 +4,8 @@ export const SERVICE_ROLES = Object.freeze([
   "waiter",
   "runner",
   "reception",
+  "kitchen",
+  "bar",
   "chef",
   "barista",
   "cashier",
@@ -17,26 +19,42 @@ export const SERVICE_SESSION_MS = 12 * 60 * 60 * 1000;
 
 const SCRYPT = Object.freeze({ N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
 
+export const STAFF_PIN_LENGTH = 5;
+
 export function assertSixDigitPin(pin) {
   const text = String(pin ?? "");
   if (!/^\d{6}$/.test(text)) throw new Error("pin_invalid");
   return text;
 }
 
-export function hashPin(pin, salt = randomBytes(16)) {
-  const secret = assertSixDigitPin(pin);
+export function assertStaffPin(pin) {
+  const text = String(pin ?? "");
+  if (!new RegExp(`^\\d{${STAFF_PIN_LENGTH}}$`).test(text)) throw new Error("pin_invalid");
+  return text;
+}
+
+function scryptPin(secret, salt = randomBytes(16)) {
   const saltBuffer = Buffer.isBuffer(salt) ? salt : Buffer.from(String(salt), "hex");
   const hash = scryptSync(secret, saltBuffer, 32, SCRYPT);
   return { hash: hash.toString("hex"), salt: saltBuffer.toString("hex") };
 }
 
+export function hashPin(pin, salt = randomBytes(16)) {
+  return scryptPin(assertSixDigitPin(pin), salt);
+}
+
+export function hashStaffPin(pin, salt = randomBytes(16)) {
+  return scryptPin(assertStaffPin(pin), salt);
+}
+
 export function pinMatches(pin, stored) {
   try {
-    const secret = assertSixDigitPin(pin);
+    const text = String(pin ?? "");
+    if (!/^\d{5}$/.test(text) && !/^\d{6}$/.test(text)) return false;
     const salt = Buffer.from(String(stored?.salt || ""), "hex");
     const expected = Buffer.from(String(stored?.hash || ""), "hex");
     if (salt.length < 16 || expected.length !== 32) return false;
-    const actual = scryptSync(secret, salt, 32, SCRYPT);
+    const actual = scryptSync(text, salt, 32, SCRYPT);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   } catch {
     return false;

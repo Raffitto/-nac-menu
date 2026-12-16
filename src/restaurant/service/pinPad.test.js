@@ -1,0 +1,39 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import PinPad from "./StaffPinPad";
+import { idleLocked, managerPinRequired, pinComplete, pinDigits } from "./pinPad";
+import { pinPadHostAllowed } from "../stagingMode";
+
+test("five digits fill the pad and clear empties it", () => {
+  expect(pinDigits("", "4")).toBe("4");
+  expect(pinDigits("12", "9")).toBe("129");
+  expect(pinComplete(pinDigits("1234", "8"))).toBe(true);
+  expect(pinDigits("12345", "6")).toBe("12345");
+  expect(pinDigits("12345", "clear")).toBe("");
+});
+
+test("idle lock and manager step-up follow the staff role", () => {
+  expect(idleLocked(0, 119999)).toBe(false);
+  expect(idleLocked(0, 120000)).toBe(true);
+  expect(managerPinRequired("cashier", "voidItem")).toBe(true);
+  expect(managerPinRequired("cashier", "discountBill")).toBe(true);
+  expect(managerPinRequired("cashier", "recordRefund")).toBe(true);
+  expect(managerPinRequired("manager", "voidItem")).toBe(false);
+  expect(managerPinRequired("waiter", "addItem")).toBe(false);
+});
+
+test("the pad stays off the production host", () => {
+  expect(pinPadHostAllowed("nac-os.netlify.app")).toBe(false);
+  expect(pinPadHostAllowed("127.0.0.1")).toBe(true);
+  expect(pinPadHostAllowed("preview--nac-os.netlify.app")).toBe(true);
+});
+
+test("a wrong PIN shakes and a fifth digit submits once", () => {
+  const submitted = [];
+  const { rerender } = render(<PinPad onComplete={(pin) => submitted.push(pin)} onSync={() => {}} />);
+  expect(screen.getByRole("heading", { name: "Enter your login PIN" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sync Users" })).toBeInTheDocument();
+  for (const key of ["1", "2", "3", "4", "5"]) fireEvent.click(screen.getByRole("button", { name: key }));
+  expect(submitted).toEqual(["12345"]);
+  rerender(<PinPad onComplete={(pin) => submitted.push(pin)} shake />);
+  expect(screen.getByLabelText("0 of 5 digits")).toBeInTheDocument();
+});

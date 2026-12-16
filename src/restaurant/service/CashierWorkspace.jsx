@@ -16,11 +16,14 @@ import { hostTables } from "./floorLayout";
 import {
   discountExplanation,
   guestName,
+  mappedReasonText,
   money,
   paidToward,
   SEPARATE_BILL_MESSAGE,
   tableGroupLabel,
 } from "./serviceShared";
+import PinPad from "./StaffPinPad";
+import { managerPinRequired } from "./pinPad";
 
 const STORAGE = "nac-cashier-allocations";
 
@@ -84,6 +87,9 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [managerGate, setManagerGate] = useState(null);
+  const [managerShake, setManagerShake] = useState(false);
+  const [managerMessage, setManagerMessage] = useState("");
   const [allocations, setAllocations] = useState([]);
   const payLock = useRef(false);
   const openSessions = state.sessions.filter((row) => row.status === "open");
@@ -158,6 +164,26 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
 
   async function run(action, payload, success) {
     return Promise.resolve(dispatch(action, payload, success));
+  }
+
+  function askManager(action, payload, success) {
+    if (!managerPinRequired(role, action)) return run(action, payload, success);
+    setManagerMessage("");
+    setManagerGate({ action, payload, success });
+    return Promise.resolve({ ok: false, reason: "manager_pin_required" });
+  }
+
+  async function completeManager(pin) {
+    if (!managerGate) return;
+    const deviceSecret = typeof localStorage !== "undefined" ? localStorage.getItem("nac-pin-device") || "" : "";
+    const result = await run(managerGate.action, { ...managerGate.payload, managerPin: pin, deviceSecret }, managerGate.success);
+    if (!result?.ok) {
+      setManagerShake(true);
+      setManagerMessage(mappedReasonText(result?.reason, "A manager PIN is required for this."));
+      window.setTimeout(() => setManagerShake(false), 450);
+      return;
+    }
+    setManagerGate(null);
   }
 
   async function sendProduct(item) {
@@ -313,18 +339,14 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 <div className="csh-tools" aria-label="Check tools">
                   <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
                   <button type="button" onClick={() => setNotice("Kitchen display is unchanged. No new ticket was sent.")}><ToolIcon d={TOOLS.kitchen} />Kitchen</button>
-                  <button type="button" disabled={role !== "manager"} onClick={() => {
+                  <button type="button" disabled={!bill} onClick={() => {
                     const line = order?.items?.find((item) => item.status !== "cancelled");
                     if (!line || !bill) return;
-                    run("voidItem", { billId: bill.id, itemId: line.id, reason: "Manager void", idempotencyKey: `void:${line.id}` }, "Item voided. The line stays in the history and the bill stays unpaid.");
+                    askManager("voidItem", { billId: bill.id, itemId: line.id, reason: "Manager void", idempotencyKey: `void:${line.id}` }, "Item voided. The line stays in the history and the bill stays unpaid.");
                   }}><ToolIcon d={TOOLS.void} />Void</button>
-                  <button type="button" disabled={!discount.permitted && role !== "cashier"} onClick={() => {
+                  <button type="button" disabled={!bill || (!discount.permitted && role !== "cashier" && role !== "manager")} onClick={() => {
                     if (!bill) return;
-                    if (role === "manager") {
-                      run("discountBill", { billId: bill.id, basis: "amount", value: 5, reason: "Fixed manager discount", idempotencyKey: `fixed-5:${bill.id}` }, "Five SAR recorded. The bill stays unpaid.");
-                    } else {
-                      run("requestDiscount", { billId: bill.id, amount: 5, reason: "Guest courtesy", idempotencyKey: `request-5:${bill.id}` }, "Discount requested. A manager must approve it.");
-                    }
+                    askManager("discountBill", { billId: bill.id, basis: "amount", value: 5, reason: "Fixed manager discount", idempotencyKey: `fixed-5:${bill.id}` }, "Five SAR recorded. The bill stays unpaid.");
                   }}><ToolIcon d={TOOLS.discount} />Discount</button>
                   <button type="button" onClick={() => {
                     const line = order?.items?.[0];
@@ -406,6 +428,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               </>
             )}
           </section>
+        </div>
+      )}
+      {managerGate && (
+        <div className="nac-pin-overlay">
+          <PinPad
+            title="Manager PIN"
+            onComplete={completeManager}
+            onCancel={() => setManagerGate(null)}
+            message={managerMessage}
+            shake={managerShake}
+          />
         </div>
       )}
       <pre id="csh-receipt" className="csh-receipt">

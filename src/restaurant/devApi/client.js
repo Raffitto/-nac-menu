@@ -111,6 +111,14 @@ export function devPinLogin({ employeeId, pin, branchId, deviceSecret }) {
   return request("/service/pin/login", { employeeId, pin, branchId, deviceSecret });
 }
 
+export function devPinPadLogin({ pin, deviceSecret }) {
+  return request("/service/pin/pad", { pin, deviceSecret });
+}
+
+export function devPinSync({ deviceSecret } = {}) {
+  return request("/service/pin/sync", { deviceSecret: deviceSecret || "" });
+}
+
 export function devDemoLogin(email, role) {
   if (typeof window !== "undefined") {
     const host = window.location.hostname;
