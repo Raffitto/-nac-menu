@@ -2706,3 +2706,17 @@
   background: #f3efe6;
   color: #30484e;
 }
+.svc.svc-live .pos-ticket,
+.svc.svc-live .pos-menu,
+.svc.svc-live button.pos-tile,
+.svc.svc-live .pos-total,
+.svc.svc-live .pos-nav button,
+.svc.svc-live .pos-option {
+  background: #f9f9f7;
+  color: #30484e;
+  border-color: rgba(143, 122, 87, 0.38);
+}
+.svc.svc-live .pos-tile-name,
+.svc.svc-live .pos-tile-price {
+  color: #30484e;
+}
