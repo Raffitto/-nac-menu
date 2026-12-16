@@ -148,6 +148,7 @@ export default async (req) => {
 
 export const config = {
   path: ["/api/restaurant", "/api/restaurant/*"],
+  regions: ["ap-southeast-2"],
   includedFiles: [
     "src/catalogue/guest-menu-baseline-khobar.json",
     "netlify/functions/supabase-root-2021.pem",
