@@ -2764,6 +2764,30 @@
   background: #1d4e89;
   color: #fff;
 }
+.svc.svc-live {
+  background:
+    radial-gradient(900px 420px at 0% 0%, rgba(212, 189, 146, 0.45), transparent 55%),
+    radial-gradient(700px 380px at 100% 0%, rgba(48, 72, 78, 0.08), transparent 50%),
+    #f9f9f7;
+  color: #30484e;
+}
+.svc.svc-live .svc-header,
+.svc.svc-live .svc-banner {
+  background: rgba(249, 249, 247, 0.72);
+  color: #30484e;
+  border-color: rgba(212, 189, 146, 0.8);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+.svc.svc-live .floor-board,
+.svc.svc-live .csh-desk,
+.svc.svc-live .csh-ticket,
+.svc.svc-live .pos-ticket,
+.svc.svc-live .svc-kds > section {
+  background: rgba(249, 249, 247, 0.78);
+  backdrop-filter: blur(16px) saturate(1.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35);
+}
 .floor-board { display: flex; flex-direction: column; min-height: 70vh; }
 .floor-cards {
   flex: 1;
