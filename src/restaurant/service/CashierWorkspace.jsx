@@ -3,6 +3,7 @@ import {
   addAllocation,
   allocationKey,
   canSubmitPayment,
+  includedVatLabel,
   keypadDigit,
   minorToAmount,
   PAYMENT_CHANNELS,
@@ -164,14 +165,24 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       setCustom("");
       return;
     }
+    const result = addAllocation(allocations, { channel, dueMinor, tipMinor: 0 });
+    if (!result.rejected) remember(result.allocations);
+    setNotice(result.rejected ? "That amount was not added." : "");
     setTipChannel(channel);
   }
 
   function acceptTip(tipMinor) {
     if (!tipChannel) return;
-    const result = addAllocation(allocations, { channel: tipChannel, dueMinor, tipMinor });
-    remember(result.allocations);
-    setNotice(result.rejected ? "That amount was not added." : "");
+    const tip = Number(tipMinor) > 0 ? Number(tipMinor) : 0;
+    setAllocations((current) => {
+      let index = -1;
+      current.forEach((row, position) => {
+        if (row.channelId === tipChannel.id) index = position;
+      });
+      if (index < 0) return addAllocation(current, { channel: tipChannel, dueMinor, tipMinor: tip }).allocations;
+      return current.map((row, position) => (position === index ? { ...row, tipMinor: tip } : row));
+    });
+    setNotice("");
     setTipChannel(null);
   }
 
@@ -283,27 +294,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       })),
     };
     try {
-      let result = await run("settleSimulatedCheck", payload, "Table updated. The payment was simulated.");
-      if (!result?.ok && (result?.reason === "service_unavailable" || result?.reason === "timeout")) {
-        const fresh = reload ? await reload() : null;
-        const session = (fresh?.state?.sessions || []).find((row) => row.id === selected.id);
-        const settled = session && session.status !== "open";
-        if (!settled) {
-          result = await run("settleSimulatedCheck", payload, "Table updated. The payment was simulated.");
-        } else {
-          result = { ok: true };
-        }
-      }
+      const result = await run("settleSimulatedCheck", payload, "Table updated. The payment was simulated.");
       if (!result?.ok) {
         setNotice(`Not confirmed. ${result?.reason || "The payment was not recorded."} No payment was captured.`);
         return;
       }
       writeDraft(bill.id, []);
       setAllocations([]);
-      if (typeof window.print === "function") window.print();
       setView("floor");
       setSelectedId(null);
       setNotice("Table updated. The payment was simulated.");
+      if (reload) reload();
     } finally {
       payLock.current = false;
       setSubmitting(false);
@@ -337,7 +338,9 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       <footer className="csh-ticket-foot">
         {bill?.amountProvenance === "reconstructed" && bill.amountLimitation && <p>{bill.amountLimitation}</p>}
         <p className="csh-total-label">TOTAL {totalLabel}</p>
-        {Number.isFinite(dueMajor) || Number.isFinite(bill?.total) ? <p>incl. VAT 15%</p> : null}
+        {includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)
+          ? <p>{includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)}</p>
+          : null}
         {view === "bill" && (
           <button type="button" className="csh-total" onClick={() => openPay("balance")}>PAY</button>
         )}

@@ -481,6 +481,37 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   async function sendRows(rows, doneMessage) {
     if (!session || !rows.length || sending) return;
     setSending(true);
+    if (state.developmentDatabase) {
+      let result = dispatch("sendItems", [session.id, rows.map((row) => {
+        const courseLabel = `Course: ${row.course || "Mains"}`;
+        const seatLabel = Number.isInteger(row.seat) ? `Seat ${row.seat}` : "";
+        const note = [seatLabel, String(row.instructions || "").trim()].filter(Boolean).join(". ");
+        const instructions = note.includes(courseLabel) ? note : (note ? `${courseLabel}. ${note}` : courseLabel);
+        return {
+          itemId: row.itemId,
+          name: row.name,
+          modifierIds: row.modifierIds,
+          instructions,
+          quantity: row.quantity,
+          course: row.course,
+          clientKey: row.clientKey,
+          preparationId: row.modifierIds.find((id) => ["fried", "scrambled", "poached"].includes(id)) || "",
+        };
+      })], doneMessage);
+      if (result && typeof result.then === "function") result = await result;
+      setSending(false);
+      if (!result?.ok) {
+        report(`${rows[0]?.name || "The order"} could not be sent${result?.reason ? ` (${result.reason})` : ""}. Other unsent items stay on the ticket.`);
+        return;
+      }
+      const sentIds = new Set(rows.map((row) => row.id));
+      setDrafts((prev) => prev.filter((item) => !sentIds.has(item.id)));
+      const pending = Array.isArray(result.unrouted) ? result.unrouted : [];
+      report(pending.length
+        ? `${doneMessage} Pending routing: ${pending.join(", ")}. The price was saved. A manager can choose a station without adding another charge.`
+        : doneMessage);
+      return;
+    }
     let failed = null;
     let failedReason = null;
     const unrouted = [];

@@ -35,7 +35,7 @@ export default function ServiceFloor({
         section: floorSection({ ...table, floorId: service?.floorId || table.floorId, zone: table.zone || table.floorId }),
         minutes,
         border: seatedBorder(minutes),
-        server: owners[service?.id] || owners[table.id] || "—",
+        server: owners[service?.id] || owners[table.id] || session?.server || "—",
         covers: reservation?.partySize ?? session?.partySize ?? "—",
         seats: Number.isInteger(Number(service?.maxSeats)) && Number(service.maxSeats) > 0
           ? Number(service.maxSeats)

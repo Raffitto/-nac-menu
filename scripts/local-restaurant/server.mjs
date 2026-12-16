@@ -678,6 +678,14 @@ async function handleGuest(res, pathname, body, req) {
   return false;
 }
 
+function serverLabel(email) {
+  const raw = String(email || "").trim();
+  if (!raw) return "";
+  return raw.replace(/^staging-/i, "").split("-").filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
 function send(res, status, body) {
   usage.requests += 1;
   usage.durationMs += Math.max(0, Date.now() - (res.started || Date.now()));
@@ -887,6 +895,7 @@ function sessionMinor(sessionId) {
       status: row.status,
       revision: row.revision,
       seatedAt: row.created_at ? new Date(row.created_at).toISOString() : null,
+      server: serverLabel(row.server_email),
       floorId: "indoor",
       combinedTableIds: joined.filter((link) => link.session_id === row.id && link.relationship === "joined").map((link) => link.table_id),
     })),
@@ -1584,37 +1593,15 @@ async function act(client, email, action, payload, branchId, role, session = nul
     )).rows[0];
     return { ok: true, routed: Boolean(row?.station_code), lineMinor: row?.line_minor ?? null };
   }
-  if (action === "addItem") {
-    const [sessionId, item] = payload;
+  if (action === "addItem" || action === "sendItems") {
+    const sessionId = payload[0];
+    const lines = action === "sendItems" ? (Array.isArray(payload[1]) ? payload[1] : []) : [payload[1]];
+    if (!lines.length) throw new Error("item_not_in_menu");
     const order = (await client.query(
       "select id from restaurant_orders where session_id = $1 limit 1",
       [sessionId],
     )).rows[0];
     if (!order) throw new Error("order_not_found");
-    const known = menuItem(item?.itemId);
-    if (!known) throw new Error("item_not_in_menu");
-    const quantity = Number(item?.quantity || 1);
-    const requestedIds = Array.isArray(item?.modifierIds) ? item.modifierIds.map(String) : [];
-    const drafts = splitDraftInstructions(known, requestedIds);
-    if (!drafts.ok) throw new Error(drafts.reason);
-    const preparationId = item?.preparationId || drafts.modifierIds.find((id) => EGG_PREPARATIONS.some((option) => option.id === id)) || "";
-    const modifierIds = drafts.modifierIds.filter((id) => !EGG_PREPARATIONS.some((option) => option.id === id));
-    const checked = validateOrderLine({
-      item: known,
-      preparationId,
-      modifierIds,
-      allowedAddonIds: addonIdsByItem.get(String(known.id)) || new Set(),
-      addonById,
-      branchId: grant.branch_id,
-    });
-    if (!checked.ok) throw new Error(checked.reason);
-    const noteText = [item?.instructions, drafts.instruction].filter(Boolean).join(". ");
-    const sectionName = (menu.sections || []).find((row) => String(row.id) === String(known.section_id))?.name_en || "";
-    const forcedCourse = serviceCourse(sectionName);
-    const course = forcedCourse || item?.course;
-    const noteBody = forcedCourse ? noteText.replace(/Course:\s*[^.]*/, `Course: ${forcedCourse}`) : noteText;
-    const note = noteBody ? noteBody.slice(0, 140) : null;
-    const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
     const guestAllergy = (await client.query(
       `select nullif(trim(g.allergies), '') as allergies
        from restaurant_sessions s
@@ -1623,25 +1610,55 @@ async function act(client, email, action, payload, branchId, role, session = nul
        where s.id = $1`,
       [sessionId],
     )).rows[0]?.allergies || "";
-    const allergyParts = [...allergyNames];
-    if (guestAllergy && !allergyParts.some((name) => name.toLowerCase() === guestAllergy.toLowerCase())) allergyParts.push(guestAllergy);
-    const allergy = allergyParts.length ? allergyParts.join(", ") : null;
-    const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";
-    const saved = await submitPricedItem(client, {
-      orderId: order.id,
-      known,
-      quantity,
-      checked,
-      note,
-      allergy,
-      clientKey,
-      branchId: grant.branch_id,
-      course,
-    });
-    if (saved?.ok && clientKey) {
-      await client.query("delete from restaurant_waiter_drafts where session_id = $1 and client_key = $2", [sessionId, clientKey]);
+    const unrouted = [];
+    let saved = null;
+    for (const item of lines) {
+      const known = menuItem(item?.itemId);
+      if (!known) throw new Error("item_not_in_menu");
+      const quantity = Number(item?.quantity || 1);
+      const requestedIds = Array.isArray(item?.modifierIds) ? item.modifierIds.map(String) : [];
+      const drafts = splitDraftInstructions(known, requestedIds);
+      if (!drafts.ok) throw new Error(drafts.reason);
+      const preparationId = item?.preparationId || drafts.modifierIds.find((id) => EGG_PREPARATIONS.some((option) => option.id === id)) || "";
+      const modifierIds = drafts.modifierIds.filter((id) => !EGG_PREPARATIONS.some((option) => option.id === id));
+      const checked = validateOrderLine({
+        item: known,
+        preparationId,
+        modifierIds,
+        allowedAddonIds: addonIdsByItem.get(String(known.id)) || new Set(),
+        addonById,
+        branchId: grant.branch_id,
+      });
+      if (!checked.ok) throw new Error(checked.reason);
+      const noteText = [item?.instructions, drafts.instruction].filter(Boolean).join(". ");
+      const sectionName = (menu.sections || []).find((row) => String(row.id) === String(known.section_id))?.name_en || "";
+      const forcedCourse = serviceCourse(sectionName);
+      const course = forcedCourse || item?.course;
+      const noteBody = forcedCourse ? noteText.replace(/Course:\s*[^.]*/, `Course: ${forcedCourse}`) : noteText;
+      const note = noteBody ? noteBody.slice(0, 140) : null;
+      const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
+      const allergyParts = [...allergyNames];
+      if (guestAllergy && !allergyParts.some((name) => name.toLowerCase() === guestAllergy.toLowerCase())) allergyParts.push(guestAllergy);
+      const allergy = allergyParts.length ? allergyParts.join(", ") : null;
+      const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";
+      saved = await submitPricedItem(client, {
+        orderId: order.id,
+        known,
+        quantity,
+        checked,
+        note,
+        allergy,
+        clientKey,
+        branchId: grant.branch_id,
+        course,
+      });
+      if (saved?.ok && clientKey) {
+        await client.query("delete from restaurant_waiter_drafts where session_id = $1 and client_key = $2", [sessionId, clientKey]);
+      }
+      if (saved?.reason === "station_not_configured") unrouted.push(item?.name || item?.itemId);
     }
-    return saved;
+    if (action !== "sendItems") return saved;
+    return { ok: true, sent: lines.length, unrouted };
   }
   if (action === "saveDraft" || action === "holdDrafts" || action === "deleteDraft") {
     const body = payload || {};
@@ -3314,11 +3331,21 @@ export async function handleNodeRequest(req, res) {
           "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
           [session.branchId],
         )).rows[0].revision;
-        if (body.expectedRevision != null && Number(body.expectedRevision) !== current && body.action !== "pay") {
+        const revisionFree = body.action === "pay" || body.action === "setKitchenStatus" || body.action === "markServed" || body.action === "sendItems";
+        if (body.expectedRevision != null && Number(body.expectedRevision) !== current && !revisionFree) {
           return { ok: false, reason: "service_conflict" };
         }
         const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role, session);
-        if (acted?.ok !== false) await publishFromAction(client, session, body.action, body.payload, acted);
+        if (acted?.ok !== false) {
+          await client.query("savepoint publish_action");
+          try {
+            await publishFromAction(client, session, body.action, body.payload, acted);
+            await client.query("release savepoint publish_action");
+          } catch (error) {
+            await client.query("rollback to savepoint publish_action");
+            if (!String(error?.message || "").includes("branch_forbidden")) throw error;
+          }
+        }
         if (!actionNeedsFullSnapshot(body.action) && acted?.ok !== false) {
           const revision = (await client.query(
             "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",

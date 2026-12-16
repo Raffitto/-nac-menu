@@ -9,6 +9,7 @@ function openBill() {
 }
 
 function renderCashier(bill, items) {
+  sessionStorage.clear();
   render(
     <CashierWorkspace
       restaurant={{
@@ -109,10 +110,17 @@ test("a snapshotted bill shows the persisted amount", () => {
   openBill();
   expect(screen.getByText(/TOTAL 100 SAR/)).toBeInTheDocument();
   expect(screen.getByText(/New/)).toBeInTheDocument();
-  expect(screen.getByText("incl. VAT 15%")).toBeInTheDocument();
+  expect(screen.getByText("incl. VAT 15%: 13.04 SAR")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "PAY" })).toBeInTheDocument();
   expect(screen.queryByText(/Persisted total/)).not.toBeInTheDocument();
   expect(screen.queryByText(RECONSTRUCTED_LIMIT)).not.toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole("button", { name: "PAY" })[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Mada" }));
+  expect(screen.getByRole("dialog", { name: "Tip Suggestions" })).toBeInTheDocument();
+  expect(screen.getByText("100.00 SAR")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "No Tip" }));
+  expect(screen.getByText("100.00 SAR")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Tip Suggestions" })).not.toBeInTheDocument();
 });
 
 test("the catalogue object does not blank the cashier", () => {
@@ -145,6 +153,7 @@ test("the catalogue object does not blank the cashier", () => {
 });
 
 test("channel amounts stay on screen until Pay", async () => {
+  sessionStorage.clear();
   const dispatch = jest.fn(() => ({ ok: false }));
   render(
     <CashierWorkspace

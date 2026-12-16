@@ -242,6 +242,40 @@ export default function ServiceShell({
         }
         if (result?.state) {
           setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+        } else if (result?.ok === true && action === "settleSimulatedCheck") {
+          const sessionId = payload?.sessionId;
+          setRestaurant((prev) => ({
+            ...prev,
+            state: {
+              ...prev.state,
+              sessions: (prev.state.sessions || []).map((row) => (row.id === sessionId ? { ...row, status: "closed" } : row)),
+              tables: (prev.state.tables || []).map((row) => (row.sessionId === sessionId ? { ...row, status: "open", sessionId: null } : row)),
+              bills: (prev.state.bills || []).map((row) => (
+                row.id === payload?.billId || row.sessionId === sessionId
+                  ? { ...row, status: "paid", finalizedAt: row.finalizedAt || new Date().toISOString() }
+                  : row
+              )),
+            },
+          }));
+        } else if (result?.ok === true && action === "setKitchenStatus") {
+          const [orderId, status, station] = Array.isArray(payload) ? payload : [];
+          setRestaurant((prev) => ({
+            ...prev,
+            state: {
+              ...prev.state,
+              orders: (prev.state.orders || []).map((order) => (order.id !== orderId ? order : {
+                ...order,
+                items: (order.items || []).map((item) => (
+                  !station || item.station === station ? { ...item, status } : item
+                )),
+              })),
+              tickets: (prev.state.tickets || []).map((ticket) => (
+                ticket.orderId === orderId && (!station || ticket.station === station)
+                  ? { ...ticket, status }
+                  : ticket
+              )),
+            },
+          }));
         }
         if (result?.ok && (action === "saveDraft" || action === "holdDrafts")) {
           window.sessionStorage.removeItem("nac-unconfirmed-draft");

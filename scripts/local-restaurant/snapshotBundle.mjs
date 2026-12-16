@@ -5,7 +5,15 @@
  * handoff table is optional and is queried only after to_regclass says it exists.
  */
 
-const LIGHT_ACTIONS = new Set(["recordSimulatedPayment", "finalizeBill"]);
+const LIGHT_ACTIONS = new Set([
+  "recordSimulatedPayment",
+  "finalizeBill",
+  "addItem",
+  "sendItems",
+  "settleSimulatedCheck",
+  "setKitchenStatus",
+  "markServed",
+]);
 
 export function actionNeedsFullSnapshot(action) {
   return !LIGHT_ACTIONS.has(action);
@@ -39,7 +47,10 @@ select jsonb_build_object(
     from restaurant_reservations where branch_id = $1
   ) x), '[]'::jsonb),
   'sessions', coalesce((select jsonb_agg(to_jsonb(x)) from (
-    select s.id, s.branch_id, s.reservation_id, s.table_id, s.status, s.revision, s.created_at, r.guest_id
+    select s.id, s.branch_id, s.reservation_id, s.table_id, s.status, s.revision, s.created_at, r.guest_id,
+           (select e.actor_email from restaurant_audit_events e
+            where e.branch_id = s.branch_id and e.entity_id::text = s.id::text and e.action = 'session_opened'
+            order by e.created_at desc limit 1) as server_email
     from restaurant_sessions s
     left join restaurant_reservations r on r.id = s.reservation_id
     where s.branch_id = $1

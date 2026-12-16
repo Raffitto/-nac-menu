@@ -2,6 +2,7 @@ import {
   addAllocation,
   allocationKey,
   canSubmitPayment,
+  includedVatLabel,
   keypadDigit,
   paymentAlreadyRecorded,
   PAYMENT_CHANNELS,
@@ -14,6 +15,11 @@ const mada = PAYMENT_CHANNELS.find((row) => row.id === "mada");
 const visa = PAYMENT_CHANNELS.find((row) => row.id === "visa");
 const mastercard = PAYMENT_CHANNELS.find((row) => row.id === "mastercard");
 const cash = PAYMENT_CHANNELS.find((row) => row.id === "cash");
+
+test("an included 15 percent VAT amount is taken out of the total", () => {
+  expect(includedVatLabel(67)).toBe("incl. VAT 15%: 8.74 SAR");
+  expect(includedVatLabel(100)).toBe("incl. VAT 15%: 13.04 SAR");
+});
 
 test("mixed card split leaves a zero remainder without calling a server", () => {
   const started = performance.now();

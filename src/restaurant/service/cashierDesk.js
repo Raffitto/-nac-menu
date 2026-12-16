@@ -33,6 +33,18 @@ export function minorToAmount(minor) {
   return (Number(minor) / 100).toFixed(2);
 }
 
+export function includedVatMajor(gross) {
+  const amount = Number(gross);
+  if (!Number.isFinite(amount)) return null;
+  return Math.round((amount * 15) / 115 * 100) / 100;
+}
+
+export function includedVatLabel(gross) {
+  const vat = includedVatMajor(gross);
+  if (vat == null) return null;
+  return `incl. VAT 15%: ${vat.toFixed(2)} SAR`;
+}
+
 export function allocatedMinor(allocations = []) {
   return allocations.reduce((sum, row) => sum + (Number(row.amountMinor) || 0), 0);
 }

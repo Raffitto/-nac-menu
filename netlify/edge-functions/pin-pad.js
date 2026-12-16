@@ -45,7 +45,9 @@ function randomToken() {
 
 export default async (request) => {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/restaurant/service/pin/pad" || request.method !== "POST") {
+  const bind = url.pathname === "/api/restaurant/service/pin/bind";
+  const pad = url.pathname === "/api/restaurant/service/pin/pad";
+  if ((!bind && !pad) || request.method !== "POST") {
     return json(404, { ok: false, reason: "not_found" });
   }
   const host = request.headers.get("x-forwarded-host") || url.host;
@@ -58,9 +60,9 @@ export default async (request) => {
   }
   let pinLookup = "";
   try {
-    pinLookup = await lookup(body.pin);
+    pinLookup = await lookup(bind ? (body.managerPin || body.pin) : body.pin);
   } catch {
-    return json(401, { ok: false, reason: "pin_rejected" });
+    return json(401, { ok: false, reason: bind ? "manager_pin_required" : "pin_rejected" });
   }
   const apiUrl = Netlify.env.get("RESTAURANT_STAGING_SUPABASE_URL") || "";
   const apiKey = Netlify.env.get("RESTAURANT_STAGING_SUPABASE_ANON_KEY") || "";
@@ -72,6 +74,22 @@ export default async (request) => {
   }
   if (!apiUrl || !apiKey || apiHost !== "tilzbcxvaehcgygqdzkx.supabase.co") {
     return json(503, { ok: false, reason: !apiUrl ? "staging_url_missing" : !apiKey ? "staging_key_missing" : "staging_host_rejected" });
+  }
+  if (bind) {
+    const secret = randomToken();
+    const response = await fetch(`${apiUrl.replace(/\/$/, "")}/rest/v1/rpc/restaurant_bind_manager_device`, {
+      method: "POST",
+      headers: { apikey: apiKey, authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        p_lookup: pinLookup,
+        p_attempt: `bind:${String(body.attemptKey || "device").slice(0, 24)}`,
+        p_secret_hash: await sha256(secret),
+        p_label: "Staging iPad",
+      }),
+    });
+    const opened = await response.json().catch(() => null);
+    if (!response.ok || !opened?.ok) return json(401, { ok: false, reason: opened?.reason || "manager_pin_required" });
+    return json(200, { ok: true, deviceSecret: secret, branchId: opened.branchId || "khobar" });
   }
   const deviceHash = await sha256(String(body.deviceSecret || ""));
   const token = randomToken();
@@ -100,4 +118,4 @@ export default async (request) => {
   });
 };
 
-export const config = { path: "/api/restaurant/service/pin/pad" };
+export const config = { path: ["/api/restaurant/service/pin/pad", "/api/restaurant/service/pin/bind"] };
