@@ -2616,3 +2616,75 @@
     -webkit-backdrop-filter: none;
   }
 }
+
+/* Header pills and navy panels sit after the glass rules, so they need the same surface. */
+.svc-live .svc-header button,
+.svc-live .svc-header .svc-workspace button,
+.svc-live .svc-header .svc-roles button,
+.svc-live .svc-dev summary {
+  background: #f9f9f7;
+  color: #30484e;
+  border: 1px solid rgba(143, 122, 87, 0.55);
+}
+.svc-live .svc-header .svc-workspace button[aria-current="page"],
+.svc-live .svc-header .svc-roles button[aria-current="page"],
+.svc-live .svc-header .nac-pin-switch,
+.svc-live .svc-kitchen .svc-stations button {
+  background: #30484e;
+  color: #f9f9f7;
+  border-color: #8f7a57;
+}
+.svc-live .svc-header select,
+.svc-live main .svc-card input,
+.svc-live main .svc-card select,
+.svc-live main .svc-card textarea,
+.svc-live .pos-search input,
+.svc-live .pos-qty-controls input {
+  background: #f9f9f7;
+  color: #30484e;
+  border-color: rgba(143, 122, 87, 0.45);
+  color-scheme: light;
+}
+.svc-live .svc-metrics li,
+.svc-live .svc-lines li,
+.svc-live .desk-group,
+.svc-live .desk .desk-group,
+.svc-live .desk-list ul button,
+.svc-live .desk .desk-list ul button,
+.svc-live .desk-overview span,
+.svc-live .svc-kitchen > .svc-card,
+.svc-live .svc-kds > section,
+.svc-live .pos-menu,
+.svc-live .pos-nav button,
+.svc-live .pos-total,
+.svc-live .pos-option,
+.svc-live .pos-tile,
+.svc-live .pos-qty-controls button,
+.svc-live .desk-floor .kh-viewport {
+  background: #f9f9f7;
+  color: #30484e;
+  border-color: rgba(143, 122, 87, 0.38);
+}
+.svc-live .svc-ticket,
+.svc-live .svc-ticket p,
+.svc-live .svc-ticket li,
+.svc-live .svc-ticket .svc-gap,
+.svc-live .svc-ticket span:not(.svc-status),
+.svc-live .svc-ticket .svc-table-label,
+.svc-live .svc-ticket [data-testid^="ticket-timer"] {
+  background: #f9f9f7;
+  color: #30484e !important;
+  border-color: rgba(143, 122, 87, 0.38);
+}
+.svc-live .svc-metrics span,
+.svc-live .desk-count,
+.svc-live .desk-covers,
+.svc-live .desk-time,
+.svc-live .desk-party,
+.svc-live .desk-table,
+.svc-live .svc-kds > section > p {
+  color: #5f767b;
+}
+.svc-live .pos-art {
+  background: #f3efe6;
+}
