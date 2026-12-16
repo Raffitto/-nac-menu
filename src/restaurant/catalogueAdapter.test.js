@@ -71,12 +71,12 @@ test("Khobar POS category counts preserve multi-section placements", () => {
     return map;
   }, new Map());
   expect(counts.get("Breakfast")).toBe(20);
-  expect(counts.get("Brunch")).toBe(43);
+  expect(counts.get("Brunch")).toBe(42);
   expect(counts.get("Daytime")).toBe(40);
   expect(counts.get("Evening Menu")).toBe(32);
   expect(counts.get("Drinks")).toBe(49);
   expect(counts.get("Desserts")).toBe(6);
-  expect(catalogue.lines).toHaveLength(190);
+  expect(catalogue.lines).toHaveLength(189);
 });
 
 test("a waiter can order an available catalogue line with a modifier and a note", () => {
@@ -109,4 +109,15 @@ test("a waiter can order an available catalogue line with a modifier and a note"
   unavailable.assignTable(again.reservation.id, "khobar:12");
   const session = unavailable.openSession("khobar:12");
   expect(unavailable.addItem(session.session.id, { itemId: "toast" }).reason).toBe("item_unavailable");
+});
+
+test("brunch ordering drops the 2 Eggs Any Style copy", () => {
+  const catalogue = buildOrderingCatalogue({
+    items: [
+      { id: "eggs", name_en: "2 Eggs Any Style", price: "31 SAR", section_id: "brunch" },
+      { id: "eggs-copy", name_en: "2 Eggs Any Style (Copy)", price: "31 SAR", section_id: "brunch" },
+    ],
+    sections: [{ id: "brunch", name_en: "Brunch" }],
+  }, { branchId: "khobar" });
+  expect(catalogue.lines.map((line) => line.name)).toEqual(["2 Eggs Any Style"]);
 });

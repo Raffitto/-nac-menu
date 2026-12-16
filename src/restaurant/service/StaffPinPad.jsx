@@ -13,6 +13,7 @@ export default function PinPad({
   branchLabel = "",
   syncing = false,
   busy = false,
+  onRegister,
 }) {
   const [digits, setDigits] = useState("");
 
@@ -50,6 +51,11 @@ export default function PinPad({
         ))}
       </div>
       {message ? <p className="nac-pin-message" role="status">{message}</p> : <p className="nac-pin-message" />}
+      {onRegister ? (
+        <button type="button" className="nac-pin-sync" onClick={onRegister} disabled={busy}>
+          Register this device
+        </button>
+      ) : null}
       {onSync ? (
         <button type="button" className="nac-pin-sync" onClick={onSync} disabled={syncing || busy}>
           {syncing ? "Syncing" : "Sync Users"}

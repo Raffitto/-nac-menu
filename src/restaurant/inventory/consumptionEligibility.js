@@ -4,7 +4,7 @@
  */
 import { financialRefundRestoresStock, planKitchenConsumption } from "./kitchenConsumption.js";
 
-const AUTHORIZED_CONSUMPTION_SOURCES = new Set(["synthetic_approved_fixture"]);
+const AUTHORIZED_CONSUMPTION_SOURCES = new Set(["synthetic_approved_fixture", "nac_khobar_staging"]);
 
 /**
  * Derive consumption source from snapshot metadata. Missing provenance is never synthetic.
@@ -16,6 +16,7 @@ export function resolveConsumptionSource(document = null) {
     || document.provenance?.consumptionSource
     || null;
   if (tagged === "synthetic_approved_fixture") return "synthetic_approved_fixture";
+  if (tagged === "nac_khobar_staging") return "nac_khobar_staging";
   if (tagged === "recovered_evidence") return "recovered_evidence";
   return "unknown";
 }

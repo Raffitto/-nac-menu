@@ -3,6 +3,7 @@
  * Identities stay on the menu row. Foodics SKUs never merge a finished dish with an ingredient.
  * This module does not write Foodics, menu tables, or the guest menu.
  */
+import { isGuestCatalogueDuplicate } from "../lib/menuVisibility";
 import { assertServiceBranch, catalogueLine } from "./contracts";
 import { EGG_PREPARATIONS, isTwoEggsAnyStyle } from "../lib/eggPreparation";
 import { applyDraftModifiers } from "./service/draftModifiers";
@@ -101,7 +102,8 @@ export function buildOrderingCatalogue(snapshot, { branchId, availability = [], 
   const sections = new Map((snapshot?.sections || []).map((row) => [row.id, row]));
   const categories = new Map((snapshot?.categories || []).map((row) => [row.id, row]));
   const lines = [];
-  groupRows(snapshot?.items || []).forEach((rows) => {
+  const sellable = (snapshot?.items || []).filter((row) => !isGuestCatalogueDuplicate(row));
+  groupRows(sellable).forEach((rows) => {
     const source = rows.find((row) => !row.cloned_from_id);
     const primary = source || rows[0];
     const identity = orderingIdentity(primary);

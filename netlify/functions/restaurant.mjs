@@ -97,6 +97,10 @@ function mainSiteRequest(req) {
   const transport = transportClosed();
   if (transport) return transport;
   lockOperations();
+  if (pinPadHostAllowed(host.split(":")[0])) {
+    process.env.RESTAURANT_CONSUMPTION = "staging";
+    process.env.NAC_STAGING = "1";
+  }
   process.env.RESTAURANT_MAIN_SITE = "1";
   process.env.RESTAURANT_IDENTITY_IS_PRODUCTION = "1";
   process.env.RESTAURANT_DATABASE_URL = databaseUrl;

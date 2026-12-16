@@ -35,7 +35,7 @@ export function stagingPinRoutePath(pathname = "") {
   for (const prefix of ["/api/restaurant", "/.netlify/functions/restaurant"]) {
     if (path === prefix || path.startsWith(`${prefix}/`)) path = path.slice(prefix.length) || "/";
   }
-  return path === "/service/pin/pad" || path === "/service/pin/sync";
+  return path === "/service/pin/pad" || path === "/service/pin/sync" || path === "/service/pin/bind";
 }
 
 export function nacStagingEnabled({

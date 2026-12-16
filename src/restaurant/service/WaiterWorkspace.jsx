@@ -142,6 +142,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const [course, setCourse] = useState("Appetizers");
   const [seat, setSeat] = useState("");
   const [courses, setCourses] = useState(COURSE_PRESETS);
+  const [coverTable, setCoverTable] = useState(null);
+  const [covers, setCovers] = useState("2");
 
   const selected = state.tables.find((table) => table.id === selectedId)
     || state.tables.find((table) => table.label === selectedLabel && !table.removed)
@@ -200,7 +202,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
 
   useEffect(() => {
     if (selectedId || selectedLabel) return;
-    const first = occupied[0] || openTables[0] || state.tables.find((table) => !table.removed) || null;
+    const first = occupied[0] || null;
     if (!first) return;
     setSelectedId(first.id);
     setSelectedLabel(first.label);
@@ -238,9 +240,27 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     if (service && guest && !open) {
       dispatch("openSession", service.id, "Dining session open. Menu is ready to punch.");
     }
-    if (service && (guest || ["assigned", "occupied", "combined"].includes(service.status))) {
+    if (service && (guest || open || ["assigned", "occupied", "combined"].includes(service.status))) {
+      setCoverTable(null);
       setView("pos");
+      return;
     }
+    if (service && service.status === "open") {
+      setCoverTable(service);
+      setCovers("2");
+    }
+  }
+
+  function openWalkIn(event) {
+    event.preventDefault();
+    if (!coverTable) return;
+    const partySize = Number(covers);
+    const result = dispatch("openWalkIn", { tableId: coverTable.id, partySize }, "Dining session open. Menu is ready to punch.");
+    if (result?.ok === false) return;
+    setSelectedId(coverTable.id);
+    setSelectedLabel(coverTable.label);
+    setCoverTable(null);
+    setView("pos");
   }
 
   function openProduct(line) {
@@ -549,7 +569,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
         <p className="desk-screen-note">
           {posOpen
             ? "Categories → product → modifiers → ticket. Send when the round is ready."
-            : "Tap a seated table to open the order screen."}
+            : "Tap a free table, enter covers, and open the order. Reception can still seat a guest."}
         </p>
         <div className="desk-tools">
           {posOpen && <button type="button" onClick={leavePos}>Tables</button>}
@@ -605,6 +625,23 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
               <p>No tables are in service for this branch.</p>
             )}
           </section>
+          {coverTable && (
+            <form className="desk-covers-form" onSubmit={openWalkIn}>
+              <h2>Table {coverTable.label}</h2>
+              <label>
+                Covers
+                <input
+                  aria-label="Covers"
+                  inputMode="numeric"
+                  min="1"
+                  max="12"
+                  value={covers}
+                  onChange={(event) => setCovers(event.target.value)}
+                />
+              </label>
+              <button type="submit" className="svc-primary">Open table</button>
+            </form>
+          )}
         </div>
       )}
 

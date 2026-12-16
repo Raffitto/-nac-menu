@@ -26,20 +26,23 @@ const sauce = {
 
 test("Khobar stock keeps NAC- names and leaves other brands unposted", () => {
   expect(nacKhobarBrand("NAC-Orange Juice (FOH)")).toBe(true);
+  expect(nacKhobarBrand("Kale Fresh")).toBe(true);
   expect(nacKhobarBrand("SPT-Breaded Chicken")).toBe(false);
+  expect(nacKhobarBrand("Kale & Cabbage", "sk-2499")).toBe(false);
   const posted = {
     post: true,
     kind: "consume",
     reason: "kitchen_accepted",
     movements: [
       { name: "NAC-Orange Juice (FOH)", quantity: "1" },
-      { name: "Puck Cream Cheese", quantity: "1" },
+      { name: "Kale Fresh", quantity: "1" },
+      { name: "SPT-Breaded Chicken", quantity: "1" },
     ],
   };
   const kept = khobarNacStockPlan(posted, { branchId: "khobar", recipe: { name: "NAC-House Salad" } });
   expect(kept.post).toBe(true);
   expect(kept.activated).toBe(false);
-  expect(kept.movements.map((row) => row.name)).toEqual(["NAC-Orange Juice (FOH)"]);
+  expect(kept.movements.map((row) => row.name)).toEqual(["NAC-Orange Juice (FOH)", "Kale Fresh"]);
   const other = khobarNacStockPlan(posted, { branchId: "khobar", recipe: { name: "MT-Alfredo Sauce" } });
   expect(other).toMatchObject({ post: false, reason: "brand_excluded", activated: false, movements: [] });
   expect(khobarNacStockPlan(posted, { branchId: "riyadh", recipe: { name: "MT-Alfredo Sauce" } })).toBe(posted);

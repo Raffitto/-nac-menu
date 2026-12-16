@@ -16,7 +16,7 @@ import {
 import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
 import LayoutEditor from "./LayoutEditor";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPinPadLogin, devPinSync, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
+import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPinPadLogin, devPinSync, devPinBind, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
 import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
@@ -40,6 +40,29 @@ function staffPinPadOn() {
 function readPinDevice() {
   if (typeof localStorage === "undefined") return "";
   return localStorage.getItem(PIN_DEVICE_KEY) || "";
+}
+
+const PIN_ACTIVITY_KEY = "nac-pin-activity";
+const PIN_BIND_KEY = "nac-pin-bind-attempt";
+
+function readPinActivity() {
+  if (typeof sessionStorage === "undefined") return 0;
+  const value = Number(sessionStorage.getItem(PIN_ACTIVITY_KEY));
+  return Number.isFinite(value) ? value : 0;
+}
+
+function writePinActivity(at) {
+  if (typeof sessionStorage === "undefined") return;
+  sessionStorage.setItem(PIN_ACTIVITY_KEY, String(at));
+}
+
+function bindAttempt() {
+  if (typeof localStorage === "undefined") return "device";
+  const existing = localStorage.getItem(PIN_BIND_KEY);
+  if (existing) return existing;
+  const next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  localStorage.setItem(PIN_BIND_KEY, next);
+  return next;
 }
 
 const ROLES = [
@@ -115,7 +138,11 @@ export default function ServiceShell({
   const [devPassword, setDevPassword] = useState("");
   const [devSession, setDevSession] = useState(null);
   const pinPadOn = staffPinPadOn();
-  const [pinLocked, setPinLocked] = useState(pinPadOn);
+  const [pinLocked, setPinLocked] = useState(() => {
+    if (!staffPinPadOn() || !devToken()) return staffPinPadOn();
+    return idleLocked(readPinActivity(), Date.now());
+  });
+  const [pinBind, setPinBind] = useState(false);
   const [pinMessage, setPinMessage] = useState("");
   const [pinShake, setPinShake] = useState(false);
   const [pinSyncing, setPinSyncing] = useState(false);
@@ -131,13 +158,19 @@ export default function ServiceShell({
     setDevToken("");
     setDevSession(null);
     setPinLocked(true);
+    setPinBind(false);
     setPinMessage("");
     setPinShake(false);
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(PIN_ACTIVITY_KEY);
   }
 
   useEffect(() => {
     if (!pinPadOn || pinLocked) return undefined;
-    const mark = () => { pinActivity.current = Date.now(); };
+    const mark = () => {
+      const at = Date.now();
+      pinActivity.current = at;
+      writePinActivity(at);
+    };
     const names = ["pointerdown", "keydown"];
     names.forEach((name) => window.addEventListener(name, mark));
     const timer = window.setInterval(() => {
@@ -599,6 +632,13 @@ export default function ServiceShell({
 
   async function submitStaffPin(pin) {
     const result = await devPinPadLogin({ pin, deviceSecret: readPinDevice() });
+    if (result?.reason === "device_forbidden") {
+      setPinBind(true);
+      setPinShake(true);
+      setPinMessage("This device is not registered. A manager enters their PIN once to bind it.");
+      window.setTimeout(() => setPinShake(false), 450);
+      return;
+    }
     if (!result?.ok || result.audience !== "service") {
       setPinShake(true);
       setPinMessage(mappedReasonText(result?.reason, "That PIN was not recognized."));
@@ -611,8 +651,10 @@ export default function ServiceShell({
     setBranchId(result.branchId || branchId);
     setWorkspace(defaultWorkspace(result.role));
     setPinLocked(false);
+    setPinBind(false);
     setPinMessage("");
     pinActivity.current = Date.now();
+    writePinActivity(pinActivity.current);
     const data = await devState();
     if (data?.state) {
       revisionRef.current = data.revision ?? data.state.revision ?? revisionRef.current;
@@ -621,7 +663,28 @@ export default function ServiceShell({
     }
   }
 
+  async function bindStaffDevice(managerPin) {
+    setPinSyncing(true);
+    const result = await devPinBind({ managerPin, attemptKey: bindAttempt() });
+    setPinSyncing(false);
+    if (result?.deviceSecret && typeof localStorage !== "undefined") localStorage.setItem(PIN_DEVICE_KEY, result.deviceSecret);
+    if (!result?.ok) {
+      setPinShake(true);
+      setPinMessage(mappedReasonText(result?.reason, "A manager PIN is required to register this device."));
+      window.setTimeout(() => setPinShake(false), 450);
+      return;
+    }
+    setPinBind(false);
+    setPinBranch("NAC Khobar");
+    setPinMessage("Device registered. Enter your login PIN.");
+  }
+
   async function syncStaffPins() {
+    if (!readPinDevice()) {
+      setPinBind(true);
+      setPinMessage("This device is not registered. A manager enters their PIN once to bind it.");
+      return;
+    }
     setPinSyncing(true);
     const result = await devPinSync({ deviceSecret: readPinDevice() });
     setPinSyncing(false);
@@ -647,8 +710,10 @@ export default function ServiceShell({
   if (pinPadOn && pinLocked) {
     return (
       <PinPad
-        onComplete={submitStaffPin}
-        onSync={syncStaffPins}
+        title={pinBind ? "Manager PIN to register this device" : "Enter your login PIN"}
+        onComplete={pinBind ? bindStaffDevice : submitStaffPin}
+        onSync={pinBind ? undefined : syncStaffPins}
+        onRegister={!readPinDevice() && !pinBind ? () => { setPinBind(true); setPinMessage("A manager enters their PIN once. Then staff use their own PIN."); } : undefined}
         message={pinMessage}
         shake={pinShake}
         branchLabel={pinBranch}
@@ -662,15 +727,18 @@ export default function ServiceShell({
       <header className="svc-header">
         {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
         <div className="svc-brand">
-          <p className="svc-kicker">NAC</p>
-          <h1>{branch ? branch.label : "Branch unavailable"}</h1>
+          <img className="svc-logo" src="/nac-logo.svg" alt="" />
+          <div>
+            <p className="svc-kicker">NAC</p>
+            <h1>{branch ? branch.label : "Branch unavailable"}</h1>
+          </div>
         </div>
-        <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
+        {role !== "waiter" && <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Branch
           <select value={branchId} onChange={(event) => switchBranch(event.target.value)}>
             {BRANCHES.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
           </select>
-        </label>
+        </label>}
         {databaseMode && !hostedAuth && (
           <form data-testid="service-pin-form" onSubmit={async (event) => {
             event.preventDefault();
@@ -747,14 +815,14 @@ export default function ServiceShell({
         {pinPadOn && (
           <button type="button" className="nac-pin-switch" onClick={lockPinPad}>Switch user</button>
         )}
-        <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
+        {role !== "waiter" && <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Desk access
           <select aria-label="Desk access" value={access} onChange={(event) => { setAccess(event.target.value); setEditing(false); }}>
             <option value="host">Host</option>
             <option value="manager">Manager</option>
           </select>
-        </label>
-        {databaseMode && devSession && !demoAccess && (
+        </label>}
+        {role !== "waiter" && databaseMode && devSession && !demoAccess && (
           <button type="button" onClick={registerPasskey}>Register passkey</button>
         )}
         {editing && canEditFloor && (
@@ -792,7 +860,7 @@ export default function ServiceShell({
             Reset demo
           </button>
         )}
-        <details className="svc-dev">
+        {role !== "waiter" && <details className="svc-dev">
           <summary>Developer</summary>
           <p className="svc-sim">{databaseMode
             ? (process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
@@ -811,7 +879,7 @@ export default function ServiceShell({
               : `${branch ? branch.label : "Branch unavailable"} · open sessions ${summary.openSessions} · paid bills ${summary.paidBills} · visits ${summary.visits} · consumption previews ${consumption.length} · stock posted ${consumption.filter((row) => row.postsStock).length} · ${databaseMode ? "local development database, not production" : "simulated, nothing written"}`}
             {serviceRead?.directAnswer ? ` Ask NAC: ${serviceRead.directAnswer}` : ""}
           </p>
-        </details>
+        </details>}
           </div>
         </div>
       </header>

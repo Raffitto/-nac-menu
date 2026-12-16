@@ -15,16 +15,23 @@ export function consumptionEnabled(env = process.env) {
 
 export const CONSUMPTION_TRIGGER = "kitchen_accepted";
 
-/** Foodics names in the NAC- set are the NAC brand. Other prefixes stay out of Khobar stock. */
-export function nacKhobarBrand(name) {
-  return String(name || "").startsWith("NAC-");
+const EXCLUDED_BRAND_SKUS = new Set(["sk-2499", "sk-2274", "sk-2275", "sk-2226", "sk-1297", "sk-1917"]);
+const OTHER_BRAND_NAME = /^(SPT|MT|LCN|AG|LV|SN|CART|Cart)-/;
+
+/** Other-brand products stay out of Khobar stock. Confirmed NAC dish lines stay in. */
+export function nacKhobarBrand(name, sku = "") {
+  if (EXCLUDED_BRAND_SKUS.has(String(sku || ""))) return false;
+  return !OTHER_BRAND_NAME.test(String(name || ""));
 }
 
 export function khobarNacStockPlan(plan, { branchId, recipe } = {}) {
   if (branchId !== "khobar" || !plan) return plan;
   if (!plan.post) return plan;
-  const movements = (plan.movements || []).filter((row) => nacKhobarBrand(row.name));
-  if (!nacKhobarBrand(recipe?.name) || !movements.length) {
+  if (!nacKhobarBrand(recipe?.name, recipe?.sku)) {
+    return { ...plan, post: false, reason: "brand_excluded", movements: [], activated: false };
+  }
+  const movements = (plan.movements || []).filter((row) => nacKhobarBrand(row.name, row.sku));
+  if (!movements.length) {
     return { ...plan, post: false, reason: "brand_excluded", movements: [], activated: false };
   }
   return { ...plan, movements, activated: false };

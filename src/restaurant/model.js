@@ -175,6 +175,19 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
       commit();
       return { ok: true, reservation, table: seat, revision: state.revision, writes: 0 };
     },
+    openWalkIn(input, expectedRevision) {
+      const conflict = guard(expectedRevision);
+      if (conflict) return conflict;
+      const tableId = input?.tableId || input;
+      const partySize = Number(input?.partySize);
+      if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) return deny("party_size_required");
+      const seat = table(tableId);
+      if (!seat || seat.active === false || seat.removed) return deny("table_inactive");
+      if (seat.status !== "open") return deny("table_unavailable");
+      const reserved = restaurant.reserve({ guestName: "Walk-in", partySize });
+      if (!reserved.ok) return reserved;
+      return restaurant.seatParty(reserved.reservation.id, seat.id);
+    },
     openSession(tableId, expectedRevision) {
       const conflict = guard(expectedRevision);
       if (conflict) return conflict;

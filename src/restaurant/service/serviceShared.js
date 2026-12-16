@@ -105,7 +105,7 @@ export const REASON_MESSAGES = Object.freeze({
   pin_locked: "This PIN pad is locked for 15 minutes.",
   pin_rejected: "That PIN was not recognized.",
   manager_pin_required: "A manager PIN is required for this.",
-  device_forbidden: "This device is not bound to the branch.",
+  device_forbidden: "This device is not registered. A manager PIN registers it once.",
   pin_login_unavailable: "PIN sign-in is not available on this site.",
   already_collected: "This item was already collected.",
   already_delivered: "This item was already delivered.",

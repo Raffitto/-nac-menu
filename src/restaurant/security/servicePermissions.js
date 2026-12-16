@@ -36,6 +36,7 @@ const RUNNER_HANDOFF_ACTIONS = Object.freeze([
 const FLOOR_ACTIONS = Object.freeze([
   "reserve",
   "seatParty",
+  "openWalkIn",
   "markArrived",
   "assignTable",
   "markLeft",

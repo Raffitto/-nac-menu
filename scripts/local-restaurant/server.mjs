@@ -60,7 +60,7 @@ import { handlePhase3 } from "./phase3.mjs";
 import { handlePhase4 } from "./phase4.mjs";
 import { handlePhase5 } from "./phase5.mjs";
 import { handleSecurityAction, revokeCurrentDevSession } from "./securityActions.mjs";
-import { decideManagementLogin, loginWithServicePin, loginWithDevicePin, registerServiceDevice, enrollServicePin, revokeServiceSession, syncServiceStaff, verifyManagerPin } from "./servicePinAuth.mjs";
+import { decideManagementLogin, loginWithServicePin, loginWithDevicePin, registerServiceDevice, enrollServicePin, revokeServiceSession, syncServiceStaff, verifyManagerPin, bindDeviceWithManagerPin } from "./servicePinAuth.mjs";
 import { pinPadHostAllowed } from "../../src/restaurant/stagingMode.js";
 import {
   DEV_SESSION_LOOKUP_SQL,
@@ -228,7 +228,16 @@ const addonIdsByItem = new Map();
 const allergenIdsByItem = new Map();
 
 function bindPublishedCatalogue(next) {
-  menu = next;
+  const sections = new Map((next?.sections || []).map((row) => [row.id, row]));
+  const categories = new Map((next?.categories || []).map((row) => [row.id, row]));
+  const items = (next?.items || []).filter((row) => {
+    const name = String(row.name_en || row.name || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (name !== "2 eggs any style (copy)") return true;
+    const section = sections.get(row.section_id);
+    const category = section ? categories.get(section.category_id) : null;
+    return (category?.slug || "") !== "brunch" && (category?.name_en || "") !== "Brunch";
+  });
+  menu = { ...next, items };
   menuById = new Map((menu.items || []).map((item) => [String(item.id), item]));
   addonById = new Map((menu.addOns || []).map((addon) => [String(addon.id), addon]));
   addonIdsByItem.clear();
@@ -1482,6 +1491,43 @@ async function act(client, email, action, payload, branchId, role, session = nul
     await client.query("select restaurant_add_order($1, $2)", [orderId, sessionId]);
     return { ok: true };
   }
+  if (action === "openWalkIn") {
+    const tableId = payload?.tableId;
+    const partySize = Number(payload?.partySize);
+    if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("party_size_required");
+    const seat = (await client.query(
+      "select id, active, removed_at, hold from restaurant_tables where id = $1 and branch_id = $2",
+      [tableId, grant.branch_id],
+    )).rows[0];
+    if (!seat || seat.active === false || seat.removed_at) throw new Error("table_inactive");
+    if (seat.hold) throw new Error("table_unavailable");
+    const open = (await client.query(
+      "select id from restaurant_sessions where table_id = $1 and branch_id = $2 and status = 'open' limit 1",
+      [tableId, grant.branch_id],
+    )).rows[0];
+    if (open) throw new Error("table_unavailable");
+    const guest = (await client.query(
+      "select * from restaurant_create_guest($1, $2, $3)",
+      [grant.branch_id, "Walk-in", null],
+    )).rows[0];
+    const serviceDate = (await client.query("select (now() at time zone 'Asia/Riyadh')::date as service_date")).rows[0].service_date;
+    const reservation = (await client.query(
+      "select * from restaurant_create_reservation($1, $2, $3, $4)",
+      [guest.id, partySize, serviceDate, null],
+    )).rows[0];
+    const assigned = (await client.query(
+      "select * from restaurant_assign_table($1, $2, $3)",
+      [reservation.id, tableId, reservation.revision],
+    )).rows[0];
+    const seated = (await client.query(
+      "select * from restaurant_mark_seated($1, $2)",
+      [assigned.id, assigned.revision],
+    )).rows[0];
+    const sessionId = `session-${seated.id}`;
+    await client.query("select restaurant_open_session($1, $2, $3)", [sessionId, seated.id, seated.revision]);
+    await client.query("select restaurant_add_order($1, $2)", [`order-${seated.id}`, sessionId]);
+    return { ok: true, sessionId };
+  }
   if (action === "createStation") {
     const row = (await client.query(
       "select id, code, name from restaurant_create_station($1, $2, $3)",
@@ -2690,17 +2736,27 @@ export async function handleNodeRequest(req, res) {
         : { ok: false, reason: result.reason });
       return;
     }
+    if (url.pathname === "/service/pin/bind" && req.method === "POST") {
+      if (!stagingPinRequestAllowed(req)) {
+        send(res, 403, { ok: false, reason: "pin_login_unavailable" });
+        return;
+      }
+      const result = await withGuestBranch("khobar", (client) => bindDeviceWithManagerPin(
+        (sql, params) => client.query(sql, params),
+        { pin: body.managerPin, attemptKey: body.attemptKey, branchId: "khobar" },
+      ));
+      send(res, result.ok ? 200 : 401, result.ok
+        ? { ok: true, deviceSecret: result.deviceSecret, branchId: result.branchId }
+        : { ok: false, reason: result.reason });
+      return;
+    }
     if (url.pathname === "/service/pin/sync" && req.method === "POST") {
       if (!stagingPinRequestAllowed(req)) {
         send(res, 403, { ok: false, reason: "pin_login_unavailable" });
         return;
       }
       if (!body.deviceSecret) {
-        const created = await withGuestBranch("khobar", (client) => registerServiceDevice(
-          (sql, params) => client.query(sql, params),
-          { branchId: "khobar", label: "Staging iPad" },
-        ));
-        send(res, 200, { ok: true, deviceSecret: created.deviceSecret, branchId: "khobar", users: [] });
+        send(res, 401, { ok: false, reason: "device_forbidden" });
         return;
       }
       const branchId = (await appPool.query(

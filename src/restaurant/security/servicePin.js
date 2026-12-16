@@ -33,6 +33,12 @@ export function assertStaffPin(pin) {
   return text;
 }
 
+const PIN_LOOKUP_KEY = "nac-khobar-staging-pin-lookup-v1";
+
+export function pinLookup(pin) {
+  return createHmac("sha256", PIN_LOOKUP_KEY).update(assertStaffPin(pin)).digest("hex");
+}
+
 function scryptPin(secret, salt = randomBytes(16)) {
   const saltBuffer = Buffer.isBuffer(salt) ? salt : Buffer.from(String(salt), "hex");
   const hash = scryptSync(secret, saltBuffer, 32, SCRYPT);

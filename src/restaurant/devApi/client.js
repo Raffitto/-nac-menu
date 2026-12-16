@@ -123,6 +123,10 @@ export function devPinSync({ deviceSecret } = {}) {
   return request("/service/pin/sync", { deviceSecret: deviceSecret || "" });
 }
 
+export function devPinBind({ managerPin, attemptKey }) {
+  return request("/service/pin/bind", { managerPin, attemptKey });
+}
+
 export function devDemoLogin(email, role) {
   if (typeof window !== "undefined") {
     const host = window.location.hostname;
