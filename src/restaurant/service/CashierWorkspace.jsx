@@ -475,6 +475,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
         <div className="nac-pin-overlay">
           <PinPad
             title="Manager PIN"
+            confirmLabel="Confirm"
             onComplete={completeManager}
             onCancel={() => setManagerGate(null)}
             message={managerMessage}

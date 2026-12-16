@@ -56,13 +56,12 @@ function writePinActivity(at) {
   sessionStorage.setItem(PIN_ACTIVITY_KEY, String(at));
 }
 
+let bindAttemptKey = "";
+
 function bindAttempt() {
-  if (typeof localStorage === "undefined") return "device";
-  const existing = localStorage.getItem(PIN_BIND_KEY);
-  if (existing) return existing;
-  const next = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  localStorage.setItem(PIN_BIND_KEY, next);
-  return next;
+  try { localStorage.removeItem(PIN_BIND_KEY); } catch { /* A reload must not reuse the last attempt. */ }
+  if (!bindAttemptKey) bindAttemptKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return bindAttemptKey;
 }
 
 const ROLES = [
@@ -669,6 +668,7 @@ export default function ServiceShell({
     setPinSyncing(false);
     if (result?.deviceSecret && typeof localStorage !== "undefined") localStorage.setItem(PIN_DEVICE_KEY, result.deviceSecret);
     if (!result?.ok) {
+      bindAttemptKey = "";
       setPinShake(true);
       setPinMessage(mappedReasonText(result?.reason, "A manager PIN is required to register this device."));
       window.setTimeout(() => setPinShake(false), 450);
@@ -712,7 +712,7 @@ export default function ServiceShell({
       <PinPad
         title={pinBind ? "Manager PIN to register this device" : "Enter your login PIN"}
         onComplete={pinBind ? bindStaffDevice : submitStaffPin}
-        confirmLabel={pinBind ? "" : "Access Register"}
+        confirmLabel={pinBind ? "Register device" : "Access Register"}
         onSync={pinBind ? undefined : syncStaffPins}
         onRegister={!readPinDevice() && !pinBind ? () => { setPinBind(true); setPinMessage("A manager enters their PIN once. Then staff use their own PIN."); } : undefined}
         message={pinMessage}

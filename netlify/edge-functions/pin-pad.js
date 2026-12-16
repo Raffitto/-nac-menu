@@ -20,7 +20,7 @@ function json(status, body) {
 }
 
 async function lookup(pin) {
-  if (!/^\d{4}$/.test(String(pin || ""))) throw new Error("pin_invalid");
+  if (!/^\d{4,5}$/.test(String(pin || ""))) throw new Error("pin_invalid");
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode("nac-khobar-staging-pin-lookup-v1"),
