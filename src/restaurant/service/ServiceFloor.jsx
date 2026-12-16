@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { operationalCovers } from "../layouts/khobarFloor";
 import { hostTables } from "./floorLayout";
 import { FLOOR_SECTIONS, floorSection, minutesSeated, seatedBorder } from "./floorSections";
 import { guestName, reservationByTable } from "./serviceShared";
@@ -36,7 +37,9 @@ export default function ServiceFloor({
         border: seatedBorder(minutes),
         server: owners[service?.id] || owners[table.id] || "—",
         covers: reservation?.partySize ?? session?.partySize ?? "—",
-        seats: Number.isInteger(service?.maxSeats) && service.maxSeats > 0 ? service.maxSeats : null,
+        seats: Number.isInteger(Number(service?.maxSeats)) && Number(service.maxSeats) > 0
+          ? Number(service.maxSeats)
+          : operationalCovers({ label: table.label, zone: table.zone || table.floorId, shape: table.shape }),
         guest: reservation ? guestName(state, reservation.guestId) : "",
       };
     }), [source, state, owners]);

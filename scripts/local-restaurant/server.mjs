@@ -1774,15 +1774,21 @@ async function act(client, email, action, payload, branchId, role, session = nul
       )).rows[0]?.updated || 0);
     }
     if (updated > 0) {
-      await recordItemTransitions(client, id, scopedStation, email);
-      const changed = (await client.query(
-        `select id from restaurant_order_items
-         where order_id = $1 and branch_id = $2 and status = $3
-           and ($4::text is null or station_code = $4)`,
-        [id, grant.branch_id, status, scopedStation],
-      )).rows;
-      for (const item of changed) {
-        await postKitchenConsumption(client, item.id, status, grant.branch_id);
+      await client.query("savepoint item_transition");
+      try {
+        await recordItemTransitions(client, id, scopedStation, email);
+        const changed = (await client.query(
+          `select id from restaurant_order_items
+           where order_id = $1 and branch_id = $2 and status = $3
+             and ($4::text is null or station_code = $4)`,
+          [id, grant.branch_id, status, scopedStation],
+        )).rows;
+        for (const item of changed) {
+          await postKitchenConsumption(client, item.id, status, grant.branch_id);
+        }
+        await client.query("release savepoint item_transition");
+      } catch {
+        await client.query("rollback to savepoint item_transition");
       }
     }
     return { ok: true };
