@@ -99,5 +99,6 @@ export default async (req) => {
 export const config = {
   path: "/api/restaurant/service/pin/pad",
   region: "syd",
+  memory: 1024,
   includedFiles: ["netlify/functions/supabase-root-2021.pem"],
 };
