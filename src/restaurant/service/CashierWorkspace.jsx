@@ -3,7 +3,9 @@ import {
   addAllocation,
   allocationKey,
   canSubmitPayment,
+  adjustmentAmount,
   includedVatLabel,
+  settledCheckFigures,
   keypadDigit,
   minorToAmount,
   PAYMENT_CHANNELS,
@@ -69,17 +71,11 @@ function checkLabel(orderId) {
   return tail ? `Check ${tail}` : "No order yet";
 }
 
-function refundPayload(bill, selected, state) {
-  const payment = (state.payments || []).find((row) => row.billId === bill.id);
-  return {
-    billId: bill.id,
-    sessionId: selected?.id,
-    paymentId: payment?.id || null,
-    amount: 5,
-    tender: "card",
-    reason: "Simulated refund",
-    idempotencyKey: payment?.id ? `refund:${payment.id}` : `refund:${bill.id}`,
-  };
+function paidAmount(bill, state) {
+  const payment = (state.payments || []).find((row) => row.billId === bill?.id);
+  if (Number.isFinite(payment?.amount) && payment.amount > 0) return payment.amount;
+  if (Number.isFinite(bill?.total) && bill.total > 0) return bill.total;
+  return null;
 }
 
 function ToolIcon({ d }) {
@@ -120,6 +116,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const [managerShake, setManagerShake] = useState(false);
   const [managerMessage, setManagerMessage] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [adjust, setAdjust] = useState(null);
   const [allocations, setAllocations] = useState([]);
   const payLock = useRef(false);
   const openSessions = state.sessions.filter((row) => row.status === "open");
@@ -325,7 +322,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     }
   }
 
-  const totalLabel = money(Number.isFinite(dueMajor) ? dueMajor : bill?.total);
+  const settled = settledCheckFigures(bill);
+  const totalLabel = money(settled?.total != null ? settled.total : (Number.isFinite(dueMajor) ? dueMajor : bill?.total));
   const ticket = (
     <aside className="csh-ticket" aria-label="Bill ticket">
       <header className="csh-ticket-head">
@@ -359,10 +357,20 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       </ul>
       <footer className="csh-ticket-foot">
         {bill?.amountProvenance === "reconstructed" && bill.amountLimitation && <p>{bill.amountLimitation}</p>}
-        <p className="csh-total-label">TOTAL {totalLabel}</p>
-        {includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)
-          ? <p>{includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)}</p>
-          : null}
+        {settled ? (
+          <>
+            <p>Subtotal {money(settled.subtotal)}</p>
+            <p>{settled.vat == null ? "VAT not recorded" : `incl. VAT 15%: ${settled.vat.toFixed(2)} SAR`}</p>
+            <p className="csh-total-label">TOTAL {money(settled.total)}</p>
+          </>
+        ) : (
+          <>
+            <p className="csh-total-label">TOTAL {totalLabel}</p>
+            {includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)
+              ? <p>{includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)}</p>
+              : null}
+          </>
+        )}
         {view === "bill" && (
           <button type="button" className="csh-total" onClick={() => openPay("balance")}>PAY</button>
         )}
@@ -378,14 +386,56 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const paidSession = (sessionId) => (state.sessions || []).find((row) => row.id === sessionId);
   const paidTable = (session) => session && (state.tables || []).find((row) => row.id === session.tableId);
 
+  function openAdjust(kind) {
+    if (!bill) return;
+    setAdjust({ kind, basis: "amount", value: "" });
+    setMoreOpen(false);
+  }
+
+  function submitAdjust(event) {
+    event.preventDefault();
+    if (!bill || !adjust) return;
+    const value = adjustmentAmount(adjust.value);
+    if (value == null) {
+      setNotice("Enter an amount first.");
+      return;
+    }
+    if (adjust.kind === "discount" && adjust.basis === "percent" && value > 100) {
+      setNotice("A percent discount cannot be more than 100.");
+      return;
+    }
+    if (adjust.kind === "refund") {
+      const full = paidAmount(bill, state);
+      if (full != null && value > full) {
+        setNotice("That refund is more than the paid total.");
+        return;
+      }
+      const payment = (state.payments || []).find((row) => row.billId === bill.id);
+      askManager("recordRefund", {
+        billId: bill.id,
+        sessionId: selected?.id,
+        paymentId: payment?.id || null,
+        amount: value,
+        tender: payment?.tender || "card",
+        reason: "Simulated refund",
+        idempotencyKey: payment?.id ? `refund:${payment.id}:${value}` : `refund:${bill.id}:${value}`,
+      }, `${value.toFixed(2)} SAR refund recorded. No card was refunded.`);
+    } else {
+      askManager("discountBill", {
+        billId: bill.id,
+        basis: adjust.basis === "percent" ? "percent" : "amount",
+        value,
+        reason: adjust.basis === "percent" ? "Percent manager discount" : "Manager discount",
+        idempotencyKey: `discount:${bill.id}:${adjust.basis}:${value}`,
+      }, adjust.basis === "percent"
+        ? `${value}% recorded. The bill stays unpaid.`
+        : `${value.toFixed(2)} SAR recorded. The bill stays unpaid.`);
+    }
+    setAdjust(null);
+  }
+
   return (
     <div className="csh" data-view={view}>
-      <nav className="csh-bottom" aria-label="Register">
-        <button type="button" aria-current={view === "bill" ? "page" : undefined} onClick={() => setView(selected ? "bill" : "floor")}>Home</button>
-        <button type="button" aria-current={view === "orders" ? "page" : undefined} onClick={() => setView("orders")}>Orders</button>
-        <button type="button" aria-current={view === "floor" ? "page" : undefined} onClick={() => setView("floor")}>Tables</button>
-        <button type="button" onClick={() => setView("floor")}>+ New</button>
-      </nav>
       {view === "orders" && (
         <section className="csh-orders" aria-label="Paid checks">
           <h2>Paid checks</h2>
@@ -434,14 +484,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               <>
                 <div className="csh-tools" aria-label="Check tools">
                   <button type="button" onClick={() => openPay("part")}>Split</button>
-                  <button type="button" disabled={!bill || (!discount.permitted && role !== "cashier" && role !== "manager")} onClick={() => {
-                    if (!bill) return;
-                    askManager("discountBill", { billId: bill.id, basis: "amount", value: 5, reason: "Fixed manager discount", idempotencyKey: `fixed-5:${bill.id}` }, "Five SAR recorded. The bill stays unpaid.");
-                  }}><ToolIcon d={TOOLS.discount} />Discount</button>
-                  <button type="button" disabled={!bill} onClick={() => {
-                    if (!bill) return;
-                    askManager("recordRefund", refundPayload(bill, selected, state), "Five SAR refund recorded. No card was refunded.");
-                  }}><ToolIcon d={TOOLS.void} />Refund</button>
+                  <button type="button" disabled={!bill || (!discount.permitted && role !== "cashier" && role !== "manager")} onClick={() => openAdjust("discount")}><ToolIcon d={TOOLS.discount} />Discount</button>
+                  <button type="button" disabled={!bill} onClick={() => openAdjust("refund")}><ToolIcon d={TOOLS.void} />Refund</button>
                   <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
                   <button type="button" onClick={() => openPay("balance")}>Pay</button>
                   <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><ToolIcon d={TOOLS.more} />More</button>
@@ -463,11 +507,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                       }, "Voided. The line is off the check. No payment was captured.");
                       setMoreOpen(false);
                     }}>Void an open line</button>
-                    <button type="button" disabled={!bill} onClick={() => {
-                      if (!bill) return;
-                      askManager("recordRefund", refundPayload(bill, selected, state), "Five SAR refund recorded. No card was refunded.");
-                      setMoreOpen(false);
-                    }}>Refund five SAR</button>
+                    <button type="button" disabled={!bill} onClick={() => openAdjust("refund")}>Refund</button>
                   </div>
                 )}
                 <label className="csh-search">Search products
@@ -487,6 +527,31 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                   ))}
                 </div>
                 {notice && <p className="csh-note" role="status">{notice}</p>}
+                {adjust && (
+                  <form className="csh-sheet-card" aria-label={adjust.kind === "refund" ? "Refund amount" : "Discount amount"} onSubmit={submitAdjust}>
+                    <h3>{adjust.kind === "refund" ? "Refund" : "Discount"}</h3>
+                    {adjust.kind === "discount" && (
+                      <div>
+                        <button type="button" aria-pressed={adjust.basis === "amount"} onClick={() => setAdjust((current) => ({ ...current, basis: "amount" }))}>SAR</button>
+                        <button type="button" aria-pressed={adjust.basis === "percent"} onClick={() => setAdjust((current) => ({ ...current, basis: "percent" }))}>%</button>
+                      </div>
+                    )}
+                    <label>
+                      Amount
+                      <input
+                        aria-label={adjust.kind === "refund" ? "Refund amount" : "Discount amount"}
+                        inputMode="decimal"
+                        value={adjust.value}
+                        onChange={(event) => setAdjust((current) => ({ ...current, value: event.target.value }))}
+                      />
+                    </label>
+                    {adjust.kind === "refund" && (
+                      <button type="button" onClick={() => setAdjust((current) => ({ ...current, value: paidAmount(bill, state) == null ? "" : String(paidAmount(bill, state)) }))}>Full</button>
+                    )}
+                    <button type="submit" className="svc-primary">Continue</button>
+                    <button type="button" onClick={() => setAdjust(null)}>Cancel</button>
+                  </form>
+                )}
               </>
             )}
             {view === "pay" && (
@@ -550,14 +615,14 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               </>
             )}
           </section>
-          <nav className="csh-nav" aria-label="Register">
-            <button type="button" onClick={() => setView("floor")}>HOME</button>
-            <button type="button" onClick={() => setView("bill")}>ORDERS</button>
-            <button type="button" onClick={() => setView("floor")}>TABLES</button>
-            <button type="button" onClick={() => { setQuery(""); setView("bill"); }}>+ NEW</button>
-          </nav>
         </div>
       )}
+      <nav className="csh-bottom" aria-label="Register">
+        <button type="button" aria-current={view === "bill" ? "page" : undefined} onClick={() => setView(selected ? "bill" : "floor")}>Home</button>
+        <button type="button" aria-current={view === "orders" ? "page" : undefined} onClick={() => setView("orders")}>Orders</button>
+        <button type="button" aria-current={view === "floor" ? "page" : undefined} onClick={() => setView("floor")}>Tables</button>
+        <button type="button" onClick={() => setView("floor")}>+ New</button>
+      </nav>
       {managerGate && (
         <div className="nac-pin-overlay">
           <PinPad

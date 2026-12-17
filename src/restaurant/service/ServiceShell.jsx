@@ -20,7 +20,7 @@ import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPin
 import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { subscribeServiceRealtime } from "../devApi/realtime";
-import { applyServicePatch } from "./servicePatch";
+import { applyServicePatch, dropPendingServiceRows, optimisticServicePatch } from "./servicePatch";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
 import { nacStagingEnabled, pinPadHostAllowed, STAGING_LABEL } from "../stagingMode";
@@ -154,6 +154,7 @@ export default function ServiceShell({
   const revisionRef = useRef(0);
   const serviceBusy = useRef(0);
   const holdSyncUntil = useRef(0);
+  const optimisticStamp = useRef(null);
   const layoutStorage = developmentStorage(storage);
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
 
@@ -248,7 +249,18 @@ export default function ServiceShell({
       serviceBusy.current += 1;
       pinActivity.current = Date.now();
       writePinActivity(pinActivity.current);
+      const preview = optimisticServicePatch(action, payload, restaurant.state);
+      const stamp = preview ? {} : null;
+      if (preview) {
+        optimisticStamp.current = stamp;
+        holdSyncUntil.current = Date.now() + 12000;
+        setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, preview), menu: prev.menu }));
+      }
       return devAct(action, payload, revisionRef.current).then((result) => {
+        if (stamp && optimisticStamp.current === stamp && result?.ok !== true) {
+          setRestaurant((prev) => ({ ...prev, state: restaurant.state, menu: prev.menu }));
+          setBanner(`Not saved. ${reasonText(result?.reason || "service_unavailable")} The screen was put back.`);
+        }
         if (Number.isInteger(result?.revision) || Number.isInteger(result?.state?.revision)) {
           revisionRef.current = result.revision ?? result.state?.revision ?? revisionRef.current;
           setRevision(revisionRef.current);
@@ -257,7 +269,11 @@ export default function ServiceShell({
           setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
         } else if (result?.ok === true && result?.patch) {
           holdSyncUntil.current = Date.now() + 12000;
-          setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, result.patch), menu: prev.menu }));
+          setRestaurant((prev) => ({
+            ...prev,
+            state: applyServicePatch(dropPendingServiceRows(prev.state), result.patch),
+            menu: prev.menu,
+          }));
         } else if (result?.ok === true && action === "settleSimulatedCheck") {
           const sessionId = payload?.sessionId;
           setRestaurant((prev) => {

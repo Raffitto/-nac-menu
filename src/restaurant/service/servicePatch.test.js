@@ -1,4 +1,4 @@
-import { applyServicePatch } from "./servicePatch";
+import { applyServicePatch, dropPendingServiceRows, optimisticServicePatch } from "./servicePatch";
 
 test("a sent slice appears on a screen that already has the table", () => {
   const state = {
@@ -29,4 +29,14 @@ test("a ready slice updates the matching station line", () => {
   });
   expect(next.orders[0].items.map((item) => item.status)).toEqual(["ready", "queued"]);
   expect(next.tickets[0].status).toBe("ready");
+});
+
+test("a walk-in paints the table before the server answers and a failure puts it back", () => {
+  const state = { tables: [{ id: "t15", label: "15", status: "open" }], sessions: [], guests: [], reservations: [] };
+  const preview = optimisticServicePatch("openWalkIn", { tableId: "t15", partySize: 2 }, state);
+  const shown = applyServicePatch(state, preview);
+  expect(shown.tables[0].status).toBe("occupied");
+  expect(shown.guests[0].name).toBe("Walk-in");
+  const restored = dropPendingServiceRows(state);
+  expect(restored.tables[0].status).toBe("open");
 });

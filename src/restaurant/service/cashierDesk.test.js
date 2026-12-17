@@ -3,6 +3,7 @@ import {
   allocationKey,
   canSubmitPayment,
   includedVatLabel,
+  settledCheckFigures,
   keypadDigit,
   paymentAlreadyRecorded,
   PAYMENT_CHANNELS,
@@ -19,6 +20,17 @@ const cash = PAYMENT_CHANNELS.find((row) => row.id === "cash");
 test("an included 15 percent VAT amount is taken out of the total", () => {
   expect(includedVatLabel(67)).toBe("incl. VAT 15%: 8.74 SAR");
   expect(includedVatLabel(100)).toBe("incl. VAT 15%: 13.04 SAR");
+});
+
+test("a paid check shows the settled total rather than the zero still due", () => {
+  expect(settledCheckFigures({
+    finalizedAt: "2026-12-17T17:00:00.000Z",
+    total: 67,
+    outstanding: 0,
+    vatMinor: 874,
+    taxableMinor: 5826,
+  })).toEqual({ subtotal: 58.26, vat: 8.74, total: 67 });
+  expect(settledCheckFigures({ finalizedAt: null, total: 67, outstanding: 67 })).toBeNull();
 });
 
 test("mixed card split leaves a zero remainder without calling a server", () => {

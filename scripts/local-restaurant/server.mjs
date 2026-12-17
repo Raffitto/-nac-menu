@@ -36,6 +36,7 @@ import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSes
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
 import { grantRoleForService, serviceActionAllowed } from "../../src/restaurant/security/servicePermissions.js";
 import { LOCAL_MANAGEMENT_ISSUER, MANAGEMENT_AUDIENCE, signManagementJwt, verifyManagementJwt } from "../../src/restaurant/security/identityBridge.js";
+import { serviceGrantIssuer, serviceGrantSecret, verifyServiceGrant } from "../../src/restaurant/security/serviceGrant.js";
 import {
   acknowledge,
   changeTask,
@@ -747,8 +748,22 @@ async function withStaff(email, branchId, fn, options = {}) {
     }
     const commitStarted = Date.now();
     await client.query("commit");
+    const commitMs = Date.now() - commitStarted;
+    let broadcastMs = null;
+    if (options.broadcast && result?.patch) {
+      const broadcastStarted = Date.now();
+      try {
+        await client.query(
+          "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
+          [JSON.stringify({ branchId, patch: result.patch })],
+        );
+        broadcastMs = Date.now() - broadcastStarted;
+      } catch {
+        broadcastMs = -1;
+      }
+    }
     if (result && typeof result === "object" && !Array.isArray(result)) {
-      result.timing = { connectMs, setupMs, queryMs, commitMs: Date.now() - commitStarted, dbPort: appPool.options.port };
+      result.timing = { connectMs, setupMs, queryMs, commitMs, broadcastMs, dbPort: appPool.options.port };
     }
     return result;
   } catch (error) {
@@ -1052,6 +1067,7 @@ function sessionMinor(sessionId) {
       checkBillId: row.check_bill_id,
       reason: row.reason,
       actorEmail: row.actor_email,
+      createdAt: row.createdAt || row.created_at || null,
       paymentCaptured: false,
     })),
     payments: payments.map((row) => ({
@@ -1715,6 +1731,13 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const lines = (await client.query(
       `select s.ingredient_id, s.unit, s.quantity::text as on_hand,
               m.quantity::text as moved, m.kind, m.created_at,
+              (
+                select coalesce(sum(c.quantity), 0)::text
+                from restaurant_consumption_movements c
+                where c.branch_id = s.branch_id and c.ingredient_id = s.ingredient_id and c.unit = s.unit
+                  and c.kind = 'consume'
+                  and (c.created_at at time zone 'Asia/Riyadh')::date = (now() at time zone 'Asia/Riyadh')::date
+              ) as consumed_today,
               names.name
        from restaurant_staging_stock s
        left join lateral (
@@ -1747,6 +1770,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
         before: before == null ? null : String(before),
         moved: row.moved,
         kind: row.kind,
+        consumedToday: row.consumed_today,
         low: lowOnHand(row.unit, onHand),
         lowBelow: lowPar(row.unit),
         negative: Number.isFinite(onHand) && onHand < 0,
@@ -1916,7 +1940,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
           })),
         }],
         tickets: stations.map((station) => ({
-          id: `ticket-${order.id}-${station}`,
+          id: `ticket:${order.id}:${station}`,
           orderId: order.id,
           sessionId,
           station,
@@ -2070,7 +2094,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
       consume,
       patch: {
         tickets: [{
-          id: `ticket-${id}-${scopedStation || "pass"}`,
+          id: `ticket:${id}:${scopedStation || "kitchen"}`,
           orderId: id,
           station: scopedStation || "kitchen",
           status,
@@ -2478,13 +2502,26 @@ async function act(client, email, action, payload, branchId, role, session = nul
          join restaurant_sessions s on s.id = g.session_id
          where g.reason is null and s.table_id is not null and exists (select 1 from closed)
        )
-       select g.reason from gate g left join released r on true`,
+       select g.reason, g.session_id, (
+         select s.table_id from restaurant_sessions s where s.id = g.session_id
+       ) as table_id
+       from gate g left join released r on true`,
       [body.billId || body.sessionId, body.sessionId || body.billId, JSON.stringify(prepared)],
     );
     const reason = settled.rows.find((row) => row.reason)?.reason;
     if (reason === "bill_not_open") return { ok: false, reason: "service_conflict" };
     if (reason) throw new Error(reason);
-    return { ok: true, paymentCaptured: false, testMode: true };
+    const paid = settled.rows.find((row) => row.session_id) || settled.rows[0] || {};
+    return {
+      ok: true,
+      paymentCaptured: false,
+      testMode: true,
+      patch: {
+        sessions: paid.session_id ? [{ id: paid.session_id, status: "closed" }] : [],
+        tables: paid.table_id ? [{ id: paid.table_id, status: "open", sessionId: null }] : [],
+        bills: body.billId ? [{ id: body.billId, status: "paid", finalizedAt: new Date().toISOString() }] : [],
+      },
+    };
   }
   if (action === "recordRefund" || action === "recordDrawer") {
     const body = payload || {};
@@ -3691,7 +3728,11 @@ export async function handleNodeRequest(req, res) {
         }
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
-      }, { notify: !quietWrite.has(body.action), tenantId: session.tenantId || "" });
+      }, {
+        notify: !quietWrite.has(body.action),
+        tenantId: session.tenantId || "",
+        broadcast: ["openWalkIn", "sendItems", "setKitchenStatus", "seatParty", "recordSimulatedPayment", "settleSimulatedCheck"].includes(body.action),
+      });
       const publishes = body.action === "seatParty"
         || body.action === "markLeft"
         || body.action === "setTableHold"
@@ -3717,7 +3758,7 @@ export async function handleNodeRequest(req, res) {
           return { ok: true };
         }, { notify: false }).catch(() => {}));
       }
-      if (result?.ok !== false && result?.patch) {
+      if (result?.ok !== false && result?.patch && !(result?.timing?.broadcastMs >= 0)) {
         res.defer?.(() => broadcastServicePatch(session.branchId, result.patch));
       }
       if (result?.timing) {
@@ -3888,6 +3929,19 @@ async function loadServicePinSession(token) {
 }
 
 async function loadSession(token, headers = {}) {
+  if (serviceGrantIssuer(token)) {
+    const verified = verifyServiceGrant(token, { secret: serviceGrantSecret() });
+    if (!verified.ok) return { error: verified.reason };
+    return {
+      email: verified.employeeId,
+      role: verified.role,
+      branchId: verified.branchId,
+      audience: "service",
+      mfaVerified: false,
+      tenantId: verified.tenantId,
+      pinCheckedAt: Date.now(),
+    };
+  }
   if (token && String(token).split(".").length === 3) {
     const managed = await loadManagementJwt(token, headers);
     if (managed) return managed;

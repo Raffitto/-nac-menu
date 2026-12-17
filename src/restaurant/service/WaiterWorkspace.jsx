@@ -188,6 +188,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     }))).filter((table) => table.active !== false && !table.removed);
 
   const occupied = state.tables.filter((table) => ["assigned", "occupied", "combined"].includes(table.status) && !table.removed);
+  const freeTables = state.tables.filter((table) => table.status === "open" && table.active !== false && !table.removed);
   const openTables = state.tables.filter((table) => table.status === "open" && !table.removed && table.active !== false);
   const categories = useMemo(() => categoriesFrom(menu.lines || []), [menu.lines]);
   const filtered = useMemo(() => presentLines(menu.lines || [], {
@@ -689,6 +690,32 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                 })}
               </ul>
             </section>
+            <section>
+              <button type="button" className="desk-group" aria-expanded="true">
+                <span className="desk-caret" aria-hidden="true">▾</span>
+                <span>Free tables</span>
+                <span className="desk-count">{freeTables.length}</span>
+              </button>
+              <ul>
+                {freeTables.map((table) => (
+                  <li key={table.id}>
+                    <button
+                      type="button"
+                      className="desk-row"
+                      data-open-table={table.label}
+                      onClick={() => {
+                        setSelectedId(table.id);
+                        setCoverTable(table);
+                        setCovers(String(Math.min(2, Number.isInteger(table.maxSeats) && table.maxSeats > 0 ? table.maxSeats : 2)));
+                      }}
+                    >
+                      <span className="desk-time">{table.label}</span>
+                      <strong>Open</strong>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           </aside>
           <section className="desk-floor" aria-label="Restaurant floor">
             {khobar || floorTables.length ? (
@@ -704,7 +731,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             )}
           </section>
           {coverTable && (
-            <form className="desk-covers-form" onSubmit={openWalkIn}>
+            <form className="desk-covers-form" role="dialog" aria-label="Covers" onSubmit={openWalkIn}>
               <h2>Table {coverTable.label}</h2>
               <label>
                 Covers

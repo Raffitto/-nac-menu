@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { pinLookup, SERVICE_SESSION_MS } from "../../src/restaurant/security/servicePin.js";
+import { issueServiceToken } from "../../src/restaurant/security/serviceGrant.js";
 import { PRODUCTION_PROJECT_REF } from "../../src/restaurant/security/stagingTarget.js";
 import { pinPadHostAllowed } from "../../src/restaurant/stagingMode.js";
 
@@ -74,9 +75,18 @@ export default async (req) => {
     if (!response.ok || !opened?.ok) {
       return json(401, { ok: false, reason: opened?.reason || "pin_rejected" });
     }
+    const presented = issueServiceToken({
+      employeeId: opened.employeeId,
+      role: opened.role,
+      branchId: opened.branchId,
+      tenantId: opened.tenantId || null,
+    }, token, {
+      RESTAURANT_DATABASE_URL: setting("RESTAURANT_DATABASE_URL"),
+      RESTAURANT_SERVICE_GRANT_SECRET: setting("RESTAURANT_SERVICE_GRANT_SECRET"),
+    });
     return json(200, {
       ok: true,
-      token,
+      token: presented,
       audience: "service",
       role: opened.role,
       branchId: opened.branchId,

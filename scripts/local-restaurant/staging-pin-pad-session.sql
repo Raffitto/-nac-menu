@@ -79,6 +79,7 @@ begin
     'role', v_pin.role,
     'employeeId', v_pin.employee_id,
     'branchId', v_branch,
+    'tenantId', v_pin.tenant_id,
     'expiresAt', p_expires
   );
 end;

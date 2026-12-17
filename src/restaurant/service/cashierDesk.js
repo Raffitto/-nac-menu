@@ -45,6 +45,26 @@ export function includedVatLabel(gross) {
   return `incl. VAT 15%: ${vat.toFixed(2)} SAR`;
 }
 
+/** Paid checks keep the settled total. The amount still due is zero after payment. */
+export function settledCheckFigures(bill) {
+  if (!bill?.finalizedAt) return null;
+  const total = Number.isFinite(bill.total)
+    ? bill.total
+    : (Number.isInteger(bill.grossMinor) ? bill.grossMinor / 100 : null);
+  if (!Number.isFinite(total) || total <= 0) return { subtotal: null, vat: null, total: null };
+  const vat = Number.isInteger(bill.vatMinor) && bill.vatMinor > 0 ? bill.vatMinor / 100 : includedVatMajor(total);
+  const subtotal = Number.isInteger(bill.taxableMinor) && bill.taxableMinor > 0
+    ? bill.taxableMinor / 100
+    : (vat == null ? null : Math.round((total - vat) * 100) / 100);
+  return { subtotal, vat, total };
+}
+
+export function adjustmentAmount(raw) {
+  const value = Number(String(raw ?? "").replace(/,/g, ""));
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return Math.round(value * 100) / 100;
+}
+
 export function allocatedMinor(allocations = []) {
   return allocations.reduce((sum, row) => sum + (Number(row.amountMinor) || 0), 0);
 }

@@ -172,7 +172,7 @@ export async function loadSnapshotBundle(client, branchId) {
     drafts: payload.drafts,
     adjustments: payload.adjustments.map((row) => {
       const { created_at: createdAt, ...rest } = row;
-      return rest;
+      return { ...rest, createdAt: createdAt || null };
     }),
     revision: payload.revision,
     canContact: payload.can_contact === true,

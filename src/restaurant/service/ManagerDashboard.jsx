@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import LiveDay from "./LiveDay";
 import { devIntelligence } from "../devApi/client";
 import { guestName, statusLabel, tableStatusLabel } from "./serviceShared";
 import { GuestProfileEditor, MergeGuestsForm, VerifiedSeatsForm } from "./ReservationDesk";
@@ -80,6 +81,7 @@ export default function ManagerDashboard({
 
   return (
     <div className="mgr-board" data-testid="manager-board">
+      <LiveDay state={state} stockLines={stockLines} />
       <section className="svc-card" aria-label="Branch stock">
         <h2>Branch stock</h2>
         {stockLines == null && <p>Loading stock.</p>}

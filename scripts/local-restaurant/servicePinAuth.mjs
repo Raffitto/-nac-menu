@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { issueServiceToken } from "../../src/restaurant/security/serviceGrant.js";
 import { grantRoleForService } from "../../src/restaurant/security/servicePermissions.js";
 import {
   auditAuthEvent,
@@ -83,7 +84,12 @@ export async function loginWithServicePin(query, { employeeId, pin, branchId, de
     "update restaurant_service_pins set failed_attempts = 0, locked_until = null where employee_id = $1",
     [employeeId],
   );
-  const token = randomBytes(24).toString("hex");
+  const token = issueServiceToken({
+    employeeId,
+    role: row.role,
+    branchId,
+    tenantId: row.tenant_id || null,
+  }, randomBytes(24).toString("hex"));
   const expiresAt = new Date(now.getTime() + SERVICE_SESSION_MS).toISOString();
   await query(
     `insert into restaurant_service_sessions (token_hash, employee_id, branch_id, role, audience, mfa_verified, expires_at, tenant_id)
@@ -217,7 +223,12 @@ async function openStaffSession(query, row, branchId, now) {
     "update restaurant_service_pins set failed_attempts = 0, locked_until = null where employee_id = $1",
     [row.employee_id],
   );
-  const token = randomBytes(24).toString("hex");
+  const token = issueServiceToken({
+    employeeId: row.employee_id,
+    role: row.role,
+    branchId,
+    tenantId: row.tenant_id || null,
+  }, randomBytes(24).toString("hex"));
   const expiresAt = new Date(now.getTime() + SERVICE_SESSION_MS).toISOString();
   await query(
     `insert into restaurant_service_sessions (token_hash, employee_id, branch_id, role, audience, mfa_verified, expires_at, tenant_id)
