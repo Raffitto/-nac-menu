@@ -2222,6 +2222,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [body.billId || body.sessionId, body.sessionId || body.billId, JSON.stringify(prepared)],
     );
     const reason = settled.rows.find((row) => row.reason)?.reason;
+    if (reason === "bill_not_open") return { ok: false, reason: "service_conflict" };
     if (reason) throw new Error(reason);
     return { ok: true, paymentCaptured: false, testMode: true };
   }
