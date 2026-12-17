@@ -20,6 +20,7 @@ import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPin
 import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { subscribeServiceRealtime } from "../devApi/realtime";
+import { applyServicePatch } from "./servicePatch";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
 import { nacStagingEnabled, pinPadHostAllowed, STAGING_LABEL } from "../stagingMode";
@@ -253,6 +254,8 @@ export default function ServiceShell({
         }
         if (result?.state) {
           setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
+        } else if (result?.ok === true && result?.patch) {
+          setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, result.patch), menu: prev.menu }));
         } else if (result?.ok === true && action === "settleSimulatedCheck") {
           const sessionId = payload?.sessionId;
           setRestaurant((prev) => {
@@ -537,7 +540,9 @@ export default function ServiceShell({
     sync.request(true);
     const timer = setInterval(() => sync.request(false), restaurantSyncIntervalMs(role));
     const stopListen = devListen(() => sync.request(true));
-    const stopRealtime = subscribeServiceRealtime(() => sync.request(true));
+    const stopRealtime = subscribeServiceRealtime((patch) => {
+      setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, patch) }));
+    });
     function onVisible() {
       if (document.visibilityState === "visible") sync.request(true);
     }

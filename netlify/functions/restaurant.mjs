@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import "./stagingCataloguePath.mjs";
-import { handleWebRequest } from "../../scripts/local-restaurant/server.mjs";
+import { handleWebRequest, takeDeferredWork } from "../../scripts/local-restaurant/server.mjs";
 import { isNacOsDeployHost } from "../../src/restaurant/mainSiteWorkspace.js";
 import { pinPadHostAllowed, stagingPinRoutePath } from "../../src/restaurant/stagingMode.js";
 import {
@@ -113,7 +113,7 @@ function mainSiteRequest(req) {
   return null;
 }
 
-export default async (req) => {
+export default async (req, context) => {
   if (setting("RESTAURANT_MAIN_SITE") === "1") {
     const refused = mainSiteRequest(req);
     if (refused) return refused;
@@ -140,7 +140,14 @@ export default async (req) => {
     setTimeout(() => resolve(closed(503, "timeout")), 20000);
   });
   try {
-    return await Promise.race([handleWebRequest(req), timeout]);
+    const response = await Promise.race([handleWebRequest(req), timeout]);
+    const jobs = takeDeferredWork(response);
+    if (jobs.length && context?.waitUntil) {
+      context.waitUntil(Promise.all(jobs.map((job) => Promise.resolve().then(job).catch(() => {}))));
+    } else {
+      jobs.forEach((job) => Promise.resolve().then(job).catch(() => {}));
+    }
+    return response;
   } catch {
     return closed(503, "service_unavailable");
   }

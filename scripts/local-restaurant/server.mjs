@@ -499,6 +499,24 @@ async function issueStaffSession(email, role, branchId) {
   };
 }
 
+async function broadcastServicePatch(branchId, patch) {
+  if (!appPool || !patch) return;
+  const client = await appPool.connect();
+  try {
+    await client.query("begin");
+    await client.query("set local statement_timeout = '800'");
+    await client.query(
+      "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
+      [JSON.stringify({ branchId, patch })],
+    );
+    await client.query("commit");
+  } catch {
+    await client.query("rollback").catch(() => {});
+  } finally {
+    client.release();
+  }
+}
+
 async function withGuestBranch(branchId, fn) {
   const client = await appPool.connect();
   try {
@@ -725,20 +743,6 @@ async function withStaff(email, branchId, fn, options = {}) {
         revision: result?.revision ?? null,
       });
       await client.query("select pg_notify('restaurant_service', $1)", [notice]);
-    }
-    if (result?.ok !== false) {
-      await client.query("savepoint service_realtime");
-      try {
-        await client.query("set local statement_timeout = '700'");
-        await client.query(
-          "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
-          [JSON.stringify({ branchId })],
-        );
-        await client.query("set local statement_timeout = '0'");
-        await client.query("release savepoint service_realtime");
-      } catch {
-        await client.query("rollback to savepoint service_realtime");
-      }
     }
     await client.query("commit");
     return result;
@@ -1587,7 +1591,16 @@ async function act(client, email, action, payload, branchId, role, session = nul
       await client.query("select restaurant_join_tables($1, $2, $3)", [sessionId, tableId, sessionRevision]);
       sessionRevision += 1;
     }
-    return { ok: true, sessionId, orderId };
+    return {
+      ok: true,
+      sessionId,
+      orderId,
+      patch: {
+        tables: [{ id: primaryTableId, status: "occupied", sessionId }],
+        sessions: [{ id: sessionId, tableId: primaryTableId, reservationId, status: "open" }],
+        reservations: [{ id: reservationId, tableId: primaryTableId, status: "seated" }],
+      },
+    };
   }
   if (action === "openSession") {
     const tableId = Array.isArray(payload) ? payload[0] : payload;
@@ -1631,7 +1644,15 @@ async function act(client, email, action, payload, branchId, role, session = nul
        cross join lateral restaurant_add_order('order-' || s.id, 'session-' || s.id) ordered`,
       [grant.branch_id, partySize, tableId],
     )).rows[0];
-    return { ok: true, sessionId: `session-${seated.id}` };
+    const sessionId = `session-${seated.id}`;
+    return {
+      ok: true,
+      sessionId,
+      patch: {
+        tables: [{ id: tableId, status: "occupied", sessionId }],
+        sessions: [{ id: sessionId, tableId, status: "open", server: serverLabel(email) }],
+      },
+    };
   }
   if (action === "createStation") {
     const row = (await client.query(
@@ -1709,7 +1730,11 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const lines = action === "sendItems" ? (Array.isArray(payload[1]) ? payload[1] : []) : [payload[1]];
     if (!lines.length) throw new Error("item_not_in_menu");
     const order = (await client.query(
-      "select id from restaurant_orders where session_id = $1 limit 1",
+      `select o.id, s.table_id
+       from restaurant_orders o
+       join restaurant_sessions s on s.id = o.session_id
+       where o.session_id = $1
+       limit 1`,
       [sessionId],
     )).rows[0];
     if (!order) throw new Error("order_not_found");
@@ -1845,7 +1870,35 @@ async function act(client, email, action, payload, branchId, role, session = nul
     for (const row of stored) {
       if (!row.station_code) unrouted.push(row.client_key);
     }
-    return { ok: true, sent: stored.length, unrouted };
+    const stations = [...new Set(stored.map((row) => row.station_code).filter(Boolean))];
+    return {
+      ok: true,
+      sent: stored.length,
+      unrouted,
+      patch: {
+        sessions: [{ id: sessionId, tableId: order.table_id, status: "open" }],
+        orders: [{
+          id: order.id,
+          sessionId,
+          items: batch.map((row) => ({
+            id: `sent-${row.client_key}`,
+            clientKey: row.client_key,
+            name: row.item_name,
+            quantity: row.quantity,
+            price: row.line_minor / 100,
+            station: stored.find((item) => item.client_key === row.client_key)?.station_code || row.station_code,
+            status: "queued",
+          })),
+        }],
+        tickets: stations.map((station) => ({
+          id: `ticket-${order.id}-${station}`,
+          orderId: order.id,
+          sessionId,
+          station,
+          status: "queued",
+        })),
+      },
+    };
   }
   if (action === "saveDraft" || action === "holdDrafts" || action === "deleteDraft") {
     const body = payload || {};
@@ -1977,25 +2030,29 @@ async function act(client, email, action, payload, branchId, role, session = nul
         [id, status],
       )).rows[0]?.updated || 0);
     }
-    if (updated > 0) {
-      await client.query("savepoint item_transition");
-      try {
-        await recordItemTransitions(client, id, scopedStation, email);
-        const changed = (await client.query(
-          `select id from restaurant_order_items
-           where order_id = $1 and branch_id = $2 and status = $3
-             and ($4::text is null or station_code = $4)`,
-          [id, grant.branch_id, status, scopedStation],
-        )).rows;
-        for (const item of changed) {
-          await postKitchenConsumption(client, item.id, status, grant.branch_id);
-        }
-        await client.query("release savepoint item_transition");
-      } catch {
-        await client.query("rollback to savepoint item_transition");
-      }
+    const consume = [];
+    if (updated > 0 && (status === "ready" || status === "cancelled")) {
+      const changed = (await client.query(
+        `select id from restaurant_order_items
+         where order_id = $1 and branch_id = $2 and status = $3
+           and ($4::text is null or station_code = $4)`,
+        [id, grant.branch_id, status, scopedStation],
+      )).rows;
+      consume.push(...changed.map((row) => row.id));
     }
-    return { ok: true };
+    return {
+      ok: true,
+      consume,
+      patch: {
+        tickets: [{
+          id: `ticket-${id}-${scopedStation || "pass"}`,
+          orderId: id,
+          station: scopedStation || "kitchen",
+          status,
+        }],
+        orders: [{ id, itemsStatus: status, station: scopedStation }],
+      },
+    };
   }
   if (action === "confirmAffogatoHandoff") {
     if (!serviceActionAllowed(grant.role, "confirmAffogatoHandoff")) {
@@ -2904,6 +2961,8 @@ async function act(client, email, action, payload, branchId, role, session = nul
 }
 
 export async function handleNodeRequest(req, res) {
+  res.started = res.started || Date.now();
+  if (!res.defer) res.defer = () => {};
   res.reqOrigin = browserOrigin(req.headers.origin);
   if (req.method === "OPTIONS") {
     send(res, 204, {});
@@ -3585,28 +3644,41 @@ export async function handleNodeRequest(req, res) {
           if (Number(body.expectedRevision) !== current) return { ok: false, reason: "service_conflict" };
         }
         const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role, session);
-        const publishes = body.action === "seatParty"
-          || body.action === "markLeft"
-          || body.action === "setTableHold"
-          || body.action === "finalizeBill"
-          || body.action === "recordSimulatedPayment"
-          || (body.action === "setKitchenStatus" && body.payload?.[1] === "ready");
-        if (acted?.ok !== false && publishes) {
-          await client.query("savepoint publish_action");
-          try {
-            await publishFromAction(client, session, body.action, body.payload, acted);
-            await client.query("release savepoint publish_action");
-          } catch (error) {
-            await client.query("rollback to savepoint publish_action");
-            if (!String(error?.message || "").includes("branch_forbidden")) throw error;
-          }
-        }
         if (!actionNeedsFullSnapshot(body.action) && acted?.ok !== false) {
           return current == null ? acted : { ...acted, revision: current };
         }
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
       }, { notify: !quietWrite.has(body.action) });
+      const publishes = body.action === "seatParty"
+        || body.action === "markLeft"
+        || body.action === "setTableHold"
+        || body.action === "finalizeBill"
+        || body.action === "recordSimulatedPayment"
+        || (body.action === "setKitchenStatus" && body.payload?.[1] === "ready");
+      const consume = Array.isArray(result?.consume) ? result.consume : [];
+      if (result && typeof result === "object") delete result.consume;
+      if (result?.ok !== false && publishes) {
+        res.defer?.(() => withStaff(session.email, session.branchId, async (client) => {
+          await publishFromAction(client, session, body.action, body.payload, result);
+          return { ok: true };
+        }, { notify: false }).catch(() => {}));
+      }
+      if (result?.ok !== false && consume.length) {
+        const ids = consume.slice();
+        const branchId = session.branchId;
+        const status = body.action === "markServed" ? "served" : body.payload?.[1];
+        res.defer?.(() => withStaff(session.email, branchId, async (client) => {
+          for (const itemId of ids) {
+            await postKitchenConsumption(client, itemId, status, branchId);
+          }
+          return { ok: true };
+        }, { notify: false }).catch(() => {}));
+      }
+      if (result?.ok !== false && result?.patch) {
+        res.defer?.(() => broadcastServicePatch(session.branchId, result.patch));
+      }
+      if (result?.timing) result.timing.serverMs = Math.max(0, Date.now() - (res.started || Date.now()));
       send(res, result.ok === false ? 409 : 200, result);
       return;
     }
@@ -3752,7 +3824,7 @@ export async function ensureRestaurantPool() {
     const { config } = restaurantPoolConfig(process.env.RESTAURANT_DATABASE_URL);
     appPool = new pg.Pool({
       ...config,
-      max: 1,
+      max: 4,
       connectionTimeoutMillis: 4000,
       idleTimeoutMillis: 30000,
       keepAlive: true,
@@ -3832,8 +3904,11 @@ export async function handleWebRequest(request) {
   let status = 200;
   const headerBag = {};
   let payload = "";
+  const jobs = [];
   const res = {
     reqOrigin: headers.origin || "",
+    started: Date.now(),
+    defer(job) { jobs.push(job); },
     statusCode: 200,
     setHeader(name, value) { headerBag[name] = value; },
     writeHead(code, extra) {
@@ -3845,7 +3920,15 @@ export async function handleWebRequest(request) {
     on() {},
   };
   await handleNodeRequest(req, res);
-  return new Response(payload, { status, headers: headerBag });
+  const response = new Response(payload, { status, headers: headerBag });
+  deferredWork.set(response, jobs);
+  return response;
+}
+
+const deferredWork = new WeakMap();
+
+export function takeDeferredWork(response) {
+  return deferredWork.get(response) || [];
 }
 
 const direct = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
