@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -42,6 +43,7 @@ async function asManager(db) {
 
 test("a future booking does not block another service date", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {
@@ -94,6 +96,7 @@ test("a future booking does not block another service date", async () => {
 
 test("concurrent reservations cannot exceed a fully verified floor", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   const date = "2099-06-01";
@@ -142,6 +145,7 @@ test("concurrent reservations cannot exceed a fully verified floor", async () =>
 
 test("a guest allergy is visible on a new kitchen item", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {

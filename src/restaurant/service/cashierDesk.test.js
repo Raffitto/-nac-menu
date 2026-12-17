@@ -30,6 +30,13 @@ test("a paid check shows the settled total rather than the zero still due", () =
     vatMinor: 874,
     taxableMinor: 5826,
   })).toEqual({ subtotal: 58.26, vat: 8.74, total: 67 });
+  expect(settledCheckFigures({
+    finalizedAt: "2026-12-17T18:00:00.000Z",
+    total: 67,
+    outstanding: 0,
+    vatMinor: 787,
+    taxableMinor: 5243,
+  })).toEqual({ subtotal: 52.43, vat: 7.87, total: 60.3 });
   expect(settledCheckFigures({ finalizedAt: null, total: 67, outstanding: 67 })).toBeNull();
 });
 

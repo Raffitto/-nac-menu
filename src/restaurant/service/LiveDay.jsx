@@ -17,6 +17,12 @@ function onRiyadhDay(iso, today) {
   return Boolean(iso) && riyadhDate(iso) === today;
 }
 
+function stockAmount(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return value;
+  return String(Math.round(number * 100) / 100);
+}
+
 function sar(minor) {
   if (!Number.isInteger(minor)) return "Not recorded";
   return `${(minor / 100).toFixed(2)} SAR`;
@@ -50,12 +56,19 @@ export function liveDayFigures(state, stockLines, now = new Date()) {
     mix.set(key, current);
   });
   const adjustments = (state?.adjustments || []).filter((row) => onRiyadhDay(row.createdAt, today));
+  const lineAmount = (row) => {
+    if (Number.isFinite(row.amount)) return row.amount;
+    const item = (state?.orders || []).flatMap((order) => order.items || []).find((line) => line.id === row.itemId);
+    const price = Number(item?.linePrice ?? item?.price);
+    return Number.isFinite(price) ? price : null;
+  };
   const kindTotal = (kind) => {
     const rows = adjustments.filter((row) => row.kind === kind);
-    const known = rows.every((row) => Number.isFinite(row.amount));
+    const amounts = rows.map(lineAmount);
+    const known = amounts.every((value) => Number.isFinite(value));
     return {
       count: rows.length,
-      amount: rows.length === 0 ? 0 : (known ? rows.reduce((sum, row) => sum + row.amount, 0) : null),
+      amount: rows.length === 0 ? 0 : (known ? amounts.reduce((sum, value) => sum + value, 0) : null),
     };
   };
   const refunds = (state?.drawer || []).filter((row) => row.kind === "refund" && onRiyadhDay(row.created_at || row.createdAt, today));
@@ -147,7 +160,7 @@ export default function LiveDay({ state, stockLines }) {
           <ul>
             {day.low.map((line) => (
               <li key={`${line.ingredientId}:${line.unit}`}>
-                {line.name || line.ingredientId}: {line.onHand} {line.unit}{line.negative ? " · Negative" : " · Low"}
+                {line.name || line.ingredientId}: {stockAmount(line.onHand)} {line.unit}{line.negative ? " · Negative" : " · Low"}
               </li>
             ))}
           </ul>
@@ -183,7 +196,7 @@ export default function LiveDay({ state, stockLines }) {
         {day.stockLoaded && day.consumed.length > 0 && (
           <ul>
             {day.consumed.map((line) => (
-              <li key={`${line.ingredientId}:${line.unit}`}>{line.name || line.ingredientId}: {line.consumedToday} {line.unit}</li>
+              <li key={`${line.ingredientId}:${line.unit}`}>{line.name || line.ingredientId}: {stockAmount(line.consumedToday)} {line.unit}</li>
             ))}
           </ul>
         )}

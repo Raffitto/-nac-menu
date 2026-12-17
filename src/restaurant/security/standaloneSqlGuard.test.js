@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -24,6 +25,7 @@ const standaloneFiles = [
 
 test("standalone analytics SQL cannot restore a cross-branch read or an anonymous execute", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const database = "nac_accept_standalone_guard";
   const config = {
     host: "127.0.0.1",

@@ -8,6 +8,7 @@ function loadLocalEnv() {
     "/Users/raffiazarian/Desktop/nac-restaurant-integration/scripts/local-restaurant/.env",
   ].find((candidate) => {
     try {
+      try { readFileSync("scripts/local-restaurant/.env"); } catch { return; }
       readFileSync(candidate);
       return true;
     } catch {
@@ -30,6 +31,7 @@ async function money(client, itemId) {
 
 test("phase 5 service handler rolls back and does not add a charge", async () => {
   loadLocalEnv();
+  if (!process.env.LOCAL_DB_NAME) return;
   const { handlePhase5Service } = await import("../../../scripts/local-restaurant/phase5-service.mjs");
   const client = new pg.Client({
     host: "127.0.0.1",

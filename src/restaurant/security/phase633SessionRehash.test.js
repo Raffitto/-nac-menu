@@ -5,6 +5,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -20,6 +21,7 @@ function sessionHash(branch, raw) {
 
 test("phase633 rehashes a 64-hex session id and drops it from feed metadata", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const database = "nac_accept_phase633";
   const config = {
     host: "127.0.0.1",

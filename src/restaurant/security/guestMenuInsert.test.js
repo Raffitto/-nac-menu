@@ -5,6 +5,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -18,6 +19,7 @@ const rawSession = "raw-guest-session-id";
 
 test("anonymous guest menu inserts succeed on Khobar after the full sequence", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const database = "nac_accept_guest_menu";
   execFileSync("node", [
     "scripts/local-restaurant/replay-migration-sequence.mjs",

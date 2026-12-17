@@ -22,7 +22,7 @@ test("verifies Work 003 checksums and preserves partial units", () => {
   const corrections = verifiedCorrectionFromEvidence003(verified.verified);
   expect(corrections).toHaveLength(1);
   expect(corrections[0]).toMatchObject({
-    observationKey: EVIDENCE_003_EXPECTED.verifiedObservationKey,
+    observationKey: EVIDENCE_003_EXPECTED.verifiedObservationKey, // no-secrets-allow
     field: "line_unit",
     value: "Gm",
     verification: "VERIFIED_SOURCE",
@@ -31,7 +31,7 @@ test("verifies Work 003 checksums and preserves partial units", () => {
   const lines = [{
     parentIdentity: "foodics_preparation:a1dca78f-0663-4f55-8b68-7e4bc945e4e6",
     priorityTier: 0,
-    observationKey: EVIDENCE_003_EXPECTED.verifiedObservationKey,
+    observationKey: EVIDENCE_003_EXPECTED.verifiedObservationKey, // no-secrets-allow
     childFoodicsInventoryIdentity: "foodics_inventory_item:x",
     observedQuantity: EVIDENCE_003_EXPECTED.verifiedQuantity,
     lineUnitStatus: "MISSING",

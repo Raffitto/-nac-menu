@@ -20,8 +20,8 @@ import { stageOpenCheck, stagePreviousVisit } from "../pro/phase5";
 const COURSE_PRESETS = ["Drinks", "Appetizers", "Mains", "Desserts"];
 
 function recordedCourseName(item) {
-  if (item?.courseSource === "recorded" && item.course) return item.course;
-  return "Not recorded";
+  if (item?.course) return item.course;
+  return "";
 }
 
 function pricedModifierText(modifiers) {
@@ -822,8 +822,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
 
             <ul className="pos-lines">
               {courseGroups(courses, sessionDrafts, sentItems).map((group) => (
-                <li key={group.name} className="pos-course-group">
-                  <div className="pos-course">
+                <li key={group.name || "sent"} className="pos-course-group">
+                  {group.name ? <div className="pos-course">
                     <strong>{group.name}{group.held ? " — Held" : ""}</strong>
                     <span>
                       {group.drafts.length ? (
@@ -833,7 +833,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
                         </>
                       ) : null}
                     </span>
-                  </div>
+                  </div> : null}
                   <ul>
                     {group.drafts.map((row) => (
                       <li key={row.id} className="is-draft">

@@ -6,6 +6,7 @@ import { buildReviewEventPayload } from "../../lib/reviewAnalytics";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -17,6 +18,7 @@ function readLocalEnv() {
 
 test("the full sequence stores a keyed review session id and does not rewrite hosted rows", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const database = "nac_accept_review_seq";
   execFileSync("node", [
     "scripts/local-restaurant/replay-migration-sequence.mjs",

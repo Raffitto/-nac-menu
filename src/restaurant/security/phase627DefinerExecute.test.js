@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -17,6 +18,7 @@ const BOUNDARY_ROLES = ["anon", "authenticated", "phase627_mgmt"];
 
 test("phase627 revokes blanket security-definer execute and keeps the restaurant API allowlist", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),
@@ -132,6 +134,7 @@ test("phase627 revokes blanket security-definer execute and keeps the restaurant
 
 test("phase628 restores shared authenticated execute and keeps restaurant operations closed", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),

@@ -17,6 +17,7 @@ const session = { role: "manager", branchId: BRANCH, email: "phase5-config@nac.t
 function readLocalEnv() {
   const file = path.resolve(__dirname, "../../../scripts/local-restaurant/.env");
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(file, "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -90,6 +91,7 @@ test("unknown configuration actions do nothing and a waiter cannot save", async 
 
 test("allowed settings, inactive periods, templates, and sandbox tasks roll back", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const client = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),

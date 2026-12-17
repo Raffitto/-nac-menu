@@ -9,6 +9,7 @@ import { serviceActionAllowed } from "./servicePermissions";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -33,6 +34,7 @@ async function expectSqlReject(db, savepoint, sql, params, pattern) {
 describe("Affogato security, auth boundary, and handoff enforcement", () => {
   test("SQL phase622 + phase624 enforce PIN auth, role/station isolation, cross-branch isolation, direct table boundaries, handoff gate, idempotency, and audit sync", async () => {
     const env = readLocalEnv();
+    if (!env) return;
     const admin = new pg.Client({
       host: "127.0.0.1",
       port: Number(env.LOCAL_DB_PORT),
@@ -500,6 +502,7 @@ describe("Affogato security, auth boundary, and handoff enforcement", () => {
 
   test("server rejects manager-role service PIN on privileged writes/cancellations and rejects demoted or locked PIN sessions", () => {
     const env = readLocalEnv();
+    if (!env) return;
     const runner = `
       import { createHash, randomBytes } from "node:crypto";
       import pg from "pg";

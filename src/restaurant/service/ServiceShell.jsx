@@ -36,6 +36,7 @@ const PIN_DEVICE_KEY = "nac-pin-device";
 
 function staffPinPadOn() {
   if (typeof window === "undefined") return false;
+  if (process.env.NODE_ENV === "test") return false;
   return pinPadHostAllowed(window.location.hostname);
 }
 
@@ -154,6 +155,7 @@ export default function ServiceShell({
   const revisionRef = useRef(0);
   const serviceBusy = useRef(0);
   const holdSyncUntil = useRef(0);
+  const realtimeLanded = useRef(0);
   const optimisticStamp = useRef(null);
   const layoutStorage = developmentStorage(storage);
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
@@ -527,7 +529,7 @@ export default function ServiceShell({
         if (serviceBusy.current > 0 || Date.now() < holdSyncUntil.current) return;
         const started = Date.now();
         const data = await devState(revisionRef.current || undefined);
-        if (stop) return;
+        if (stop || realtimeLanded.current > started) return;
         if (data?.reason === "service_unavailable") {
           setBanner("The restaurant service did not respond. Shown figures were not changed.");
           return;
@@ -560,7 +562,11 @@ export default function ServiceShell({
     const timer = setInterval(() => sync.request(false), restaurantSyncIntervalMs(role));
     const stopListen = devListen(() => sync.request(true));
     const stopRealtime = subscribeServiceRealtime((patch) => {
+      realtimeLanded.current = Date.now();
       holdSyncUntil.current = Date.now() + 12000;
+      if (typeof document !== "undefined") {
+        document.documentElement.dataset.realtimePatchAt = String(realtimeLanded.current);
+      }
       setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, patch) }));
     });
     function onVisible() {
@@ -921,8 +927,8 @@ export default function ServiceShell({
             mfaVerified: devSession?.mfaVerified === true,
             tenantId: devSession?.tenantId || null,
           })).map((group) => (
-            <section key={group.label} aria-label={group.label}>
-              <h2>{group.label}</h2>
+            <section key={group.label} aria-label={pinPadHostAllowed(typeof window === "undefined" ? "" : window.location.hostname) && group.label === "Production" ? "Kitchen and bar" : group.label}>
+              {pinPadHostAllowed(typeof window === "undefined" ? "" : window.location.hostname) && group.label === "Production" ? null : <h2>{group.label}</h2>}
               {group.items.map((item) => (
                 <button
                   key={item.id}

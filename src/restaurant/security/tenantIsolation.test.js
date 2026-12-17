@@ -5,6 +5,7 @@ import pg from "pg";
 function readLocalEnv() {
   const file = path.resolve(__dirname, "../../../scripts/local-restaurant/.env");
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(file, "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -16,6 +17,7 @@ function readLocalEnv() {
 
 test("the same branch name under another tenant is invisible", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const api = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),

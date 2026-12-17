@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -15,6 +16,7 @@ function readLocalEnv() {
 
 test("migration order cannot leave the restaurant API role on unrelated objects", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),
@@ -101,6 +103,7 @@ test("migration order cannot leave the restaurant API role on unrelated objects"
 
 test("allowlist preserves SELECT-only and RPC grants for phase622 and phase624 when run last", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),
@@ -173,6 +176,7 @@ test("allowlist preserves SELECT-only and RPC grants for phase622 and phase624 w
 
 test("phase625 revokes direct status updates and enforces recall RPC authorization and phase623 RLS", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),

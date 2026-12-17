@@ -6,7 +6,11 @@ import { restaurantApiBase } from "./endpoint";
 export const SERVICE_REALTIME_TOPIC = "nac-khobar-service";
 
 function patchFrom(message) {
-  return message?.patch || message?.payload?.patch || message?.payload?.payload?.patch || null;
+  const layers = [message, message?.payload, message?.payload?.payload, message?.payload?.record];
+  for (const layer of layers) {
+    if (layer?.patch && typeof layer.patch === "object") return layer.patch;
+  }
+  return null;
 }
 
 /** Subscribe to the staging project, not the menu project's realtime socket. */
@@ -29,6 +33,7 @@ export function subscribeServiceRealtime(onPatch) {
           config: { broadcast: { self: false } },
         });
         const deliver = (message) => {
+          if (typeof document !== "undefined") document.documentElement.dataset.realtimeHeard = "1";
           const patch = patchFrom(message);
           if (patch) onPatch(patch);
         };

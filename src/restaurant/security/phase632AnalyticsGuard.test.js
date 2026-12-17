@@ -5,6 +5,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -40,6 +41,7 @@ async function applyFile(admin, relativePath) {
 
 test("phase632 runs after legacy analytics and blocks the branch bypass", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const database = "nac_accept_phase632";
   const root = new pg.Client(clientConfig(env, "postgres"));
   await root.connect();

@@ -99,6 +99,7 @@ const GRANT_ROLE = Object.freeze({
   cashier: "cashier",
   supervisor: "supervisor",
   manager: "manager",
+  administrator: "administrator",
 });
 
 export function grantRoleForService(role) {

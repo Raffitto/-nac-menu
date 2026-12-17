@@ -45,18 +45,27 @@ export function includedVatLabel(gross) {
   return `incl. VAT 15%: ${vat.toFixed(2)} SAR`;
 }
 
-/** Paid checks keep the settled total. The amount still due is zero after payment. */
+/** Paid checks show the net that was actually taken, after discount. */
 export function settledCheckFigures(bill) {
   if (!bill?.finalizedAt) return null;
-  const total = Number.isFinite(bill.total)
-    ? bill.total
-    : (Number.isInteger(bill.grossMinor) ? bill.grossMinor / 100 : null);
-  if (!Number.isFinite(total) || total <= 0) return { subtotal: null, vat: null, total: null };
-  const vat = Number.isInteger(bill.vatMinor) && bill.vatMinor > 0 ? bill.vatMinor / 100 : includedVatMajor(total);
-  const subtotal = Number.isInteger(bill.taxableMinor) && bill.taxableMinor > 0
-    ? bill.taxableMinor / 100
-    : (vat == null ? null : Math.round((total - vat) * 100) / 100);
-  return { subtotal, vat, total };
+  const vat = Number.isInteger(bill.vatMinor) && bill.vatMinor > 0 ? bill.vatMinor / 100 : null;
+  const subtotal = Number.isInteger(bill.taxableMinor) && bill.taxableMinor > 0 ? bill.taxableMinor / 100 : null;
+  const net = subtotal != null && vat != null
+    ? Math.round((subtotal + vat) * 100) / 100
+    : (Number.isFinite(bill.total) ? bill.total : (Number.isInteger(bill.grossMinor) ? bill.grossMinor / 100 : null));
+  if (!Number.isFinite(net) || net <= 0) return { subtotal: null, vat: null, total: null };
+  const settledVat = vat != null ? vat : includedVatMajor(net);
+  const settledSubtotal = subtotal != null
+    ? subtotal
+    : (settledVat == null ? null : Math.round((net - settledVat) * 100) / 100);
+  return { subtotal: settledSubtotal, vat: settledVat, total: net };
+}
+
+export function paidAmountLabel(value) {
+  if (!Number.isFinite(value)) return null;
+  const rounded = Math.round(value * 100) / 100;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+  return `${text} SAR`;
 }
 
 export function adjustmentAmount(raw) {

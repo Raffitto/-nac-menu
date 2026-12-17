@@ -27,7 +27,7 @@ export default function ServiceFloor({
       const service = serviceFor(state, table);
       const session = (state.sessions || []).find((row) => row.status === "open" && (row.tableId === service?.id || row.id === service?.sessionId));
       const reservation = service ? reservationByTable(state, service.id) : null;
-      const minutes = minutesSeated(session?.seatedAt);
+      const minutes = minutesSeated(session?.seatedAt || reservation?.seatedAt || session?.openedAt);
       return {
         id: service?.id || table.id,
         label: String(table.label),
@@ -57,7 +57,7 @@ export default function ServiceFloor({
             data-status={card.status}
             data-section={card.section}
             aria-pressed={card.label === selectedLabel}
-            aria-label={`Table ${card.label}. ${card.status === "open" ? "Open" : card.status === "cleaning" ? "Cleaning" : card.status}. ${card.seats == null ? "Seats not verified" : `${card.seats} seats`}. ${card.covers} guests. ${card.minutes == null ? "Not seated" : `${card.minutes} minutes`}`}
+            aria-label={`Table ${card.label}. ${card.status === "open" ? "Open" : card.status === "cleaning" ? "Cleaning" : card.status}. ${card.seats == null ? "Seats not verified" : `${card.seats} seats`}. ${card.covers} guests. ${card.minutes == null ? (card.status === "occupied" || card.status === "assigned" ? "Seated" : "Open") : `${card.minutes} minutes`}`}
             style={{ borderTopColor: card.border }}
             onClick={() => onSelect(card.label)}
           >

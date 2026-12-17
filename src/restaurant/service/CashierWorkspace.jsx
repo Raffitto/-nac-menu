@@ -5,6 +5,7 @@ import {
   canSubmitPayment,
   adjustmentAmount,
   includedVatLabel,
+  paidAmountLabel,
   settledCheckFigures,
   keypadDigit,
   minorToAmount,
@@ -323,7 +324,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   }
 
   const settled = settledCheckFigures(bill);
-  const totalLabel = money(settled?.total != null ? settled.total : (Number.isFinite(dueMajor) ? dueMajor : bill?.total));
+  const shownTotal = settled?.total != null ? settled.total : (Number.isFinite(dueMajor) ? dueMajor : (Number.isFinite(bill?.total) ? bill.total : null));
+  const totalLabel = paidAmountLabel(shownTotal);
   const ticket = (
     <aside className="csh-ticket" aria-label="Bill ticket">
       <header className="csh-ticket-head">
@@ -337,7 +339,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             <span>{item.quantity || 1} × {item.name}</span>
             <span>{billLineMark(item)}</span>
             <span>{item.status === "cancelled" ? "Voided" : money(item.price)}</span>
-            {item.status !== "cancelled" && bill && (
+            {item.status !== "cancelled" && bill && !bill.finalizedAt && (
               <button type="button" onClick={() => askManager("voidItem", {
                 billId: bill.id,
                 itemId: item.id,
@@ -359,19 +361,19 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
         {bill?.amountProvenance === "reconstructed" && bill.amountLimitation && <p>{bill.amountLimitation}</p>}
         {settled ? (
           <>
-            <p>Subtotal {money(settled.subtotal)}</p>
+            {paidAmountLabel(settled.subtotal) ? <p>Subtotal {paidAmountLabel(settled.subtotal)}</p> : null}
             <p>{settled.vat == null ? "VAT not recorded" : `incl. VAT 15%: ${settled.vat.toFixed(2)} SAR`}</p>
-            <p className="csh-total-label">TOTAL {money(settled.total)}</p>
+            {totalLabel ? <p className="csh-total-label">TOTAL {totalLabel}</p> : null}
           </>
         ) : (
           <>
-            <p className="csh-total-label">TOTAL {totalLabel}</p>
+            {totalLabel ? <p className="csh-total-label">TOTAL {totalLabel}</p> : null}
             {includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)
               ? <p>{includedVatLabel(Number.isFinite(dueMajor) ? dueMajor : bill?.total)}</p>
               : null}
           </>
         )}
-        {view === "bill" && (
+        {view === "bill" && !bill?.finalizedAt && (
           <button type="button" className="csh-total" onClick={() => openPay("balance")}>PAY</button>
         )}
       </footer>
@@ -448,7 +450,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               return (
                 <li key={row.id}>
                   <button type="button" onClick={() => { setSelectedId(row.sessionId); setView("bill"); }}>
-                    Table {table?.label || "—"} · {money(row.total)} · Paid
+                    Table {table?.label || "—"} · {paidAmountLabel(settledCheckFigures(row)?.total ?? row.total) || "Paid"} · Paid
                   </button>
                 </li>
               );
@@ -487,13 +489,13 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                   <button type="button" disabled={!bill || (!discount.permitted && role !== "cashier" && role !== "manager")} onClick={() => openAdjust("discount")}><ToolIcon d={TOOLS.discount} />Discount</button>
                   <button type="button" disabled={!bill} onClick={() => openAdjust("refund")}><ToolIcon d={TOOLS.void} />Refund</button>
                   <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
-                  <button type="button" onClick={() => openPay("balance")}>Pay</button>
+                  <button type="button" disabled={Boolean(bill?.finalizedAt)} onClick={() => openPay("balance")}>Pay</button>
                   <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><ToolIcon d={TOOLS.more} />More</button>
                 </div>
                 {moreOpen && (
                   <div className="csh-tools" role="menu" aria-label="More check actions">
-                    <button type="button" disabled={!bill} onClick={() => {
-                      if (!bill) return;
+                    <button type="button" disabled={!bill || Boolean(bill.finalizedAt)} onClick={() => {
+                      if (!bill || bill.finalizedAt) return;
                       const line = (order?.items || []).find((item) => item.status !== "cancelled");
                       if (!line) {
                         setNotice("There is no open line to void.");

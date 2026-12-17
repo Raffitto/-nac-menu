@@ -341,7 +341,8 @@ begin
   if p_kind in ('discount', 'void', 'complimentary') then
     select exists (
       select 1 from public.restaurant_staff_grants g
-      where lower(g.email) = lower(actor) and g.branch_id = bill.branch_id and g.role in ('manager', 'administrator')
+      where g.branch_id = bill.branch_id and g.revoked_at is null and g.role in ('manager', 'administrator')
+        and (lower(g.email) = lower(actor) or lower(split_part(g.email, '@', 1)) = lower(actor))
     ) into allowed;
     if not allowed then raise exception 'role_forbidden'; end if;
   elsif p_kind in ('discount_request', 'split') then
@@ -423,12 +424,14 @@ begin
   if nullif(trim(coalesce(p_reason, '')), '') is null then raise exception 'reason_required'; end if;
   select count(*) into unknown_roles
   from public.restaurant_staff_grants g
-  where lower(g.email) = lower(actor) and g.branch_id = branch and g.revoked_at is null
+  where g.branch_id = branch and g.revoked_at is null
+    and (lower(g.email) = lower(actor) or lower(split_part(g.email, '@', 1)) = lower(actor))
     and g.role not in ('host', 'waiter', 'kitchen', 'cashier', 'manager', 'administrator', 'supervisor', 'food_runner', 'barista', 'beverage_runner', 'cleaner', 'maintenance');
   if unknown_roles > 0 then raise exception 'grant_conflict'; end if;
   select count(distinct g.role) into financial_roles
   from public.restaurant_staff_grants g
-  where lower(g.email) = lower(actor) and g.branch_id = branch and g.revoked_at is null
+  where g.branch_id = branch and g.revoked_at is null
+    and (lower(g.email) = lower(actor) or lower(split_part(g.email, '@', 1)) = lower(actor))
     and g.role in ('cashier', 'manager', 'administrator');
   if financial_roles = 0 then raise exception 'role_forbidden'; end if;
   if p_kind = 'refund' then

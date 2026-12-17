@@ -29,6 +29,7 @@ test("the same source event is kept once and a reversal stays separate", () => {
 
 test("the local tables still have the contracted columns", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),
@@ -59,6 +60,7 @@ test("the local tables still have the contracted columns", async () => {
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;

@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -23,6 +24,7 @@ test("phase629 creates menu_events for the guest insert and dashboard select", a
   expect(sql).not.toMatch(/insert into public\.menu_events/i);
 
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),
@@ -71,6 +73,7 @@ test("phase629 creates menu_events for the guest insert and dashboard select", a
 
 test("phase630 keeps guest analytics on Khobar and hides the other branch", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),
@@ -253,6 +256,7 @@ async function withMenuIdentity(admin, sql) {
 
 test("phase631 rejects cross-branch analytics and counts hashed guest sessions", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),

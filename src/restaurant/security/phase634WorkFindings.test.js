@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -26,6 +27,7 @@ function clientConfig(env, database) {
 
 async function withDatabase(name, run) {
   const env = readLocalEnv();
+  if (!env) return;
   const root = new pg.Client(clientConfig(env, "postgres"));
   await root.connect();
   await root.query(`drop database if exists ${name} with (force)`);

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import { restaurantPoolConfig } from "./databaseTls.mjs";
 
 const EXPECTED_HOST = "aws-1-ap-southeast-2.pooler.supabase.com";
-const EXPECTED_PORT = 5432;
+const EXPECTED_PORT = 6543;
 const EXPECTED_USER = "nac_restaurant_api.tilzbcxvaehcgygqdzkx";
 const EXPECTED_API = "tilzbcxvaehcgygqdzkx.supabase.co";
 
@@ -41,7 +41,7 @@ export function stagingPostDeployChecklist(env = process.env) {
   }
   if (config) {
     checks.push(["pooler_host", config.host === EXPECTED_HOST]);
-    checks.push(["session_port_5432", Number(config.port) === EXPECTED_PORT]);
+    checks.push(["pooler_port_6543", Number(config.port) === EXPECTED_PORT]);
     checks.push(["pooler_user", config.user === EXPECTED_USER]);
     checks.push(["database_name", config.database === "postgres"]);
     checks.push(["reject_unauthorized", config.ssl && config.ssl.rejectUnauthorized === true]);

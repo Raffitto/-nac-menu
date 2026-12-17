@@ -48,16 +48,16 @@ begin
   if nullif(trim(coalesce(p_reason, '')), '') is null then raise exception 'reason_required'; end if;
   select count(*) into unknown_roles
   from public.restaurant_staff_grants g
-  where lower(g.email) = lower(actor)
-    and g.branch_id = branch
+  where g.branch_id = branch
     and g.revoked_at is null
+    and (lower(g.email) = lower(actor) or lower(split_part(g.email, '@', 1)) = lower(actor))
     and g.role not in ('host', 'waiter', 'kitchen', 'cashier', 'manager', 'administrator', 'supervisor', 'food_runner', 'barista', 'beverage_runner', 'cleaner', 'maintenance');
   if unknown_roles > 0 then raise exception 'grant_conflict'; end if;
   select count(distinct g.role) into financial_roles
   from public.restaurant_staff_grants g
-  where lower(g.email) = lower(actor)
-    and g.branch_id = branch
+  where g.branch_id = branch
     and g.revoked_at is null
+    and (lower(g.email) = lower(actor) or lower(split_part(g.email, '@', 1)) = lower(actor))
     and g.role in ('cashier', 'manager', 'administrator');
   if financial_roles = 0 then raise exception 'role_forbidden'; end if;
   if request_key is null then raise exception 'idempotency_key_required'; end if;

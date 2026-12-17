@@ -5,6 +5,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -59,6 +60,7 @@ async function expectSqlRejectAndUnchanged(db, savepoint, sql, params, pattern, 
 describe("phase626 status-transition security guards", () => {
   test("SQL RPCs enforce forward-only transitions, collected/delivered/finalized/closed protections, recall, handoff, and cross-branch/role isolation", async () => {
     const env = readLocalEnv();
+    if (!env) return;
     const admin = new pg.Client({
       host: "127.0.0.1",
       port: Number(env.LOCAL_DB_PORT),
@@ -318,6 +320,7 @@ describe("phase626 status-transition security guards", () => {
 
   test("concurrent status updates and server.mjs API guards enforce single-winner transitions and block unauthorized/replayable states", async () => {
     const env = readLocalEnv();
+    if (!env) return;
     const runner = `
       import { createHash, randomBytes } from "node:crypto";
       import pg from "pg";

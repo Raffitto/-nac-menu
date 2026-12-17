@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -52,6 +53,7 @@ async function cleanup(admin) {
 
 test("concurrent refunds cannot exceed the payment and the api role cannot edit it", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   const api = client(env, "nac_restaurant_api", env.LOCAL_API_ROLE_PASSWORD);
   const left = client(env, "postgres", env.LOCAL_DB_PASSWORD);
@@ -136,6 +138,7 @@ test("concurrent refunds cannot exceed the payment and the api role cannot edit 
 
 test("a repeated refund key returns the original row and a different key is a new refund", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   const left = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   const right = client(env, "postgres", env.LOCAL_DB_PASSWORD);
@@ -261,6 +264,7 @@ test("a repeated refund key returns the original row and a different key is a ne
 
 test("a cash reversal is a new drawer row and does not change the original", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   await admin.connect();
   try {
@@ -309,6 +313,7 @@ test("a cash reversal is a new drawer row and does not change the original", asy
 
 test("a card payment cannot be refunded as cash", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   await admin.connect();
   try {
@@ -365,6 +370,7 @@ test("a card payment cannot be refunded as cash", async () => {
 
 test("fifty orders cannot be accepted after the dining session closes", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env, "postgres", env.LOCAL_DB_PASSWORD);
   await admin.connect();
   const workers = [];

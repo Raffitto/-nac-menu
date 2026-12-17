@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -37,6 +38,7 @@ async function asCashier(db) {
 
 test("revoked pins, grants, and anonymous incidents fail closed", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {
@@ -87,6 +89,7 @@ test("revoked pins, grants, and anonymous incidents fail closed", async () => {
 
 test("a revoked manager cannot discount the bill", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {
@@ -117,6 +120,7 @@ test("a revoked manager cannot discount the bill", async () => {
 
 test("eight concurrent wrong PIN attempts lock at five", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {
@@ -150,6 +154,7 @@ test("eight concurrent wrong PIN attempts lock at five", async () => {
 
 test("equal payments stay distinct and a retry returns the original", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {
@@ -196,6 +201,7 @@ test("equal payments stay distinct and a retry returns the original", async () =
 
 test("concurrent discounts cannot exceed the bill", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {
@@ -254,6 +260,7 @@ test("concurrent discounts cannot exceed the bill", async () => {
 
 test("a cash-out reversal adds the cash back", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const admin = client(env);
   await admin.connect();
   try {

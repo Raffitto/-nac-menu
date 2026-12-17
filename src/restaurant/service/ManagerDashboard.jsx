@@ -8,6 +8,12 @@ function metric(label, value) {
   return { label, value: Number.isFinite(value) ? value : 0 };
 }
 
+function stockAmount(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return value;
+  return String(Math.round(number * 100) / 100);
+}
+
 export default function ManagerDashboard({
   restaurant,
   orderMenu = [],
@@ -90,7 +96,7 @@ export default function ManagerDashboard({
           <ul>
             {stockLines.map((line) => (
               <li key={`${line.ingredientId}:${line.unit}`}>
-                {line.name || line.ingredientId}: {line.before != null ? `${line.before} → ` : ""}{line.onHand} {line.unit}
+                {line.name || line.ingredientId}: {line.before != null ? `${stockAmount(line.before)} → ` : ""}{stockAmount(line.onHand)} {line.unit}
                 {line.moved ? `, last ${line.kind} ${line.moved} ${line.unit}` : ""}
                 {line.negative ? " · Negative" : ""}
                 {line.low ? ` · Low, below ${line.lowBelow || "par"}` : ""}

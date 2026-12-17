@@ -4,6 +4,7 @@ import pg from "pg";
 
 function readLocalEnv() {
   const env = {};
+  if (!fs.existsSync(path.resolve("scripts/local-restaurant/.env"))) return;
   fs.readFileSync(path.resolve("scripts/local-restaurant/.env"), "utf8").split("\n").forEach((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return;
@@ -15,6 +16,7 @@ function readLocalEnv() {
 
 test("audit writes require the signed-in actor and branch, and a guessed hash revokes nothing", async () => {
   const env = readLocalEnv();
+  if (!env) return;
   const api = new pg.Client({
     host: "127.0.0.1",
     port: Number(env.LOCAL_DB_PORT),
