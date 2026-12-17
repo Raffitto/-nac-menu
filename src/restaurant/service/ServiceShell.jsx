@@ -153,6 +153,7 @@ export default function ServiceShell({
   const [serviceLoaded, setServiceLoaded] = useState(false);
   const revisionRef = useRef(0);
   const serviceBusy = useRef(0);
+  const holdSyncUntil = useRef(0);
   const layoutStorage = developmentStorage(storage);
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
 
@@ -255,6 +256,7 @@ export default function ServiceShell({
         if (result?.state) {
           setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
         } else if (result?.ok === true && result?.patch) {
+          holdSyncUntil.current = Date.now() + 12000;
           setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, result.patch), menu: prev.menu }));
         } else if (result?.ok === true && action === "settleSimulatedCheck") {
           const sessionId = payload?.sessionId;
@@ -506,6 +508,7 @@ export default function ServiceShell({
     const sync = createRestaurantSync({
       isHidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
       pull: async () => {
+        if (serviceBusy.current > 0 || Date.now() < holdSyncUntil.current) return;
         const started = Date.now();
         const data = await devState(revisionRef.current || undefined);
         if (stop) return;
@@ -541,6 +544,7 @@ export default function ServiceShell({
     const timer = setInterval(() => sync.request(false), restaurantSyncIntervalMs(role));
     const stopListen = devListen(() => sync.request(true));
     const stopRealtime = subscribeServiceRealtime((patch) => {
+      holdSyncUntil.current = Date.now() + 12000;
       setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, patch) }));
     });
     function onVisible() {

@@ -16,6 +16,7 @@ export function applyServicePatch(state, patch) {
   if (patch.tables) next.tables = mergeById(state.tables, patch.tables);
   if (patch.sessions) next.sessions = mergeById(state.sessions, patch.sessions);
   if (patch.reservations) next.reservations = mergeById(state.reservations, patch.reservations);
+  if (patch.guests) next.guests = mergeById(state.guests, patch.guests);
   if (patch.tickets) next.tickets = mergeById(state.tickets, patch.tickets);
   if (patch.orders) {
     const orders = (state.orders || []).map((order) => ({ ...order, items: [...(order.items || [])] }));

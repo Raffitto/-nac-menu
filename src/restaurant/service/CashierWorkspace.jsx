@@ -69,6 +69,19 @@ function checkLabel(orderId) {
   return tail ? `Check ${tail}` : "No order yet";
 }
 
+function refundPayload(bill, selected, state) {
+  const payment = (state.payments || []).find((row) => row.billId === bill.id);
+  return {
+    billId: bill.id,
+    sessionId: selected?.id,
+    paymentId: payment?.id || null,
+    amount: 5,
+    tender: "card",
+    reason: "Simulated refund",
+    idempotencyKey: payment?.id ? `refund:${payment.id}` : `refund:${bill.id}`,
+  };
+}
+
 function ToolIcon({ d }) {
   return (
     <svg className="csh-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -110,7 +123,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const [allocations, setAllocations] = useState([]);
   const payLock = useRef(false);
   const openSessions = state.sessions.filter((row) => row.status === "open");
-  const selected = openSessions.find((row) => row.id === selectedId) || null;
+  const selected = (state.sessions || []).find((row) => row.id === selectedId) || null;
   const order = selected ? state.orders.find((row) => row.sessionId === selected.id) : null;
   const sessionBills = selected ? state.bills.filter((row) => row.sessionId === selected.id) : [];
   const rounds = sessionBills.filter((row) => !row.partId || String(row.partId).startsWith("round:"));
@@ -357,8 +370,42 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     </aside>
   );
 
+  const paidChecks = (state.bills || [])
+    .filter((row) => row.finalizedAt)
+    .slice()
+    .sort((a, b) => String(b.finalizedAt).localeCompare(String(a.finalizedAt)))
+    .slice(0, 30);
+  const paidSession = (sessionId) => (state.sessions || []).find((row) => row.id === sessionId);
+  const paidTable = (session) => session && (state.tables || []).find((row) => row.id === session.tableId);
+
   return (
     <div className="csh" data-view={view}>
+      <nav className="csh-bottom" aria-label="Register">
+        <button type="button" aria-current={view === "bill" ? "page" : undefined} onClick={() => setView(selected ? "bill" : "floor")}>Home</button>
+        <button type="button" aria-current={view === "orders" ? "page" : undefined} onClick={() => setView("orders")}>Orders</button>
+        <button type="button" aria-current={view === "floor" ? "page" : undefined} onClick={() => setView("floor")}>Tables</button>
+        <button type="button" onClick={() => setView("floor")}>+ New</button>
+      </nav>
+      {view === "orders" && (
+        <section className="csh-orders" aria-label="Paid checks">
+          <h2>Paid checks</h2>
+          {notice && <p role="status">{notice}</p>}
+          {paidChecks.length === 0 && <p>No paid checks on this branch yet.</p>}
+          <ul>
+            {paidChecks.map((row) => {
+              const session = paidSession(row.sessionId);
+              const table = paidTable(session);
+              return (
+                <li key={row.id}>
+                  <button type="button" onClick={() => { setSelectedId(row.sessionId); setView("bill"); }}>
+                    Table {table?.label || "—"} · {money(row.total)} · Paid
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {view === "floor" && (
         <section className="desk-floor" aria-label="Restaurant floor">
           {notice && <p role="status">{notice}</p>}
@@ -379,7 +426,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
         </section>
       )}
 
-      {view !== "floor" && selected && (
+      {view !== "floor" && view !== "orders" && selected && (
         <div className="csh-desk">
           {ticket}
           <section className="csh-main">
@@ -393,14 +440,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                   }}><ToolIcon d={TOOLS.discount} />Discount</button>
                   <button type="button" disabled={!bill} onClick={() => {
                     if (!bill) return;
-                    askManager("recordRefund", {
-                      billId: bill.id,
-                      sessionId: selected?.id,
-                      amount: 5,
-                      tender: "card",
-                      reason: "Simulated refund",
-                      idempotencyKey: `refund:${bill.id}`,
-                    }, "Five SAR refund recorded. No card was refunded.");
+                    askManager("recordRefund", refundPayload(bill, selected, state), "Five SAR refund recorded. No card was refunded.");
                   }}><ToolIcon d={TOOLS.void} />Refund</button>
                   <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
                   <button type="button" onClick={() => openPay("balance")}>Pay</button>
@@ -425,14 +465,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     }}>Void an open line</button>
                     <button type="button" disabled={!bill} onClick={() => {
                       if (!bill) return;
-                      askManager("recordRefund", {
-                        billId: bill.id,
-                        sessionId: selected?.id,
-                        amount: 5,
-                        tender: "card",
-                        reason: "Simulated refund",
-                        idempotencyKey: `refund:${bill.id}`,
-                      }, "Five SAR refund recorded. No card was refunded.");
+                      askManager("recordRefund", refundPayload(bill, selected, state), "Five SAR refund recorded. No card was refunded.");
                       setMoreOpen(false);
                     }}>Refund five SAR</button>
                   </div>

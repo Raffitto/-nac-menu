@@ -1635,7 +1635,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const seats = Number.isInteger(verified) ? verified : (Number.isFinite(ops?.covers) && ops.covers >= 1 ? ops.covers : null);
     if (seats != null && partySize > seats) throw new Error("party_too_large");
     const seated = (await client.query(
-      `select s.id
+      `select s.id, g.id as guest_id
        from restaurant_create_guest($1, 'Walk-in', null) g
        cross join lateral restaurant_create_reservation(g.id, $2, (now() at time zone 'Asia/Riyadh')::date, null) r
        cross join lateral restaurant_assign_table(r.id, $3, r.revision) a
@@ -1645,12 +1645,18 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [grant.branch_id, partySize, tableId],
     )).rows[0];
     const sessionId = `session-${seated.id}`;
+    await client.query(
+      "update restaurant_reservations set source = 'walk-in' where id = $1 and branch_id = $2",
+      [seated.id, grant.branch_id],
+    );
     return {
       ok: true,
       sessionId,
       patch: {
-        tables: [{ id: tableId, status: "occupied", sessionId }],
-        sessions: [{ id: sessionId, tableId, status: "open", server: serverLabel(email) }],
+        tables: [{ id: tableId, status: "occupied", sessionId, label: seat.label }],
+        guests: [{ id: seated.guest_id, name: "Walk-in" }],
+        reservations: [{ id: seated.id, guestId: seated.guest_id, tableId, source: "walk-in", status: "seated", partySize }],
+        sessions: [{ id: sessionId, tableId, reservationId: seated.id, guestId: seated.guest_id, status: "open", server: serverLabel(email) }],
       },
     };
   }
