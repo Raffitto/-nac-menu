@@ -561,8 +561,12 @@ async function withGuestBranch(branchId, fn) {
   }
 }
 
+const ownerSettingsCache = new Map();
+
 async function readOwnerSettings(branchId) {
   if (!branchId) return { ok: true, row: null };
+  const cached = ownerSettingsCache.get(branchId);
+  if (cached && Date.now() - cached.at < 60000) return cached.value;
   const client = await appPool.connect();
   try {
     await client.query("begin");
@@ -573,7 +577,9 @@ async function readOwnerSettings(branchId) {
       [branchId],
     )).rows[0] || null;
     await client.query("commit");
-    return { ok: true, row };
+    const value = { ok: true, row };
+    ownerSettingsCache.set(branchId, { at: Date.now(), value });
+    return value;
   } catch (error) {
     await client.query("rollback").catch(() => {});
     return { ok: false, row: null };
