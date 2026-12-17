@@ -1611,6 +1611,139 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [sessionId],
     )).rows[0]?.allergies || "";
     const unrouted = [];
+    if (action === "sendItems") {
+      const batch = [];
+      for (const item of lines) {
+        const known = menuItem(item?.itemId);
+        if (!known) throw new Error("item_not_in_menu");
+        const quantity = Number(item?.quantity || 1);
+        const requestedIds = Array.isArray(item?.modifierIds) ? item.modifierIds.map(String) : [];
+        const drafts = splitDraftInstructions(known, requestedIds);
+        if (!drafts.ok) throw new Error(drafts.reason);
+        const preparationId = item?.preparationId || drafts.modifierIds.find((id) => EGG_PREPARATIONS.some((option) => option.id === id)) || "";
+        const modifierIds = drafts.modifierIds.filter((id) => !EGG_PREPARATIONS.some((option) => option.id === id));
+        const checked = validateOrderLine({
+          item: known,
+          preparationId,
+          modifierIds,
+          allowedAddonIds: addonIdsByItem.get(String(known.id)) || new Set(),
+          addonById,
+          branchId: grant.branch_id,
+        });
+        if (!checked.ok) throw new Error(checked.reason);
+        const priced = buildPriceSnapshot({
+          item: known,
+          quantity,
+          modifiers: [
+            ...(checked.preparation ? [{ id: checked.preparation.id, name: checked.preparation.name, price: 0 }] : []),
+            ...checked.modifierIds.map((id) => {
+              const addon = addonById.get(String(id));
+              if (!addon) throw new Error("modifier_not_available");
+              return { id: addon.id, name: addon.name_en || addon.name, price: addon.price };
+            }),
+          ],
+        });
+        if (!priced) throw new Error("price_unavailable");
+        const noteText = [item?.instructions, drafts.instruction].filter(Boolean).join(". ");
+        const sectionName = (menu.sections || []).find((row) => String(row.id) === String(known.section_id))?.name_en || "";
+        const forcedCourse = serviceCourse(sectionName);
+        const course = recordedCourse(forcedCourse || item?.course);
+        const noteBody = forcedCourse ? noteText.replace(/Course:\s*[^.]*/, `Course: ${forcedCourse}`) : noteText;
+        const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
+        const allergyParts = [...allergyNames];
+        if (guestAllergy && !allergyParts.some((name) => name.toLowerCase() === guestAllergy.toLowerCase())) allergyParts.push(guestAllergy);
+        const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";
+        if (!clientKey) throw new Error("client_key_required");
+        const stationCode = grant.branch_id === "khobar"
+          ? khobarAutomaticStation({ id: known.id, sku: known.sku || "", name: known.name_en || known.name, section: sectionName })
+          : null;
+        const stages = grant.branch_id === "khobar"
+          ? khobarPreparationStages({ id: known.id, sku: known.sku || "", name: known.name_en || known.name })
+          : null;
+        batch.push({
+          catalogue_item_id: priced.catalogueItemId,
+          item_name: priced.name,
+          quantity: priced.quantity,
+          note: noteBody ? noteBody.slice(0, 140) : null,
+          allergy: allergyParts.length ? allergyParts.join(", ") : null,
+          client_key: clientKey,
+          base_unit_minor: priced.baseUnitMinor,
+          modifiers: priced.modifiers,
+          unit_minor: priced.unitMinor,
+          line_minor: priced.lineMinor,
+          currency: priced.currency,
+          tax_minor: priced.taxMinor,
+          route_ids: routeIdsFor(known),
+          station_code: stationCode,
+          course,
+          category_name: typeof known.category_name === "string" && known.category_name.trim() ? known.category_name.trim().slice(0, 80) : null,
+          stages,
+        });
+      }
+      const saved = await client.query(
+        `with input as (
+           select * from jsonb_to_recordset($1::jsonb) as x(
+             catalogue_item_id text, item_name text, quantity int, note text, allergy text, client_key text,
+             base_unit_minor int, modifiers jsonb, unit_minor int, line_minor int, currency text, tax_minor int,
+             route_ids jsonb, station_code text, course text, category_name text, stages jsonb
+           )
+         ),
+         resolved as (
+           select i.*,
+             coalesce(
+               (select s.id from restaurant_item_stations a
+                 join restaurant_stations s on s.id = a.station_id
+                 where a.branch_id = $3 and a.catalogue_item_id in (select jsonb_array_elements_text(i.route_ids)) and s.active is not false
+                 limit 1),
+               (select s.id from restaurant_stations s
+                 where s.branch_id = $3 and s.code = i.station_code and s.active is not false
+                 limit 1)
+             ) as station_id
+           from input i
+           where not exists (
+             select 1 from restaurant_order_items existing
+             where existing.order_id = $2 and existing.client_key = i.client_key
+           )
+         ),
+         submitted as (
+           select r.client_key, r.course, r.category_name, r.stages,
+             restaurant_submit_priced_item(
+               $2, r.catalogue_item_id, r.item_name, r.quantity, r.note, r.allergy, r.client_key,
+               r.base_unit_minor, r.modifiers, r.unit_minor, r.line_minor, r.currency, r.tax_minor, r.station_id
+             ) as inserted
+           from resolved r
+         ),
+         coursed as (
+           update restaurant_order_items item
+           set channel_name = coalesce(item.channel_name, 'waiter_pos'),
+               category_name = coalesce(item.category_name, s.category_name),
+               course = case when s.course is not null and item.course_source is null then s.course else item.course end,
+               course_source = case when s.course is not null and item.course_source is null then 'recorded' else item.course_source end
+           from submitted s
+           where item.order_id = $2 and item.client_key = s.client_key
+           returning item.id, s.client_key, s.stages, (s.inserted).station_code as station_code
+         ),
+         staged as (
+           select c.client_key, c.station_code,
+             case when c.stages is not null then restaurant_init_preparation_stages(c.id, c.stages) else null end as stage
+           from coursed c
+         ),
+         cleared as (
+           delete from restaurant_waiter_drafts draft
+           using input i
+           where draft.session_id = $4 and draft.client_key = i.client_key
+           returning draft.client_key
+         )
+         select client_key, station_code from staged
+         union all
+         select client_key, null::text from cleared where false`,
+        [JSON.stringify(batch), order.id, grant.branch_id, sessionId],
+      );
+      for (const row of saved.rows) {
+        if (!row.station_code) unrouted.push(row.client_key);
+      }
+      return { ok: true, sent: lines.length, unrouted };
+    }
     let saved = null;
     for (const item of lines) {
       const known = menuItem(item?.itemId);

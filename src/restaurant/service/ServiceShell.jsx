@@ -244,19 +244,27 @@ export default function ServiceShell({
           setRestaurant((prev) => ({ ...prev, state: result.state, menu: prev.menu }));
         } else if (result?.ok === true && action === "settleSimulatedCheck") {
           const sessionId = payload?.sessionId;
-          setRestaurant((prev) => ({
-            ...prev,
-            state: {
-              ...prev.state,
-              sessions: (prev.state.sessions || []).map((row) => (row.id === sessionId ? { ...row, status: "closed" } : row)),
-              tables: (prev.state.tables || []).map((row) => (row.sessionId === sessionId ? { ...row, status: "open", sessionId: null } : row)),
-              bills: (prev.state.bills || []).map((row) => (
-                row.id === payload?.billId || row.sessionId === sessionId
-                  ? { ...row, status: "paid", finalizedAt: row.finalizedAt || new Date().toISOString() }
-                  : row
-              )),
-            },
-          }));
+          setRestaurant((prev) => {
+            const session = (prev.state.sessions || []).find((row) => row.id === sessionId);
+            return {
+              ...prev,
+              state: {
+                ...prev.state,
+                sessions: (prev.state.sessions || []).map((row) => (row.id === sessionId ? { ...row, status: "closed" } : row)),
+                tables: (prev.state.tables || []).map((row) => (row.sessionId === sessionId ? { ...row, status: "open", sessionId: null } : row)),
+                reservations: (prev.state.reservations || []).map((row) => (
+                  row.status === "seated" && (row.id === session?.reservationId || row.tableId === session?.tableId)
+                    ? { ...row, status: "completed" }
+                    : row
+                )),
+                bills: (prev.state.bills || []).map((row) => (
+                  row.id === payload?.billId || row.sessionId === sessionId
+                    ? { ...row, status: "paid", finalizedAt: row.finalizedAt || new Date().toISOString() }
+                    : row
+                )),
+              },
+            };
+          });
         } else if (result?.ok === true && action === "setKitchenStatus") {
           const [orderId, status, station] = Array.isArray(payload) ? payload : [];
           setRestaurant((prev) => ({
