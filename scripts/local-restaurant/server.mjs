@@ -501,35 +501,44 @@ async function issueStaffSession(email, role, branchId) {
   };
 }
 
-async function broadcastServicePatch(branchId, patch) {
-  if (!appPool || !patch) return;
+function dropClient(client, error) {
+  client.connection?.stream?.destroy();
+  client.release(error || new Error("dropped"));
+}
+
+async function sendServiceBroadcast(branchId, patch) {
+  if (!appPool || !patch) return -1;
+  const started = Date.now();
   const client = await appPool.connect();
-  let dropped = false;
-  const send = async () => {
-    await client.query("begin");
-    await client.query("set local statement_timeout = '800ms'");
-    await client.query(
-      "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
-      [JSON.stringify({ branchId, patch })],
-    );
-    await client.query("commit");
+  let settled = false;
+  const finish = (error) => {
+    if (settled) return;
+    settled = true;
+    if (error) dropClient(client, error);
+    else client.release();
   };
   try {
     const outcome = await Promise.race([
-      send().then(() => "ok").catch((error) => error),
-      new Promise((resolve) => setTimeout(() => resolve("timeout"), 900)),
+      client.query(
+        "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
+        [JSON.stringify({ branchId, patch })],
+      ).then(() => "ok").catch((error) => error),
+      new Promise((resolve) => setTimeout(() => resolve("timeout"), 700)),
     ]);
-    if (outcome === "timeout") {
-      dropped = true;
-      client.release(new Error("broadcast"));
-    } else if (outcome instanceof Error) {
-      await client.query("rollback").catch(() => {});
+    if (outcome === "ok") {
+      finish();
+      return Date.now() - started;
     }
+    finish(outcome instanceof Error ? outcome : new Error("broadcast"));
+    return -1;
   } catch {
-    // A missed push leaves the other screen on its normal refresh.
-  } finally {
-    if (!dropped) client.release();
+    finish(new Error("broadcast"));
+    return -1;
   }
+}
+
+async function broadcastServicePatch(branchId, patch) {
+  await sendServiceBroadcast(branchId, patch);
 }
 
 async function withGuestBranch(branchId, fn) {
@@ -743,13 +752,19 @@ async function withStaff(email, branchId, fn, options = {}) {
   const client = await appPool.connect();
   const connectMs = Date.now() - connectStarted;
   const setupStarted = Date.now();
-  let dropped = false;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    client.release();
+  };
   try {
     const tenantSql = options.tenantId
       ? sqlLiteral(options.tenantId)
       : `coalesce(public.restaurant_branch_tenant(${sqlLiteral(branchId)}), '')`;
+    await client.query("begin");
     await client.query(
-      `begin; select set_config('request.jwt.claim.email', ${sqlLiteral(email)}, true), set_config('nac.branch', ${sqlLiteral(branchId)}, true), set_config('nac.tenant', ${tenantSql}, true)`,
+      `select set_config('request.jwt.claim.email', ${sqlLiteral(email)}, true), set_config('nac.branch', ${sqlLiteral(branchId)}, true), set_config('nac.tenant', ${tenantSql}, true)`,
     );
     const setupMs = Date.now() - setupStarted;
     const queryStarted = Date.now();
@@ -766,43 +781,19 @@ async function withStaff(email, branchId, fn, options = {}) {
     const commitStarted = Date.now();
     await client.query("commit");
     const commitMs = Date.now() - commitStarted;
+    release();
     let broadcastMs = null;
     if (options.broadcast && result?.patch) {
-      const broadcastStarted = Date.now();
-      const payload = JSON.stringify({ branchId, patch: result.patch });
-      const send = async () => {
-        await client.query("begin");
-        await client.query("set local statement_timeout = '800ms'");
-        await client.query(
-          "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
-          [payload],
-        );
-        await client.query("commit");
-      };
-      const outcome = await Promise.race([
-        send().then(() => "ok").catch((error) => error),
-        new Promise((resolve) => setTimeout(() => resolve("timeout"), 900)),
-      ]);
-      if (outcome === "ok") broadcastMs = Date.now() - broadcastStarted;
-      else {
-        broadcastMs = -1;
-        if (outcome === "timeout") {
-          dropped = true;
-          client.release(new Error("broadcast"));
-        } else {
-          await client.query("rollback").catch(() => {});
-        }
-      }
+      broadcastMs = await sendServiceBroadcast(branchId, result.patch);
     }
     if (result && typeof result === "object" && !Array.isArray(result)) {
       result.timing = { connectMs, setupMs, queryMs, commitMs, broadcastMs, dbPort: appPool.options.port };
     }
     return result;
   } catch (error) {
-    if (!dropped) await client.query("rollback").catch(() => {});
+    if (!released) await client.query("rollback").catch(() => {});
+    if (!released) dropClient(client, error);
     throw error;
-  } finally {
-    if (!dropped) client.release();
   }
 }
 
