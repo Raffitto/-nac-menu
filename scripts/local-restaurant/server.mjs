@@ -1721,12 +1721,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
                course_source = case when s.course is not null and item.course_source is null then 'recorded' else item.course_source end
            from submitted s
            where item.order_id = $2 and item.client_key = s.client_key
-           returning item.id, s.client_key, s.stages, (s.inserted).station_code as station_code
-         ),
-         staged as (
-           select c.client_key, c.station_code,
-             case when c.stages is not null then restaurant_init_preparation_stages(c.id, c.stages) else null end as stage
-           from coursed c
+           returning s.client_key, (s.inserted).station_code as station_code
          ),
          cleared as (
            delete from restaurant_waiter_drafts draft
@@ -1734,7 +1729,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
            where draft.session_id = $4 and draft.client_key = i.client_key
            returning draft.client_key
          )
-         select client_key, station_code from staged
+         select client_key, station_code from coursed
          union all
          select client_key, null::text from cleared where false`,
         [JSON.stringify(batch), order.id, grant.branch_id, sessionId],
