@@ -719,23 +719,26 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+function sqlLiteral(value) {
+  return `'${String(value ?? "").replaceAll("'", "''")}'`;
+}
+
 async function withStaff(email, branchId, fn, options = {}) {
   const connectStarted = Date.now();
   const client = await appPool.connect();
   const connectMs = Date.now() - connectStarted;
+  const setupStarted = Date.now();
   try {
-    await client.query("begin");
+    const tenantSql = options.tenantId
+      ? sqlLiteral(options.tenantId)
+      : `coalesce(public.restaurant_branch_tenant(${sqlLiteral(branchId)}), '')`;
     await client.query(
-      `select set_config('request.jwt.claim.email', $1, true),
-              set_config('nac.branch', $2, true),
-              set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($2), ''), true)`,
-      [email, branchId],
+      `begin; select set_config('request.jwt.claim.email', ${sqlLiteral(email)}, true), set_config('nac.branch', ${sqlLiteral(branchId)}, true), set_config('nac.tenant', ${tenantSql}, true)`,
     );
+    const setupMs = Date.now() - setupStarted;
     const queryStarted = Date.now();
     const result = await fn(client);
-    if (result && typeof result === "object" && !Array.isArray(result)) {
-      result.timing = { connectMs, queryMs: Date.now() - queryStarted, dbPort: appPool.options.port };
-    }
+    const queryMs = Date.now() - queryStarted;
     if (options.notify !== false) {
       const notice = JSON.stringify({
         id: randomBytes(12).toString("hex"),
@@ -744,7 +747,11 @@ async function withStaff(email, branchId, fn, options = {}) {
       });
       await client.query("select pg_notify('restaurant_service', $1)", [notice]);
     }
+    const commitStarted = Date.now();
     await client.query("commit");
+    if (result && typeof result === "object" && !Array.isArray(result)) {
+      result.timing = { connectMs, setupMs, queryMs, commitMs: Date.now() - commitStarted, dbPort: appPool.options.port };
+    }
     return result;
   } catch (error) {
     await client.query("rollback");
@@ -1438,13 +1445,17 @@ async function act(client, email, action, payload, branchId, role, session = nul
     email = session.email;
     role = grantRoleForService(session.role);
     if (!email || !role) throw new Error("role_forbidden");
-    const pin = (await client.query(
-      "select role, locked_until from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
-      [email, branchId],
-    )).rows[0];
-    if (!pin) throw new Error("pin_revoked");
-    if (pin.role !== session.role) throw new Error("role_forbidden");
-    if (pin.locked_until && new Date(pin.locked_until).getTime() > Date.now()) throw new Error("pin_locked");
+    const pinFresh = Number.isFinite(session.pinCheckedAt) && Date.now() - session.pinCheckedAt < 120000;
+    if (!pinFresh) {
+      const pin = (await client.query(
+        "select role, locked_until from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
+        [email, branchId],
+      )).rows[0];
+      if (!pin) throw new Error("pin_revoked");
+      if (pin.role !== session.role) throw new Error("role_forbidden");
+      if (pin.locked_until && new Date(pin.locked_until).getTime() > Date.now()) throw new Error("pin_locked");
+      session.pinCheckedAt = Date.now();
+    }
     grant = { branch_id: branchId, role };
   } else {
     if (isPrivilegedAction && (session?.audience !== "management" || session?.mfaVerified !== true)) {
@@ -1620,35 +1631,53 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const partySize = Number(payload?.partySize);
     if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("party_size_required");
     const seat = (await client.query(
-      "select id, label, active, removed_at, hold, verified_seats from restaurant_tables where id = $1 and branch_id = $2",
+      `select t.id, t.label, t.active, t.removed_at, t.hold, t.verified_seats, open.id as open_id
+       from restaurant_tables t
+       left join lateral (
+         select id from restaurant_sessions
+         where table_id = t.id and branch_id = t.branch_id and status = 'open'
+         limit 1
+       ) open on true
+       where t.id = $1 and t.branch_id = $2`,
       [tableId, grant.branch_id],
     )).rows[0];
     if (!seat || seat.active === false || seat.removed_at) throw new Error("table_inactive");
     if (seat.hold) throw new Error("table_unavailable");
-    const open = (await client.query(
-      "select id from restaurant_sessions where table_id = $1 and branch_id = $2 and status = 'open' limit 1",
-      [tableId, grant.branch_id],
-    )).rows[0];
-    if (open) return { ok: true, sessionId: open.id, alreadyOpen: true };
+    if (seat.open_id) {
+      return {
+        ok: true,
+        sessionId: seat.open_id,
+        alreadyOpen: true,
+        patch: {
+          tables: [{ id: tableId, status: "occupied", sessionId: seat.open_id, label: seat.label }],
+          sessions: [{ id: seat.open_id, tableId, status: "open" }],
+        },
+      };
+    }
     const verified = Number(seat.verified_seats);
     const ops = grant.branch_id === "khobar" ? khobarOps.get(String(seat.label)) : null;
     const seats = Number.isInteger(verified) ? verified : (Number.isFinite(ops?.covers) && ops.covers >= 1 ? ops.covers : null);
     if (seats != null && partySize > seats) throw new Error("party_too_large");
     const seated = (await client.query(
-      `select s.id, g.id as guest_id
-       from restaurant_create_guest($1, 'Walk-in', null) g
-       cross join lateral restaurant_create_reservation(g.id, $2, (now() at time zone 'Asia/Riyadh')::date, null) r
-       cross join lateral restaurant_assign_table(r.id, $3, r.revision) a
-       cross join lateral restaurant_mark_seated(a.id, a.revision) s
-       cross join lateral restaurant_open_session('session-' || s.id, s.id, s.revision) opened
-       cross join lateral restaurant_add_order('order-' || s.id, 'session-' || s.id) ordered`,
+      `with created as (
+         select s.id, g.id as guest_id
+         from restaurant_create_guest($1, 'Walk-in', null) g
+         cross join lateral restaurant_create_reservation(g.id, $2, (now() at time zone 'Asia/Riyadh')::date, null) r
+         cross join lateral restaurant_assign_table(r.id, $3, r.revision) a
+         cross join lateral restaurant_mark_seated(a.id, a.revision) s
+         cross join lateral restaurant_open_session('session-' || s.id, s.id, s.revision) opened
+         cross join lateral restaurant_add_order('order-' || s.id, 'session-' || s.id) ordered
+       ), marked as (
+         update restaurant_reservations reservation
+         set source = 'walk-in'
+         from created
+         where reservation.id = created.id and reservation.branch_id = $1
+         returning created.id, created.guest_id
+       )
+       select id, guest_id from marked`,
       [grant.branch_id, partySize, tableId],
     )).rows[0];
     const sessionId = `session-${seated.id}`;
-    await client.query(
-      "update restaurant_reservations set source = 'walk-in' where id = $1 and branch_id = $2",
-      [seated.id, grant.branch_id],
-    );
     return {
       ok: true,
       sessionId,
@@ -1736,22 +1765,17 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const lines = action === "sendItems" ? (Array.isArray(payload[1]) ? payload[1] : []) : [payload[1]];
     if (!lines.length) throw new Error("item_not_in_menu");
     const order = (await client.query(
-      `select o.id, s.table_id
+      `select o.id, s.table_id, nullif(trim(g.allergies), '') as allergies
        from restaurant_orders o
        join restaurant_sessions s on s.id = o.session_id
+       left join restaurant_reservations r on r.id = s.reservation_id
+       left join restaurant_guests g on g.id = r.guest_id
        where o.session_id = $1
        limit 1`,
       [sessionId],
     )).rows[0];
     if (!order) throw new Error("order_not_found");
-    const guestAllergy = (await client.query(
-      `select nullif(trim(g.allergies), '') as allergies
-       from restaurant_sessions s
-       join restaurant_reservations r on r.id = s.reservation_id
-       join restaurant_guests g on g.id = r.guest_id
-       where s.id = $1`,
-      [sessionId],
-    )).rows[0]?.allergies || "";
+    const guestAllergy = order.allergies || "";
     const unrouted = [];
     const batch = [];
     let saved = null;
@@ -1860,18 +1884,19 @@ async function act(client, email, action, payload, branchId, role, session = nul
     )).rows;
     if (stored.length !== keys.length) throw new Error("item_not_stored");
     await client.query(
-      `update restaurant_order_items item
-       set channel_name = coalesce(item.channel_name, 'waiter_pos'),
-           category_name = coalesce(item.category_name, r.category_name),
-           course = case when r.course is not null and item.course_source is null then r.course else item.course end,
-           course_source = case when r.course is not null and item.course_source is null then 'recorded' else item.course_source end
-       from jsonb_to_recordset($1::jsonb) as r(client_key text, course text, category_name text)
-       where item.order_id = $2 and item.client_key = r.client_key`,
-      [JSON.stringify(batch.map((row) => ({ client_key: row.client_key, course: row.course, category_name: row.category_name }))), order.id],
-    );
-    await client.query(
-      "delete from restaurant_waiter_drafts where session_id = $1 and client_key = any($2::text[])",
-      [sessionId, keys],
+      `with updated as (
+         update restaurant_order_items item
+         set channel_name = coalesce(item.channel_name, 'waiter_pos'),
+             category_name = coalesce(item.category_name, r.category_name),
+             course = case when r.course is not null and item.course_source is null then r.course else item.course end,
+             course_source = case when r.course is not null and item.course_source is null then 'recorded' else item.course_source end
+         from jsonb_to_recordset($1::jsonb) as r(client_key text, course text, category_name text)
+         where item.order_id = $2 and item.client_key = r.client_key
+         returning 1
+       )
+       delete from restaurant_waiter_drafts
+       where session_id = $3 and client_key = any($4::text[])`,
+      [JSON.stringify(batch.map((row) => ({ client_key: row.client_key, course: row.course, category_name: row.category_name }))), order.id, sessionId, keys],
     );
     for (const row of stored) {
       if (!row.station_code) unrouted.push(row.client_key);
@@ -3625,6 +3650,7 @@ export async function handleNodeRequest(req, res) {
         delete body.payload.deviceSecret;
       }
       const quietWrite = new Set(["pay", "settleSimulatedCheck", "recordSimulatedPayment", "openBill", "openWalkIn", "sendItems", "stockBoard", "addItem"]);
+      const authMs = Math.max(0, Date.now() - (res.started || Date.now()));
       const result = await withStaff(session.email, session.branchId, async (client) => {
         const revisionFree = body.action === "pay"
           || body.action === "settleSimulatedCheck"
@@ -3655,7 +3681,7 @@ export async function handleNodeRequest(req, res) {
         }
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
-      }, { notify: !quietWrite.has(body.action) });
+      }, { notify: !quietWrite.has(body.action), tenantId: session.tenantId || "" });
       const publishes = body.action === "seatParty"
         || body.action === "markLeft"
         || body.action === "setTableHold"
@@ -3684,7 +3710,10 @@ export async function handleNodeRequest(req, res) {
       if (result?.ok !== false && result?.patch) {
         res.defer?.(() => broadcastServicePatch(session.branchId, result.patch));
       }
-      if (result?.timing) result.timing.serverMs = Math.max(0, Date.now() - (res.started || Date.now()));
+      if (result?.timing) {
+        result.timing.authMs = authMs;
+        result.timing.serverMs = Math.max(0, Date.now() - (res.started || Date.now()));
+      }
       send(res, result.ok === false ? 409 : 200, result);
       return;
     }
@@ -3777,21 +3806,38 @@ async function loadServicePinSession(token) {
   if (!token || String(token).split(".").length === 3) return null;
   const tokenHash = hashToken(token);
   const cached = pinSessionCache.get(tokenHash);
-  if (cached && Date.now() - cached.at < 30000) return cached.session;
+  if (cached && Date.now() - cached.at < 120000) return cached.session;
+  const client = await appPool.connect();
   let service = null;
+  let pin = null;
   try {
-    service = (await appPool.query(
-      "select employee_id, role, branch_id, audience, tenant_id from restaurant_lookup_service_session($1)",
-      [tokenHash],
-    )).rows[0];
+    await client.query("begin");
+    try {
+      service = (await client.query(
+        "select employee_id, role, branch_id, audience, tenant_id from restaurant_lookup_service_session($1)",
+        [tokenHash],
+      )).rows[0];
+    } catch (error) {
+      if (error?.code !== "42883") throw error;
+    }
+    if (service?.audience === "service") {
+      await client.query(
+        "select set_config('nac.branch', $1, true), set_config('nac.tenant', $2, true)",
+        [service.branch_id, service.tenant_id || ""],
+      );
+      pin = (await client.query(
+        "select role, locked_until from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
+        [service.employee_id, service.branch_id],
+      )).rows[0];
+    }
+    await client.query("commit");
   } catch (error) {
-    if (error?.code !== "42883") throw error;
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
   }
   if (!service || service.audience !== "service") return null;
-  const pin = (await withGuestBranch(service.branch_id, (client) => client.query(
-    "select role, locked_until from restaurant_service_pins where employee_id = $1 and branch_id = $2 and revoked_at is null",
-    [service.employee_id, service.branch_id],
-  ))).rows[0];
   if (!pin) return { error: "pin_revoked" };
   if (pin.role !== service.role) return { error: "role_forbidden" };
   if (pin.locked_until && new Date(pin.locked_until).getTime() > Date.now()) return { error: "pin_locked" };
@@ -3803,6 +3849,7 @@ async function loadServicePinSession(token) {
     mfaVerified: false,
     tenantId: service.tenant_id || null,
     tokenHash,
+    pinCheckedAt: Date.now(),
   };
   pinSessionCache.set(tokenHash, { at: Date.now(), session });
   return session;
