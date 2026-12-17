@@ -71,6 +71,14 @@ test("kitchen acceptance uses the approved recipe and a retry does not deduct ag
     item: { ...item, catalogueItemId: "unknown" }, recipe: null, triggerStatus: "accepted",
   });
   expect(missing.reason).toBe("recipe_not_approved");
+  const ready = planKitchenConsumption({ item, recipe, triggerStatus: "ready" });
+  expect(ready.post).toBe(true);
+  expect(ready.idempotencyKey).toBe(first.idempotencyKey);
+  const readyAgain = planKitchenConsumption({
+    item, recipe, triggerStatus: "ready", priorKeys: [ready.idempotencyKey],
+  });
+  expect(readyAgain.post).toBe(false);
+  expect(readyAgain.reason).toBe("already_consumed");
 });
 
 test("a nested preparation must be approved and a cancellation reverses the same quantities", () => {

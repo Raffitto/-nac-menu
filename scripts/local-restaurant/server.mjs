@@ -1287,7 +1287,7 @@ async function loadApprovedPreparations(client, branchId, recipe, book, seen) {
 
 async function postKitchenConsumption(client, itemId, status, branchId) {
   if (!consumptionEnabled()) return { post: false, reason: "consumption_disabled" };
-  const fire = status === "accepted" || status === "preparing" || status === "cancelled";
+  const fire = status === "accepted" || status === "preparing" || status === "ready" || status === "cancelled";
   if (!fire) return { post: false, reason: "trigger_not_reached" };
   await client.query("select set_config('nac.consumption', 'staging', true)");
   let recipe = null;
@@ -1544,27 +1544,17 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const ops = grant.branch_id === "khobar" ? khobarOps.get(String(seat.label)) : null;
     const seats = Number.isInteger(verified) ? verified : (Number.isFinite(ops?.covers) && ops.covers >= 1 ? ops.covers : null);
     if (seats != null && partySize > seats) throw new Error("party_too_large");
-    const guest = (await client.query(
-      "select * from restaurant_create_guest($1, $2, $3)",
-      [grant.branch_id, "Walk-in", null],
-    )).rows[0];
-    const serviceDate = (await client.query("select (now() at time zone 'Asia/Riyadh')::date as service_date")).rows[0].service_date;
-    const reservation = (await client.query(
-      "select * from restaurant_create_reservation($1, $2, $3, $4)",
-      [guest.id, partySize, serviceDate, null],
-    )).rows[0];
-    const assigned = (await client.query(
-      "select * from restaurant_assign_table($1, $2, $3)",
-      [reservation.id, tableId, reservation.revision],
-    )).rows[0];
     const seated = (await client.query(
-      "select * from restaurant_mark_seated($1, $2)",
-      [assigned.id, assigned.revision],
+      `select s.id
+       from restaurant_create_guest($1, 'Walk-in', null) g
+       cross join lateral restaurant_create_reservation(g.id, $2, (now() at time zone 'Asia/Riyadh')::date, null) r
+       cross join lateral restaurant_assign_table(r.id, $3, r.revision) a
+       cross join lateral restaurant_mark_seated(a.id, a.revision) s
+       cross join lateral restaurant_open_session('session-' || s.id, s.id, s.revision) opened
+       cross join lateral restaurant_add_order('order-' || s.id, 'session-' || s.id) ordered`,
+      [grant.branch_id, partySize, tableId],
     )).rows[0];
-    const sessionId = `session-${seated.id}`;
-    await client.query("select restaurant_open_session($1, $2, $3)", [sessionId, seated.id, seated.revision]);
-    await client.query("select restaurant_add_order($1, $2)", [`order-${seated.id}`, sessionId]);
-    return { ok: true, sessionId };
+    return { ok: true, sessionId: `session-${seated.id}` };
   }
   if (action === "createStation") {
     const row = (await client.query(
@@ -1597,7 +1587,8 @@ async function act(client, email, action, payload, branchId, role, session = nul
   if (action === "stockBoard") {
     const lines = (await client.query(
       `select s.ingredient_id, s.unit, s.quantity::text as on_hand,
-              m.quantity::text as moved, m.kind, m.created_at
+              m.quantity::text as moved, m.kind, m.created_at,
+              n.name
        from restaurant_staging_stock s
        left join lateral (
          select quantity, kind, created_at
@@ -1606,6 +1597,13 @@ async function act(client, email, action, payload, branchId, role, session = nul
          order by created_at desc
          limit 1
        ) m on true
+       left join lateral (
+         select line->>'name' as name
+         from restaurant_recipe_snapshots snap
+         cross join lateral jsonb_array_elements(snap.document->'lines') line
+         where snap.branch_id = s.branch_id and line->>'ingredientId' = s.ingredient_id
+         limit 1
+       ) n on true
        where s.branch_id = $1
        order by s.ingredient_id
        limit 40`,
@@ -1616,6 +1614,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
       const before = row.kind === "consume" && Number.isFinite(onHand) && Number.isFinite(moved) ? onHand + moved : null;
       return {
         ingredientId: row.ingredient_id,
+        name: row.name || null,
         unit: row.unit,
         onHand: row.on_hand,
         before: before == null ? null : String(before),
@@ -1726,51 +1725,44 @@ async function act(client, email, action, payload, branchId, role, session = nul
       if (saved?.reason === "station_not_configured") unrouted.push(item?.name || item?.itemId);
     }
     if (action !== "sendItems") return saved;
+    const keys = [...new Set(batch.map((row) => row.client_key))];
     const stored = (await client.query(
-      `with input as (
-         select * from jsonb_to_recordset($1::jsonb) as x(
-           catalogue_item_id text, item_name text, quantity int, note text, allergy text, client_key text,
-           base_unit_minor int, modifiers jsonb, unit_minor int, line_minor int, currency text, tax_minor int,
-           route_ids jsonb, station_code text, course text, category_name text
-         )
-       ),
-       written as (
-         select r.client_key,
-           (restaurant_submit_priced_item(
-             $2, r.catalogue_item_id, r.item_name, r.quantity, r.note, r.allergy, r.client_key,
-             r.base_unit_minor, r.modifiers, r.unit_minor, r.line_minor, r.currency, r.tax_minor,
-             coalesce(
-               (select s.id from restaurant_item_stations a
-                 join restaurant_stations s on s.id = a.station_id
-                 where a.branch_id = $3 and a.catalogue_item_id in (select jsonb_array_elements_text(r.route_ids)) and s.active is true
-                 limit 1),
-               (select s.id from restaurant_stations s
-                 where s.branch_id = $3 and s.code = r.station_code and s.active is true
-                 limit 1)
-             )
-           )).station_code as station_code
-         from input r
-       ),
-       coursed as (
-         update restaurant_order_items item
-         set channel_name = coalesce(item.channel_name, 'waiter_pos'),
-             category_name = coalesce(item.category_name, r.category_name),
-             course = case when r.course is not null and item.course_source is null then r.course else item.course end,
-             course_source = case when r.course is not null and item.course_source is null then 'recorded' else item.course_source end
-         from written w
-         join input r on r.client_key = w.client_key
-         where item.order_id = $2 and item.client_key = w.client_key
-         returning item.client_key, item.station_code
-       )
-       select client_key, station_code from coursed`,
+      `select r.client_key,
+              (restaurant_submit_priced_item(
+                $2, r.catalogue_item_id, r.item_name, r.quantity, r.note, r.allergy, r.client_key,
+                r.base_unit_minor, r.modifiers, r.unit_minor, r.line_minor, r.currency, r.tax_minor,
+                coalesce(
+                  (select s.id from restaurant_item_stations a
+                    join restaurant_stations s on s.id = a.station_id
+                    where a.branch_id = $3 and a.catalogue_item_id in (select jsonb_array_elements_text(r.route_ids)) and s.active is true
+                    limit 1),
+                  (select s.id from restaurant_stations s
+                    where s.branch_id = $3 and s.code = r.station_code and s.active is true
+                    limit 1)
+                )
+              )).station_code as station_code
+       from jsonb_to_recordset($1::jsonb) as r(
+         catalogue_item_id text, item_name text, quantity int, note text, allergy text, client_key text,
+         base_unit_minor int, modifiers jsonb, unit_minor int, line_minor int, currency text, tax_minor int,
+         route_ids jsonb, station_code text, course text, category_name text
+       )`,
       [JSON.stringify(batch), order.id, grant.branch_id],
     )).rows;
+    if (stored.length !== keys.length) throw new Error("item_not_stored");
+    await client.query(
+      `update restaurant_order_items item
+       set channel_name = coalesce(item.channel_name, 'waiter_pos'),
+           category_name = coalesce(item.category_name, r.category_name),
+           course = case when r.course is not null and item.course_source is null then r.course else item.course end,
+           course_source = case when r.course is not null and item.course_source is null then 'recorded' else item.course_source end
+       from jsonb_to_recordset($1::jsonb) as r(client_key text, course text, category_name text)
+       where item.order_id = $2 and item.client_key = r.client_key`,
+      [JSON.stringify(batch.map((row) => ({ client_key: row.client_key, course: row.course, category_name: row.category_name }))), order.id],
+    );
     await client.query(
       "delete from restaurant_waiter_drafts where session_id = $1 and client_key = any($2::text[])",
-      [sessionId, batch.map((row) => row.client_key)],
+      [sessionId, keys],
     );
-    const keys = [...new Set(batch.map((row) => row.client_key))];
-    if (stored.length !== keys.length) throw new Error("item_not_stored");
     for (const row of stored) {
       if (!row.station_code) unrouted.push(row.client_key);
     }
@@ -3461,6 +3453,7 @@ export async function handleNodeRequest(req, res) {
         delete body.payload.managerPin;
         delete body.payload.deviceSecret;
       }
+      const quietWrite = new Set(["pay", "settleSimulatedCheck", "recordSimulatedPayment", "openBill", "openWalkIn", "sendItems", "stockBoard", "addItem"]);
       const result = await withStaff(session.email, session.branchId, async (client) => {
         const revisionFree = body.action === "pay"
           || body.action === "settleSimulatedCheck"
@@ -3501,7 +3494,7 @@ export async function handleNodeRequest(req, res) {
         }
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
-      });
+      }, { notify: !quietWrite.has(body.action) });
       send(res, result.ok === false ? 409 : 200, result);
       return;
     }

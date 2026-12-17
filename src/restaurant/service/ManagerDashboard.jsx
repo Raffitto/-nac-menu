@@ -88,7 +88,7 @@ export default function ManagerDashboard({
           <ul>
             {stockLines.map((line) => (
               <li key={`${line.ingredientId}:${line.unit}`}>
-                {line.ingredientId}: {line.before != null ? `${line.before} → ` : ""}{line.onHand} {line.unit}
+                {line.name || line.ingredientId}: {line.before != null ? `${line.before} → ` : ""}{line.onHand} {line.unit}
                 {line.moved ? `, last ${line.kind} ${line.moved} ${line.unit}` : ""}
                 {line.low ? " · Low" : ""}
               </li>

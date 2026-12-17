@@ -204,7 +204,7 @@ export function planKitchenConsumption({
   priorKeys = [],
   triggerStatus,
 } = {}) {
-  const fire = triggerStatus === "accepted" || triggerStatus === "preparing";
+  const fire = triggerStatus === "accepted" || triggerStatus === "preparing" || triggerStatus === "ready";
   const cancel = triggerStatus === "cancelled";
   if (!fire && !cancel) return { post: false, reason: "trigger_not_reached", movements: [] };
   if (!recipe || recipe.approved !== true || recipe.catalogueItemId !== item?.catalogueItemId) {
