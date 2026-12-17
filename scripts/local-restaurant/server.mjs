@@ -66,6 +66,7 @@ import { handleSecurityAction, revokeCurrentDevSession } from "./securityActions
 import { decideManagementLogin, loginWithServicePin, loginWithDevicePin, registerServiceDevice, enrollServicePin, revokeServiceSession, syncServiceStaff, verifyManagerPin, bindDeviceWithManagerPin } from "./servicePinAuth.mjs";
 import { pinLookup, SERVICE_SESSION_MS } from "../../src/restaurant/security/servicePin.js";
 import { pinPadHostAllowed } from "../../src/restaurant/stagingMode.js";
+import { assertStagingSupabaseUrl } from "../../src/restaurant/security/stagingTarget.js";
 import {
   DEV_SESSION_LOOKUP_SQL,
   STAFF_GRANT_LOOKUP_SQL,
@@ -3386,6 +3387,22 @@ export async function handleNodeRequest(req, res) {
       send(res, 401, { ok: false, reason: "sign_in_required" });
       return;
     }
+    if (url.pathname === "/service/realtime" && req.method === "GET") {
+      const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().split(":")[0];
+      if (!pinPadHostAllowed(host)) {
+        send(res, 404, { ok: false, reason: "not_found" });
+        return;
+      }
+      const configured = String(process.env.RESTAURANT_STAGING_SUPABASE_URL || "").trim();
+      const anonKey = String(process.env.RESTAURANT_STAGING_SUPABASE_ANON_KEY || "").trim();
+      const target = assertStagingSupabaseUrl(configured);
+      if (!target.ok || !anonKey) {
+        send(res, 200, { ok: false, reason: "realtime_unconfigured" });
+        return;
+      }
+      send(res, 200, { ok: true, url: configured, anonKey });
+      return;
+    }
     const ownerControl = url.pathname === "/act" && (body.action === "setRestaurantPilot" || body.action === "setOwnerControls");
     const sessionRevoke = url.pathname === "/act" && body.action === "revokeSession";
     if (url.pathname !== "/logout" && !sessionRevoke && !ownerControl && !localDemoBypass()) {
@@ -3803,6 +3820,28 @@ async function loadServicePinSession(token) {
   const tokenHash = hashToken(token);
   const cached = pinSessionCache.get(tokenHash);
   if (cached && Date.now() - cached.at < 120000) return cached.session;
+  try {
+    const row = (await appPool.query(
+      "select employee_id, role, branch_id, audience, tenant_id, locked_until from restaurant_service_session_fast($1)",
+      [tokenHash],
+    )).rows[0];
+    if (!row || row.audience !== "service") return null;
+    if (row.locked_until && new Date(row.locked_until).getTime() > Date.now()) return { error: "pin_locked" };
+    const session = {
+      email: row.employee_id,
+      role: row.role,
+      branchId: row.branch_id,
+      audience: "service",
+      mfaVerified: false,
+      tenantId: row.tenant_id || null,
+      tokenHash,
+      pinCheckedAt: Date.now(),
+    };
+    pinSessionCache.set(tokenHash, { at: Date.now(), session });
+    return session;
+  } catch (error) {
+    if (error?.code !== "42883") throw error;
+  }
   const client = await appPool.connect();
   let service = null;
   let pin = null;
