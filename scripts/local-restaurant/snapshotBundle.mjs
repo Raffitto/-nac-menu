@@ -13,6 +13,9 @@ const LIGHT_ACTIONS = new Set([
   "settleSimulatedCheck",
   "setKitchenStatus",
   "markServed",
+  "openWalkIn",
+  "openBill",
+  "stockBoard",
 ]);
 
 export function actionNeedsFullSnapshot(action) {

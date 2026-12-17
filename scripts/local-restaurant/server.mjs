@@ -500,9 +500,9 @@ async function withGuestBranch(branchId, fn) {
   const client = await appPool.connect();
   try {
     await client.query("begin");
-    await client.query("select set_config('nac.branch', $1, true)", [branchId]);
     await client.query(
-      "select set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($1), ''), true)",
+      `select set_config('nac.branch', $1, true),
+              set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($1), ''), true)`,
       [branchId],
     );
     const result = await fn(client);
@@ -702,11 +702,11 @@ async function withStaff(email, branchId, fn, options = {}) {
   const client = await appPool.connect();
   try {
     await client.query("begin");
-    await client.query("select set_config('request.jwt.claim.email', $1, true)", [email]);
-    await client.query("select set_config('nac.branch', $1, true)", [branchId]);
     await client.query(
-      "select set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($1), ''), true)",
-      [branchId],
+      `select set_config('request.jwt.claim.email', $1, true),
+              set_config('nac.branch', $2, true),
+              set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($2), ''), true)`,
+      [email, branchId],
     );
     const result = await fn(client);
     if (options.notify !== false) {
@@ -1594,6 +1594,38 @@ async function act(client, email, action, payload, branchId, role, session = nul
     )).rows[0];
     return { ok: true, routed: Boolean(row?.station_code), lineMinor: row?.line_minor ?? null };
   }
+  if (action === "stockBoard") {
+    const lines = (await client.query(
+      `select s.ingredient_id, s.unit, s.quantity::text as on_hand,
+              m.quantity::text as moved, m.kind, m.created_at
+       from restaurant_staging_stock s
+       left join lateral (
+         select quantity, kind, created_at
+         from restaurant_consumption_movements
+         where branch_id = s.branch_id and ingredient_id = s.ingredient_id and unit = s.unit
+         order by created_at desc
+         limit 1
+       ) m on true
+       where s.branch_id = $1
+       order by s.ingredient_id
+       limit 40`,
+      [grant.branch_id],
+    )).rows.map((row) => {
+      const onHand = Number(row.on_hand);
+      const moved = Number(row.moved);
+      const before = row.kind === "consume" && Number.isFinite(onHand) && Number.isFinite(moved) ? onHand + moved : null;
+      return {
+        ingredientId: row.ingredient_id,
+        unit: row.unit,
+        onHand: row.on_hand,
+        before: before == null ? null : String(before),
+        moved: row.moved,
+        kind: row.kind,
+        low: Number.isFinite(onHand) && Number.isFinite(moved) && row.kind === "consume" && onHand < moved,
+      };
+    });
+    return { ok: true, lines };
+  }
   if (action === "addItem" || action === "sendItems") {
     const sessionId = payload[0];
     const lines = action === "sendItems" ? (Array.isArray(payload[1]) ? payload[1] : []) : [payload[1]];
@@ -1612,6 +1644,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [sessionId],
     )).rows[0]?.allergies || "";
     const unrouted = [];
+    const batch = [];
     let saved = null;
     for (const item of lines) {
       const known = menuItem(item?.itemId);
@@ -1642,6 +1675,40 @@ async function act(client, email, action, payload, branchId, role, session = nul
       if (guestAllergy && !allergyParts.some((name) => name.toLowerCase() === guestAllergy.toLowerCase())) allergyParts.push(guestAllergy);
       const allergy = allergyParts.length ? allergyParts.join(", ") : null;
       const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";
+      if (action === "sendItems") {
+        const modifiers = [];
+        if (checked.preparation) modifiers.push({ id: checked.preparation.id, name: checked.preparation.name, price: 0 });
+        for (const id of checked.modifierIds) {
+          const addon = addonById.get(String(id));
+          if (!addon) throw new Error("modifier_not_available");
+          modifiers.push({ id: addon.id, name: addon.name_en || addon.name, price: addon.price });
+        }
+        const priced = buildPriceSnapshot({ item: known, quantity, modifiers });
+        if (!priced) throw new Error("price_unavailable");
+        if (!clientKey) throw new Error("client_key_required");
+        const sectionName = (menu.sections || []).find((row) => String(row.id) === String(known.section_id))?.name_en || "";
+        batch.push({
+          catalogue_item_id: priced.catalogueItemId,
+          item_name: priced.name,
+          quantity: priced.quantity,
+          note,
+          allergy,
+          client_key: clientKey,
+          base_unit_minor: priced.baseUnitMinor,
+          modifiers: priced.modifiers,
+          unit_minor: priced.unitMinor,
+          line_minor: priced.lineMinor,
+          currency: priced.currency,
+          tax_minor: priced.taxMinor,
+          route_ids: routeIdsFor(known),
+          station_code: grant.branch_id === "khobar"
+            ? khobarAutomaticStation({ id: known.id, sku: known.sku || "", name: known.name_en || known.name, section: sectionName })
+            : null,
+          course: recordedCourse(forcedCourse || item?.course),
+          category_name: typeof known.category_name === "string" && known.category_name.trim() ? known.category_name.trim().slice(0, 80) : null,
+        });
+        continue;
+      }
       saved = await submitPricedItem(client, {
         orderId: order.id,
         known,
@@ -1659,14 +1726,54 @@ async function act(client, email, action, payload, branchId, role, session = nul
       if (saved?.reason === "station_not_configured") unrouted.push(item?.name || item?.itemId);
     }
     if (action !== "sendItems") return saved;
-    const keys = [...new Set(lines.map((item) => String(item?.clientKey || "").slice(0, 80)).filter(Boolean))];
     const stored = (await client.query(
-      `select client_key, item_name, station_code
-       from restaurant_order_items
-       where order_id = $1 and client_key = any($2::text[])`,
-      [order.id, keys],
+      `with input as (
+         select * from jsonb_to_recordset($1::jsonb) as x(
+           catalogue_item_id text, item_name text, quantity int, note text, allergy text, client_key text,
+           base_unit_minor int, modifiers jsonb, unit_minor int, line_minor int, currency text, tax_minor int,
+           route_ids jsonb, station_code text, course text, category_name text
+         )
+       ),
+       written as (
+         select r.client_key,
+           (restaurant_submit_priced_item(
+             $2, r.catalogue_item_id, r.item_name, r.quantity, r.note, r.allergy, r.client_key,
+             r.base_unit_minor, r.modifiers, r.unit_minor, r.line_minor, r.currency, r.tax_minor,
+             coalesce(
+               (select s.id from restaurant_item_stations a
+                 join restaurant_stations s on s.id = a.station_id
+                 where a.branch_id = $3 and a.catalogue_item_id in (select jsonb_array_elements_text(r.route_ids)) and s.active is true
+                 limit 1),
+               (select s.id from restaurant_stations s
+                 where s.branch_id = $3 and s.code = r.station_code and s.active is true
+                 limit 1)
+             )
+           )).station_code as station_code
+         from input r
+       ),
+       coursed as (
+         update restaurant_order_items item
+         set channel_name = coalesce(item.channel_name, 'waiter_pos'),
+             category_name = coalesce(item.category_name, r.category_name),
+             course = case when r.course is not null and item.course_source is null then r.course else item.course end,
+             course_source = case when r.course is not null and item.course_source is null then 'recorded' else item.course_source end
+         from written w
+         join input r on r.client_key = w.client_key
+         where item.order_id = $2 and item.client_key = w.client_key
+         returning item.client_key, item.station_code
+       )
+       select client_key, station_code from coursed`,
+      [JSON.stringify(batch), order.id, grant.branch_id],
     )).rows;
+    await client.query(
+      "delete from restaurant_waiter_drafts where session_id = $1 and client_key = any($2::text[])",
+      [sessionId, batch.map((row) => row.client_key)],
+    );
+    const keys = [...new Set(batch.map((row) => row.client_key))];
     if (stored.length !== keys.length) throw new Error("item_not_stored");
+    for (const row of stored) {
+      if (!row.station_code) unrouted.push(row.client_key);
+    }
     return { ok: true, sent: stored.length, unrouted };
   }
   if (action === "saveDraft" || action === "holdDrafts" || action === "deleteDraft") {
@@ -3355,10 +3462,6 @@ export async function handleNodeRequest(req, res) {
         delete body.payload.deviceSecret;
       }
       const result = await withStaff(session.email, session.branchId, async (client) => {
-        const current = (await client.query(
-          "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
-          [session.branchId],
-        )).rows[0].revision;
         const revisionFree = body.action === "pay"
           || body.action === "settleSimulatedCheck"
           || body.action === "recordSimulatedPayment"
@@ -3366,12 +3469,24 @@ export async function handleNodeRequest(req, res) {
           || body.action === "openWalkIn"
           || body.action === "setKitchenStatus"
           || body.action === "markServed"
-          || body.action === "sendItems";
-        if (body.expectedRevision != null && Number(body.expectedRevision) !== current && !revisionFree) {
-          return { ok: false, reason: "service_conflict" };
+          || body.action === "sendItems"
+          || body.action === "stockBoard";
+        let current = null;
+        if (!revisionFree && body.expectedRevision != null) {
+          current = (await client.query(
+            "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
+            [session.branchId],
+          )).rows[0].revision;
+          if (Number(body.expectedRevision) !== current) return { ok: false, reason: "service_conflict" };
         }
         const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role, session);
-        if (acted?.ok !== false) {
+        const publishes = body.action === "seatParty"
+          || body.action === "markLeft"
+          || body.action === "setTableHold"
+          || body.action === "finalizeBill"
+          || body.action === "recordSimulatedPayment"
+          || (body.action === "setKitchenStatus" && body.payload?.[1] === "ready");
+        if (acted?.ok !== false && publishes) {
           await client.query("savepoint publish_action");
           try {
             await publishFromAction(client, session, body.action, body.payload, acted);
@@ -3382,11 +3497,7 @@ export async function handleNodeRequest(req, res) {
           }
         }
         if (!actionNeedsFullSnapshot(body.action) && acted?.ok !== false) {
-          const revision = (await client.query(
-            "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
-            [session.branchId],
-          )).rows[0].revision;
-          return { ...acted, revision };
+          return current == null ? acted : { ...acted, revision: current };
         }
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };
@@ -3477,9 +3588,13 @@ async function loadSupabaseSession(token, headers) {
   };
 }
 
+const pinSessionCache = new Map();
+
 async function loadServicePinSession(token) {
   if (!token || String(token).split(".").length === 3) return null;
   const tokenHash = hashToken(token);
+  const cached = pinSessionCache.get(tokenHash);
+  if (cached && Date.now() - cached.at < 30000) return cached.session;
   let service = null;
   try {
     service = (await appPool.query(
@@ -3497,7 +3612,7 @@ async function loadServicePinSession(token) {
   if (!pin) return { error: "pin_revoked" };
   if (pin.role !== service.role) return { error: "role_forbidden" };
   if (pin.locked_until && new Date(pin.locked_until).getTime() > Date.now()) return { error: "pin_locked" };
-  return {
+  const session = {
     email: service.employee_id,
     role: service.role,
     branchId: service.branch_id,
@@ -3506,6 +3621,8 @@ async function loadServicePinSession(token) {
     tenantId: service.tenant_id || null,
     tokenHash,
   };
+  pinSessionCache.set(tokenHash, { at: Date.now(), session });
+  return session;
 }
 
 async function loadSession(token, headers = {}) {
@@ -3532,7 +3649,7 @@ export async function ensureRestaurantPool() {
       ...config,
       max: 1,
       connectionTimeoutMillis: 8000,
-      idleTimeoutMillis: 1000,
+      idleTimeoutMillis: 30000,
     });
     try {
       await appPool.query("select 1");

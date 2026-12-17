@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { devIntelligence } from "../devApi/client";
 import { guestName, statusLabel, tableStatusLabel } from "./serviceShared";
 import { GuestProfileEditor, MergeGuestsForm, VerifiedSeatsForm } from "./ReservationDesk";
@@ -18,6 +18,18 @@ export default function ManagerDashboard({
 }) {
   const state = restaurant.state;
   const [capacityNotice, setCapacityNotice] = useState("");
+  const [stockLines, setStockLines] = useState(null);
+  useEffect(() => {
+    let stop = false;
+    Promise.resolve(dispatch?.("stockBoard", {})).then((result) => {
+      if (!stop) setStockLines(result?.ok ? result.lines || [] : []);
+    }).catch(() => {
+      if (!stop) setStockLines([]);
+    });
+    return () => {
+      stop = true;
+    };
+  }, [dispatch]);
   const [guestNotice, setGuestNotice] = useState("");
   const [profileGuestId, setProfileGuestId] = useState("");
   const tables = (state.tables || []).filter((table) => !table.removed);
@@ -68,6 +80,22 @@ export default function ManagerDashboard({
 
   return (
     <div className="mgr-board" data-testid="manager-board">
+      <section className="svc-card" aria-label="Branch stock">
+        <h2>Branch stock</h2>
+        {stockLines == null && <p>Loading stock.</p>}
+        {stockLines && stockLines.length === 0 && <p>No staging stock is loaded for this branch.</p>}
+        {stockLines && stockLines.length > 0 && (
+          <ul>
+            {stockLines.map((line) => (
+              <li key={`${line.ingredientId}:${line.unit}`}>
+                {line.ingredientId}: {line.before != null ? `${line.before} → ` : ""}{line.onHand} {line.unit}
+                {line.moved ? `, last ${line.kind} ${line.moved} ${line.unit}` : ""}
+                {line.low ? " · Low" : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section className="svc-card" aria-label="Restaurant overview">
         <h2>Restaurant overview</h2>
         <p className="svc-gap">

@@ -50,10 +50,12 @@ export async function publishEvent(client, event) {
   );
   const { staff, assignments } = await context(client, branchId);
   const people = audience({ staff, assignments, event: { ...event, branchId } });
-  for (const person of people) {
+  if (people.length) {
     await client.query(
-      "select restaurant_add_notification($1, $2, $3, $4, $5)",
-      [id("notice"), eventId, branchId, person.email, person.duty],
+      `select restaurant_add_notification(notice_id, $2, $3, person.email, person.duty)
+       from jsonb_to_recordset($1::jsonb) as person(email text, duty text)
+       cross join lateral (select 'notice-' || md5(person.email || person.duty || $2) as notice_id) ids`,
+      [JSON.stringify(people.map((person) => ({ email: person.email, duty: person.duty }))), eventId, branchId],
     );
   }
   await client.query("select pg_notify('restaurant_service', $1)", [JSON.stringify({ branchId, eventId, kind: event.kind })]);

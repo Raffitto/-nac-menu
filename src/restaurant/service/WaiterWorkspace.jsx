@@ -47,6 +47,7 @@ function courseGroups(courses, drafts, items) {
 }
 
 function guestStatus(status) {
+  if (status === "sent") return "Sent";
   if (status === "queued" || status === "ordered" || status === "accepted") return "New";
   if (status === "preparing" || status === "assigned") return "Preparing";
   if (status === "ready") return "Ready";
@@ -529,26 +530,27 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       setDrafts((prev) => prev.filter((item) => !sentIds.has(item.id)));
       setSending(false);
       report("Sent. The kitchen ticket is saving.");
-      const persist = async (attempt) => {
+      const persist = async () => {
         let result = dispatch("sendItems", [session.id, payload], doneMessage);
         if (result && typeof result.then === "function") result = await result;
-        if (result?.ok) {
+        if (result?.ok && Number(result.sent) === payload.length) {
+          setKeptSent((prev) => prev.map((row) => (
+            rows.some((item) => item.clientKey === row.clientKey)
+              ? { ...row, status: "sent", stationName: "Sent" }
+              : row
+          )));
           const pending = Array.isArray(result.unrouted) ? result.unrouted : [];
           report(pending.length
             ? `${doneMessage} Pending routing: ${pending.join(", ")}. The price was saved. A manager can choose a station without adding another charge.`
             : doneMessage);
           return;
         }
-        if (attempt < 2) {
-          window.setTimeout(() => { persist(attempt + 1); }, 800);
-          return;
-        }
         rows.forEach((row) => sentKeysRef.current.delete(row.clientKey));
         setKeptSent((prev) => prev.filter((row) => !rows.some((item) => item.clientKey === row.clientKey)));
         setDrafts((prev) => [...rows.filter((row) => !prev.some((item) => item.clientKey === row.clientKey)), ...prev]);
-        report(`${rows[0]?.name || "The order"} could not be sent${result?.reason ? ` (${result.reason})` : ""}. The ticket is still here.`);
+        report(`Not sent. ${rows.map((row) => row.name).join(" and ")} ${result?.reason ? `(${result.reason}) ` : ""}is back on the ticket.`);
       };
-      persist(0);
+      persist();
       return;
     }
     let failed = null;

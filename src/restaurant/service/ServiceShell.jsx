@@ -127,7 +127,7 @@ export default function ServiceShell({
     if (databaseMode && process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1") {
       return "Development/test mode. No payment is captured.";
     }
-    return databaseMode ? "Local development database. Not production." : operationalStatus(restaurant.state);
+    return databaseMode ? "Staging test database. Payments are not captured." : operationalStatus(restaurant.state);
   });
   const [revision, setRevision] = useState(0);
   const [currentTime, setCurrentTime] = useState(() => now ?? Date.now());
@@ -329,6 +329,7 @@ export default function ServiceShell({
         }
         const financial = action === "recordSimulatedPayment" || action === "settleSimulatedCheck" || action === "pay" || action === "recordRefund";
         const confirmed = result?.ok === true;
+        if (action === "stockBoard") return result;
         setBanner(confirmed
           ? (success || "Saved in the local development database.")
           : (financial
@@ -917,8 +918,8 @@ export default function ServiceShell({
           <p className="svc-sim">{databaseMode
             ? (process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
               ? "Development/test mode on NAC OS. Synthetic records only. Payments are not captured."
-              : "Local development database on this computer. Not production. Payments are not captured.")
-            : "Simulated service only. Payments, printers, guest notifications, and production systems are not connected."}</p>
+              : "Staging test database on this computer. Payments are not captured.")
+            : "Simulated service only. Payments, printers, and guest notifications are not connected."}</p>
           <p className="svc-truth">{ROLES.find((row) => row.id === role)?.hint || "Service workspace."}</p>
           {identity.ok ? (
             <p className="svc-truth" data-testid="service-identity">One order, one ticket, and one bill for each session.</p>
@@ -928,7 +929,7 @@ export default function ServiceShell({
           <p className="svc-truth" data-testid="service-summary">
             {databaseMode && !serviceLoaded
               ? "Restaurant service unavailable. Counts are not shown."
-              : `${branch ? branch.label : "Branch unavailable"} · open sessions ${summary.openSessions} · paid bills ${summary.paidBills} · visits ${summary.visits} · consumption previews ${consumption.length} · stock posted ${consumption.filter((row) => row.postsStock).length} · ${databaseMode ? "local development database, not production" : "simulated, nothing written"}`}
+              : `${branch ? branch.label : "Branch unavailable"} · open sessions ${summary.openSessions} · paid bills ${summary.paidBills} · visits ${summary.visits} · consumption previews ${consumption.length} · stock posted ${consumption.filter((row) => row.postsStock).length} · ${databaseMode ? "staging test database" : "simulated, nothing written"}`}
             {serviceRead?.directAnswer ? ` Ask NAC: ${serviceRead.directAnswer}` : ""}
           </p>
         </details>}
