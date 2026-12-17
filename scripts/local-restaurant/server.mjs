@@ -702,7 +702,9 @@ function send(res, status, body) {
 }
 
 async function withStaff(email, branchId, fn, options = {}) {
+  const connectStarted = Date.now();
   const client = await appPool.connect();
+  const connectMs = Date.now() - connectStarted;
   try {
     await client.query("begin");
     await client.query(
@@ -712,6 +714,9 @@ async function withStaff(email, branchId, fn, options = {}) {
       [email, branchId],
     );
     const result = await fn(client);
+    if (result && typeof result === "object" && !Array.isArray(result)) {
+      result.timing = { connectMs, dbPort: appPool.options.port };
+    }
     if (options.notify !== false) {
       const notice = JSON.stringify({
         id: randomBytes(12).toString("hex"),
@@ -3469,7 +3474,12 @@ export async function handleNodeRequest(req, res) {
           send(res, 403, { ok: false, reason: approved.reason || "manager_pin_required" });
           return;
         }
-        session = { ...session, managerApproved: true };
+        session = {
+          ...session,
+          managerApproved: true,
+          email: approved.employeeId,
+          role: approved.role,
+        };
       } else if (body.payload && typeof body.payload === "object" && !Array.isArray(body.payload)) {
         delete body.payload.managerPin;
         delete body.payload.deviceSecret;
