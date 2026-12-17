@@ -713,9 +713,10 @@ async function withStaff(email, branchId, fn, options = {}) {
               set_config('nac.tenant', coalesce(public.restaurant_branch_tenant($2), ''), true)`,
       [email, branchId],
     );
+    const queryStarted = Date.now();
     const result = await fn(client);
     if (result && typeof result === "object" && !Array.isArray(result)) {
-      result.timing = { connectMs, dbPort: appPool.options.port };
+      result.timing = { connectMs, queryMs: Date.now() - queryStarted, dbPort: appPool.options.port };
     }
     if (options.notify !== false) {
       const notice = JSON.stringify({
@@ -724,6 +725,18 @@ async function withStaff(email, branchId, fn, options = {}) {
         revision: result?.revision ?? null,
       });
       await client.query("select pg_notify('restaurant_service', $1)", [notice]);
+    }
+    if (result?.ok !== false) {
+      await client.query("savepoint service_realtime");
+      try {
+        await client.query(
+          "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
+          [JSON.stringify({ branchId })],
+        );
+        await client.query("release savepoint service_realtime");
+      } catch {
+        await client.query("rollback to savepoint service_realtime");
+      }
     }
     await client.query("commit");
     return result;
@@ -1449,10 +1462,42 @@ async function act(client, email, action, payload, branchId, role, session = nul
   if (action === "reserve") {
     const body = payload || {};
     const phone = body.phone ? String(body.phone).trim() : "";
-    const snap = await snapshot(client, grant.branch_id);
+    const floor = (await client.query(
+      `select t.id, t.label, t.active, t.removed_at, t.verified_seats,
+              s.status as session_status, r.status as reservation_status
+       from restaurant_tables t
+       left join restaurant_sessions s on s.table_id = t.id and s.status = 'open'
+       left join restaurant_reservations r on r.table_id = t.id and r.status in ('booked', 'arrived')
+       where t.branch_id = $1`,
+      [grant.branch_id],
+    )).rows;
+    const held = (await client.query(
+      `select id, party_size, status, table_id, service_date::text as service_date
+       from restaurant_reservations
+       where branch_id = $1 and status in ('booked', 'arrived', 'seated')`,
+      [grant.branch_id],
+    )).rows;
     const bookable = canBookParty({
-      tables: snap.state.tables,
-      reservations: snap.state.reservations,
+      tables: floor.map((row) => {
+        const ops = grant.branch_id === "khobar" ? khobarOps.get(String(row.label)) : null;
+        const covers = ops?.covers;
+        const hasOps = Number.isFinite(covers) && covers >= 1;
+        return {
+          id: row.id,
+          active: row.active !== false && !row.removed_at,
+          removed: Boolean(row.removed_at),
+          status: row.session_status === "open" ? "occupied" : (row.reservation_status ? "assigned" : "open"),
+          maxSeats: Number.isInteger(row.verified_seats) ? row.verified_seats : (hasOps ? covers : null),
+          capacity: Number.isInteger(row.verified_seats) ? "verified" : (hasOps ? "operational" : "unverified"),
+        };
+      }),
+      reservations: held.map((row) => ({
+        id: row.id,
+        status: row.status,
+        partySize: row.party_size,
+        tableId: row.table_id,
+        date: row.service_date ? String(row.service_date).slice(0, 10) : null,
+      })),
       partySize: Number(body.partySize || 2),
       date: body.date || null,
     });
@@ -1488,6 +1533,11 @@ async function act(client, email, action, payload, branchId, role, session = nul
       "select * from restaurant_create_reservation($1, $2, $3, $4)",
       [guest.id, Number(body.partySize || 2), body.date || null, body.time || null],
     )).rows[0];
+    const source = body.source === "walk-in" ? "walk-in" : "booking";
+    await client.query(
+      "update restaurant_reservations set source = $2 where id = $1 and branch_id = $3",
+      [reservation.id, source, grant.branch_id],
+    );
     return {
       ok: true,
       guest: { id: guest.id, name: guest.name },
@@ -1647,6 +1697,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
         kind: row.kind,
         low: lowOnHand(row.unit, onHand),
         lowBelow: lowPar(row.unit),
+        negative: Number.isFinite(onHand) && onHand < 0,
       };
     });
     return { ok: true, lines };
@@ -2356,6 +2407,28 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const tender = body.tender === "card" ? "card" : body.tender === "guest_digital" || body.tender === "transfer" || body.tender === "other" ? "guest_digital" : body.tender === "cash" ? "cash" : null;
     if (!tender) throw new Error("tender_not_configured");
     const kind = action === "recordRefund" ? "refund" : body.kind;
+    if (action === "recordRefund" && !body.paymentId) {
+      const amountMinor = decimalToMinor(body.amount);
+      if (!Number.isInteger(amountMinor) || amountMinor <= 0) throw new Error("amount_invalid");
+      const reason = String(body.reason || "").trim();
+      if (!reason) throw new Error("reason_required");
+      const key = body.idempotencyKey ? String(body.idempotencyKey) : null;
+      const existing = key
+        ? (await client.query(
+          "select id, kind, amount_minor from restaurant_drawer_entries where branch_id = $1 and idempotency_key = $2",
+          [grant.branch_id, key],
+        )).rows[0]
+        : null;
+      if (existing) return { ok: true, paymentCaptured: false, testMode: true, entry: existing, idempotent: true };
+      const row = (await client.query(
+        `insert into restaurant_drawer_entries
+           (branch_id, session_id, bill_id, kind, tender, amount_minor, reason, actor_email, tenant_id, idempotency_key)
+         values ($1, $2, $3, 'refund', $4, $5, $6, public.nac_auth_email(), public.restaurant_branch_tenant($1), $7)
+         returning id, kind, amount_minor`,
+        [grant.branch_id, body.sessionId || null, body.billId || null, tender, amountMinor, reason, key],
+      )).rows[0];
+      return { ok: true, paymentCaptured: false, testMode: true, entry: row };
+    }
     const row = (await client.query(
       "select id, kind, amount_minor from restaurant_record_drawer_entry($1, $2, $3, $4, $5, $6, $7, $8)",
       [kind, tender, decimalToMinor(body.amount), body.reason, body.paymentId || null, body.sessionId || null, body.billId || null, body.idempotencyKey || null],

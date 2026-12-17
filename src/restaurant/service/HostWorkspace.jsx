@@ -678,7 +678,7 @@ export default function HostWorkspace({
     }
     let result = dispatch(
       "reserve",
-      { guestName: guest, partySize: party, time: when, date, phone: phone.trim() || null },
+      { guestName: guest, partySize: party, time: when, date, phone: phone.trim() || null, source: walking ? "walk-in" : "booking" },
       walking
         ? (state.developmentDatabase ? "Walk-in saved in the local development database." : "Walk-in saved.")
         : (state.developmentDatabase ? "Reservation saved in the local development database." : "Reservation saved in this simulation only."),
@@ -982,6 +982,7 @@ export default function HostWorkspace({
                             <span className="desk-time">{reservation.time}</span>
                             <strong>{guest}</strong>
                             <span className="desk-party">{reservation.partySize}</span>
+                            <span className="desk-source">{reservation.source === "walk-in" ? "Walk-in" : reservation.source === "booking" ? "Booking" : "Source not recorded"}</span>
                             <span className="desk-table">{table ? table.label : "—"}</span>
                             <span className={`desk-pill desk-pill-${reservation.status}`}>{visitLabel}</span>
                             {reservation.status === "arrived" && guestRecord(state, reservation.guestId)?.vip === true && (

@@ -47,8 +47,7 @@ function courseGroups(courses, drafts, items) {
 }
 
 function guestStatus(status) {
-  if (status === "sent") return "Sent";
-  if (status === "queued" || status === "ordered" || status === "accepted") return "New";
+  if (status === "sent" || status === "queued" || status === "ordered" || status === "accepted") return "Sent";
   if (status === "preparing" || status === "assigned") return "Preparing";
   if (status === "ready") return "Ready";
   if (status === "served") return "Served";

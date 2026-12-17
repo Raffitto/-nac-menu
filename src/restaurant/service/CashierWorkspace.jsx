@@ -106,6 +106,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const [managerGate, setManagerGate] = useState(null);
   const [managerShake, setManagerShake] = useState(false);
   const [managerMessage, setManagerMessage] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [allocations, setAllocations] = useState([]);
   const payLock = useRef(false);
   const openSessions = state.sessions.filter((row) => row.status === "open");
@@ -403,8 +404,39 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                   }}><ToolIcon d={TOOLS.void} />Refund</button>
                   <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
                   <button type="button" onClick={() => openPay("balance")}>Pay</button>
-                  <button type="button" onClick={() => setNotice(state.developmentDatabase ? "Separate checks stay unpaid until simulated payments are recorded. No payment gateway is used." : SEPARATE_BILL_MESSAGE)}><ToolIcon d={TOOLS.more} />More</button>
+                  <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><ToolIcon d={TOOLS.more} />More</button>
                 </div>
+                {moreOpen && (
+                  <div className="csh-tools" role="menu" aria-label="More check actions">
+                    <button type="button" disabled={!bill} onClick={() => {
+                      if (!bill) return;
+                      const line = (order?.items || []).find((item) => item.status !== "cancelled");
+                      if (!line) {
+                        setNotice("There is no open line to void.");
+                        return;
+                      }
+                      askManager("voidItem", {
+                        billId: bill.id,
+                        itemId: line.id,
+                        reason: "Voided before payment",
+                        idempotencyKey: `void:${line.id}`,
+                      }, "Voided. The line is off the check. No payment was captured.");
+                      setMoreOpen(false);
+                    }}>Void an open line</button>
+                    <button type="button" disabled={!bill} onClick={() => {
+                      if (!bill) return;
+                      askManager("recordRefund", {
+                        billId: bill.id,
+                        sessionId: selected?.id,
+                        amount: 5,
+                        tender: "card",
+                        reason: "Simulated refund",
+                        idempotencyKey: `refund:${bill.id}`,
+                      }, "Five SAR refund recorded. No card was refunded.");
+                      setMoreOpen(false);
+                    }}>Refund five SAR</button>
+                  </div>
+                )}
                 <label className="csh-search">Search products
                   <input value={query} onChange={(event) => setQuery(event.target.value)} />
                 </label>

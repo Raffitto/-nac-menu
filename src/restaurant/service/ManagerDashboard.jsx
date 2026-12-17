@@ -29,7 +29,7 @@ export default function ManagerDashboard({
     return () => {
       stop = true;
     };
-  }, [dispatch]);
+  }, []);
   const [guestNotice, setGuestNotice] = useState("");
   const [profileGuestId, setProfileGuestId] = useState("");
   const tables = (state.tables || []).filter((table) => !table.removed);
@@ -90,6 +90,7 @@ export default function ManagerDashboard({
               <li key={`${line.ingredientId}:${line.unit}`}>
                 {line.name || line.ingredientId}: {line.before != null ? `${line.before} → ` : ""}{line.onHand} {line.unit}
                 {line.moved ? `, last ${line.kind} ${line.moved} ${line.unit}` : ""}
+                {line.negative ? " · Negative" : ""}
                 {line.low ? ` · Low, below ${line.lowBelow || "par"}` : ""}
               </li>
             ))}

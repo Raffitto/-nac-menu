@@ -16,6 +16,12 @@ const LIGHT_ACTIONS = new Set([
   "openWalkIn",
   "openBill",
   "stockBoard",
+  "discountBill",
+  "voidItem",
+  "recordRefund",
+  "reserve",
+  "seatParty",
+  "markArrived",
 ]);
 
 export function actionNeedsFullSnapshot(action) {

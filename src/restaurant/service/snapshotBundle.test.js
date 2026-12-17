@@ -8,6 +8,9 @@ test("payment allocations do not rebuild the floor snapshot", () => {
   expect(actionNeedsFullSnapshot("sendItems")).toBe(false);
   expect(actionNeedsFullSnapshot("settleSimulatedCheck")).toBe(false);
   expect(actionNeedsFullSnapshot("setKitchenStatus")).toBe(false);
+  expect(actionNeedsFullSnapshot("discountBill")).toBe(false);
+  expect(actionNeedsFullSnapshot("voidItem")).toBe(false);
+  expect(actionNeedsFullSnapshot("seatParty")).toBe(false);
 });
 
 test("the snapshot reads the optional handoff table only when it exists", () => {

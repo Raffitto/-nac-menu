@@ -19,6 +19,7 @@ import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPinPadLogin, devPinSync, devPinBind, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
 import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
+import { subscribeServiceRealtime } from "../devApi/realtime";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
 import { nacStagingEnabled, pinPadHostAllowed, STAGING_LABEL } from "../stagingMode";
@@ -173,12 +174,17 @@ export default function ServiceShell({
     };
     const names = ["pointerdown", "keydown"];
     names.forEach((name) => window.addEventListener(name, mark));
+    const visible = window.setInterval(() => {
+      if (document.visibilityState === "visible") mark();
+    }, 20000);
     const timer = window.setInterval(() => {
       if (serviceBusy.current > 0) return;
+      if (document.visibilityState === "visible") return;
       if (idleLocked(pinActivity.current, Date.now())) lockPinPad();
     }, 5000);
     return () => {
       names.forEach((name) => window.removeEventListener(name, mark));
+      window.clearInterval(visible);
       window.clearInterval(timer);
     };
   }, [pinPadOn, pinLocked]);
@@ -329,6 +335,45 @@ export default function ServiceShell({
         }
         const financial = action === "recordSimulatedPayment" || action === "settleSimulatedCheck" || action === "pay" || action === "recordRefund";
         const confirmed = result?.ok === true;
+        if (result?.ok === true && action === "discountBill" && payload?.billId) {
+          const cut = Number(payload.value) || 0;
+          setRestaurant((prev) => ({
+            ...prev,
+            state: {
+              ...prev.state,
+              bills: (prev.state.bills || []).map((bill) => (
+                bill.id === payload.billId
+                  ? { ...bill, outstanding: Math.max(0, Number(bill.outstanding) - cut) }
+                  : bill
+              )),
+            },
+          }));
+        }
+        if (result?.ok === true && action === "voidItem" && payload?.itemId) {
+          setRestaurant((prev) => {
+            let price = 0;
+            const orders = (prev.state.orders || []).map((order) => ({
+              ...order,
+              items: (order.items || []).map((item) => {
+                if (item.id !== payload.itemId || item.status === "cancelled") return item;
+                price = Number(item.price) || 0;
+                return { ...item, status: "cancelled" };
+              }),
+            }));
+            return {
+              ...prev,
+              state: {
+                ...prev.state,
+                orders,
+                bills: (prev.state.bills || []).map((bill) => (
+                  bill.id === payload.billId
+                    ? { ...bill, outstanding: Math.max(0, Number(bill.outstanding) - price) }
+                    : bill
+                )),
+              },
+            };
+          });
+        }
         if (action === "stockBoard") return result;
         setBanner(confirmed
           ? (success || "Saved in the local development database.")
@@ -492,6 +537,7 @@ export default function ServiceShell({
     sync.request(true);
     const timer = setInterval(() => sync.request(false), restaurantSyncIntervalMs(role));
     const stopListen = devListen(() => sync.request(true));
+    const stopRealtime = subscribeServiceRealtime(() => sync.request(true));
     function onVisible() {
       if (document.visibilityState === "visible") sync.request(true);
     }
@@ -504,6 +550,7 @@ export default function ServiceShell({
       stop = true;
       clearInterval(timer);
       stopListen();
+      stopRealtime();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
     };
