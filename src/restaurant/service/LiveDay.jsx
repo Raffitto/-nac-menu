@@ -36,7 +36,9 @@ export function liveDayFigures(state, stockLines, now = new Date()) {
   const vatMinor = bills.length === 0 ? 0 : (vatKnown ? bills.reduce((sum, bill) => sum + bill.vatMinor, 0) : null);
   const netMinor = grossMinor == null || vatMinor == null ? null : grossMinor - vatMinor;
   const rate = state?.taxSetting;
-  const vatLabel = rate?.rate_numerator === 15 && rate?.rate_denominator === 100 ? "VAT 15%" : "VAT";
+  const numerator = Number(rate?.rate_numerator ?? rate?.rateNumerator);
+  const denominator = Number(rate?.rate_denominator ?? rate?.rateDenominator);
+  const vatLabel = !rate || (numerator === 15 && denominator === 100) ? "VAT 15%" : "VAT";
   const payments = (state?.payments || []).filter((row) => onRiyadhDay(row.recordedAt, today));
   const mix = new Map();
   payments.forEach((row) => {

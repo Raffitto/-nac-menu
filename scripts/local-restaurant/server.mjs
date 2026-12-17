@@ -752,14 +752,18 @@ async function withStaff(email, branchId, fn, options = {}) {
     let broadcastMs = null;
     if (options.broadcast && result?.patch) {
       const broadcastStarted = Date.now();
+      const sender = await appPool.connect();
       try {
-        await client.query(
+        await sender.query("select set_config('statement_timeout', '700', false)");
+        await sender.query(
           "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
           [JSON.stringify({ branchId, patch: result.patch })],
         );
         broadcastMs = Date.now() - broadcastStarted;
       } catch {
         broadcastMs = -1;
+      } finally {
+        sender.release();
       }
     }
     if (result && typeof result === "object" && !Array.isArray(result)) {

@@ -43,6 +43,58 @@ function randomToken() {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function encode(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function encodeBytes(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function hmac(secret, value) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signed = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return encodeBytes(new Uint8Array(signed));
+}
+
+async function grantSecret() {
+  const dedicated = Netlify.env.get("RESTAURANT_SERVICE_GRANT_SECRET") || "";
+  if (dedicated) return dedicated;
+  const url = Netlify.env.get("RESTAURANT_DATABASE_URL") || "";
+  if (!url) return "";
+  return hmac("nac-service-grant-v1", url);
+}
+
+async function serviceGrant(opened, opaque) {
+  const secret = await grantSecret();
+  if (!secret || !opened?.employeeId || !opened?.role || !opened?.branchId) return opaque;
+  const issued = Math.floor(Date.now() / 1000);
+  const header = encode(JSON.stringify({ alg: "HS256", typ: "JWT", kid: "service-1" }));
+  const payload = encode(JSON.stringify({
+    iss: "nac-service-pin",
+    aud: "service",
+    sub: opened.employeeId,
+    role: opened.role,
+    branch: opened.branchId,
+    tenant: opened.tenantId || "",
+    iat: issued,
+    exp: issued + 12 * 60 * 60,
+  }));
+  const data = `${header}.${payload}`;
+  return `${data}.${await hmac(secret, data)}`;
+}
+
 export default async (request) => {
   const url = new URL(request.url);
   const bind = url.pathname === "/api/restaurant/service/pin/bind";
@@ -106,9 +158,10 @@ export default async (request) => {
   });
   const opened = await response.json().catch(() => null);
   if (!response.ok || !opened?.ok) return json(401, { ok: false, reason: opened?.reason || "pin_rejected" });
+  const presented = await serviceGrant(opened, token);
   return json(200, {
     ok: true,
-    token,
+    token: presented,
     audience: "service",
     role: opened.role,
     branchId: opened.branchId,
