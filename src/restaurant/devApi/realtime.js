@@ -6,7 +6,7 @@ import { restaurantApiBase } from "./endpoint";
 export const SERVICE_REALTIME_TOPIC = "nac-khobar-service";
 
 function patchFrom(message) {
-  return message?.payload?.patch || message?.payload?.payload?.patch || null;
+  return message?.patch || message?.payload?.patch || message?.payload?.payload?.patch || null;
 }
 
 /** Subscribe to the staging project, not the menu project's realtime socket. */
@@ -28,10 +28,13 @@ export function subscribeServiceRealtime(onPatch) {
         channel = client.channel(SERVICE_REALTIME_TOPIC, {
           config: { broadcast: { self: false } },
         });
-        channel.on("broadcast", { event: "service" }, (message) => {
+        const deliver = (message) => {
           const patch = patchFrom(message);
           if (patch) onPatch(patch);
-        });
+        };
+        channel.on("broadcast", { event: "service" }, deliver);
+        channel.on("broadcast", { event: "*" }, deliver);
+        channel.on("service", {}, deliver);
         channel.subscribe((status) => {
           if (status === "SUBSCRIBED" && typeof document !== "undefined") {
             document.documentElement.dataset.realtime = "live";
