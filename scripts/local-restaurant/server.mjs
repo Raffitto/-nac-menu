@@ -1611,134 +1611,6 @@ async function act(client, email, action, payload, branchId, role, session = nul
       [sessionId],
     )).rows[0]?.allergies || "";
     const unrouted = [];
-    if (action === "sendItems") {
-      const batch = [];
-      for (const item of lines) {
-        const known = menuItem(item?.itemId);
-        if (!known) throw new Error("item_not_in_menu");
-        const quantity = Number(item?.quantity || 1);
-        const requestedIds = Array.isArray(item?.modifierIds) ? item.modifierIds.map(String) : [];
-        const drafts = splitDraftInstructions(known, requestedIds);
-        if (!drafts.ok) throw new Error(drafts.reason);
-        const preparationId = item?.preparationId || drafts.modifierIds.find((id) => EGG_PREPARATIONS.some((option) => option.id === id)) || "";
-        const modifierIds = drafts.modifierIds.filter((id) => !EGG_PREPARATIONS.some((option) => option.id === id));
-        const checked = validateOrderLine({
-          item: known,
-          preparationId,
-          modifierIds,
-          allowedAddonIds: addonIdsByItem.get(String(known.id)) || new Set(),
-          addonById,
-          branchId: grant.branch_id,
-        });
-        if (!checked.ok) throw new Error(checked.reason);
-        const priced = buildPriceSnapshot({
-          item: known,
-          quantity,
-          modifiers: [
-            ...(checked.preparation ? [{ id: checked.preparation.id, name: checked.preparation.name, price: 0 }] : []),
-            ...checked.modifierIds.map((id) => {
-              const addon = addonById.get(String(id));
-              if (!addon) throw new Error("modifier_not_available");
-              return { id: addon.id, name: addon.name_en || addon.name, price: addon.price };
-            }),
-          ],
-        });
-        if (!priced) throw new Error("price_unavailable");
-        const noteText = [item?.instructions, drafts.instruction].filter(Boolean).join(". ");
-        const sectionName = (menu.sections || []).find((row) => String(row.id) === String(known.section_id))?.name_en || "";
-        const forcedCourse = serviceCourse(sectionName);
-        const course = recordedCourse(forcedCourse || item?.course);
-        const noteBody = forcedCourse ? noteText.replace(/Course:\s*[^.]*/, `Course: ${forcedCourse}`) : noteText;
-        const allergyNames = allergenIdsByItem.get(String(known.id)) || [];
-        const allergyParts = [...allergyNames];
-        if (guestAllergy && !allergyParts.some((name) => name.toLowerCase() === guestAllergy.toLowerCase())) allergyParts.push(guestAllergy);
-        const clientKey = item?.clientKey ? String(item.clientKey).slice(0, 80) : "";
-        if (!clientKey) throw new Error("client_key_required");
-        const stationCode = grant.branch_id === "khobar"
-          ? khobarAutomaticStation({ id: known.id, sku: known.sku || "", name: known.name_en || known.name, section: sectionName })
-          : null;
-        const stages = grant.branch_id === "khobar"
-          ? khobarPreparationStages({ id: known.id, sku: known.sku || "", name: known.name_en || known.name })
-          : null;
-        batch.push({
-          catalogue_item_id: priced.catalogueItemId,
-          item_name: priced.name,
-          quantity: priced.quantity,
-          note: noteBody ? noteBody.slice(0, 140) : null,
-          allergy: allergyParts.length ? allergyParts.join(", ") : null,
-          client_key: clientKey,
-          base_unit_minor: priced.baseUnitMinor,
-          modifiers: priced.modifiers,
-          unit_minor: priced.unitMinor,
-          line_minor: priced.lineMinor,
-          currency: priced.currency,
-          tax_minor: priced.taxMinor,
-          route_ids: routeIdsFor(known),
-          station_code: stationCode,
-          course,
-          category_name: typeof known.category_name === "string" && known.category_name.trim() ? known.category_name.trim().slice(0, 80) : null,
-          stages,
-        });
-      }
-      const saved = await client.query(
-        `with input as (
-           select * from jsonb_to_recordset($1::jsonb) as x(
-             catalogue_item_id text, item_name text, quantity int, note text, allergy text, client_key text,
-             base_unit_minor int, modifiers jsonb, unit_minor int, line_minor int, currency text, tax_minor int,
-             route_ids jsonb, station_code text, course text, category_name text, stages jsonb
-           )
-         ),
-         resolved as (
-           select i.*,
-             coalesce(
-               (select s.id from restaurant_item_stations a
-                 join restaurant_stations s on s.id = a.station_id
-                 where a.branch_id = $3 and a.catalogue_item_id in (select jsonb_array_elements_text(i.route_ids)) and s.active is not false
-                 limit 1),
-               (select s.id from restaurant_stations s
-                 where s.branch_id = $3 and s.code = i.station_code and s.active is not false
-                 limit 1)
-             ) as station_id
-           from input i
-           where not exists (
-             select 1 from restaurant_order_items existing
-             where existing.order_id = $2 and existing.client_key = i.client_key
-           )
-         ),
-         submitted as (
-           select r.client_key, r.course, r.category_name, r.stages,
-             restaurant_submit_priced_item(
-               $2, r.catalogue_item_id, r.item_name, r.quantity, r.note, r.allergy, r.client_key,
-               r.base_unit_minor, r.modifiers, r.unit_minor, r.line_minor, r.currency, r.tax_minor, r.station_id
-             ) as inserted
-           from resolved r
-         ),
-         coursed as (
-           update restaurant_order_items item
-           set channel_name = coalesce(item.channel_name, 'waiter_pos'),
-               category_name = coalesce(item.category_name, s.category_name),
-               course = case when s.course is not null and item.course_source is null then s.course else item.course end,
-               course_source = case when s.course is not null and item.course_source is null then 'recorded' else item.course_source end
-           from submitted s
-           where item.order_id = $2 and item.client_key = s.client_key
-           returning s.client_key, (s.inserted).station_code as station_code
-         ),
-         cleared as (
-           delete from restaurant_waiter_drafts draft
-           using input i
-           where draft.session_id = $4 and draft.client_key = i.client_key
-           returning draft.client_key
-         )
-         select client_key, station_code from coursed
-         union all
-         select client_key, null::text from cleared where false`,
-        [JSON.stringify(batch), order.id, grant.branch_id, sessionId],
-      );
-      for (const row of saved.rows) {
-        if (!row.station_code) unrouted.push(row.client_key);
-      }
-      return { ok: true, sent: lines.length, unrouted };
-    }
     let saved = null;
     for (const item of lines) {
       const known = menuItem(item?.itemId);
@@ -2288,42 +2160,60 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const body = payload || {};
     const allocations = Array.isArray(body.allocations) ? body.allocations : [];
     if (!allocations.length) throw new Error("amount_invalid");
-    const bill = (await client.query(
-      `select id, session_id, status, finalized_at from restaurant_bills
-       where id = $1 or (session_id = $1 and status = 'open' and finalized_at is null)
-       order by case when id = $1 then 0 else 1 end, created_at desc
-       limit 1`,
-      [body.billId || body.sessionId],
-    )).rows[0];
-    if (!bill) throw new Error("bill_not_found");
-    if (bill.status !== "open" || bill.finalized_at) throw new Error("bill_not_open");
-    for (const row of allocations) {
+    const prepared = allocations.map((row) => {
       const method = row.tender === "cash" ? "cash" : row.tender === "card" ? "card" : row.tender === "transfer" || row.tender === "other" ? "other" : null;
       if (!method) throw new Error("tender_not_configured");
       const amountMinor = decimalToMinor(row.amount);
       if (amountMinor == null || amountMinor <= 0) throw new Error("amount_invalid");
       if (!row.idempotencyKey) throw new Error("idempotency_key_required");
-      await client.query(
-        "select id from restaurant_record_simulated_payment($1, $2, $3, $4)",
-        [bill.id, method, amountMinor, row.idempotencyKey],
-      );
-    }
-    await client.query("select id from restaurant_finalize_simulated_bill($1)", [bill.id]);
-    const sessionId = body.sessionId || bill.session_id;
-    const open = (await client.query(
-      "select status from restaurant_sessions where id = $1",
-      [sessionId],
-    )).rows[0];
-    if (open?.status === "open") {
-      await client.query("select restaurant_close_paid($1)", [sessionId]);
-      const seat = (await client.query(
-        "select table_id from restaurant_sessions where id = $1",
-        [sessionId],
-      )).rows[0];
-      if (seat?.table_id) {
-        await client.query("select restaurant_set_table_hold($1, $2)", [seat.table_id, null]);
-      }
-    }
+      return { method, amount_minor: amountMinor, idempotency_key: row.idempotencyKey };
+    });
+    const settled = await client.query(
+      `with target as (
+         select id, session_id, status, finalized_at
+         from restaurant_bills
+         where id = $1 or (session_id = $2 and status = 'open' and finalized_at is null)
+         order by case when id = $1 then 0 else 1 end, created_at desc
+         limit 1
+       ),
+       gate as (
+         select t.id, t.session_id,
+           case
+             when t.id is null then 'bill_not_found'
+             when t.status <> 'open' or t.finalized_at is not null then 'bill_not_open'
+             else null
+           end as reason
+         from (select 1) seed
+         left join target t on true
+       ),
+       paid as (
+         select restaurant_record_simulated_payment(g.id, a.method, a.amount_minor, a.idempotency_key) as id
+         from gate g
+         cross join jsonb_to_recordset($3::jsonb) as a(method text, amount_minor int, idempotency_key text)
+         where g.reason is null
+       ),
+       finalized as (
+         select restaurant_finalize_simulated_bill(g.id) as id
+         from gate g
+         where g.reason is null and exists (select 1 from paid)
+       ),
+       closed as (
+         select restaurant_close_paid(s.id) as id
+         from gate g
+         join restaurant_sessions s on s.id = g.session_id and s.status = 'open'
+         where g.reason is null and exists (select 1 from finalized)
+       ),
+       released as (
+         select restaurant_set_table_hold(s.table_id, null) as id
+         from gate g
+         join restaurant_sessions s on s.id = g.session_id
+         where g.reason is null and s.table_id is not null and exists (select 1 from closed)
+       )
+       select g.reason from gate g left join released r on true`,
+      [body.billId || body.sessionId, body.sessionId || body.billId, JSON.stringify(prepared)],
+    );
+    const reason = settled.rows.find((row) => row.reason)?.reason;
+    if (reason) throw new Error(reason);
     return { ok: true, paymentCaptured: false, testMode: true };
   }
   if (action === "recordRefund" || action === "recordDrawer") {

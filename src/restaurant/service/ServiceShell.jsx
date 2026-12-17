@@ -141,7 +141,7 @@ export default function ServiceShell({
     if (!staffPinPadOn() || !devToken()) return staffPinPadOn();
     return idleLocked(readPinActivity(), Date.now());
   });
-  const [pinBind, setPinBind] = useState(false);
+  const [pinBind, setPinBind] = useState(() => !readPinDevice());
   const [pinMessage, setPinMessage] = useState("");
   const [pinShake, setPinShake] = useState(false);
   const [pinSyncing, setPinSyncing] = useState(false);

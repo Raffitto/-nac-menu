@@ -134,7 +134,11 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const [drafts, setDrafts] = useState([]);
   useEffect(() => {
     if (!state.developmentDatabase || !Array.isArray(state.orderDrafts)) return;
-    setDrafts(state.orderDrafts);
+    setDrafts((prev) => {
+      const remoteKeys = new Set(state.orderDrafts.map((row) => row.clientKey));
+      const localOnly = prev.filter((row) => row.clientKey && !remoteKeys.has(row.clientKey) && row.status === "draft");
+      return [...state.orderDrafts, ...localOnly];
+    });
   }, [state.developmentDatabase, state.revision, state.orderDrafts]);
   const [sending, setSending] = useState(false);
   const [config, setConfig] = useState(null);
@@ -482,7 +486,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     if (!session || !rows.length || sending) return;
     setSending(true);
     if (state.developmentDatabase) {
-      let result = dispatch("sendItems", [session.id, rows.map((row) => {
+      const payload = rows.map((row) => {
         const courseLabel = `Course: ${row.course || "Mains"}`;
         const seatLabel = Number.isInteger(row.seat) ? `Seat ${row.seat}` : "";
         const note = [seatLabel, String(row.instructions || "").trim()].filter(Boolean).join(". ");
@@ -497,19 +501,29 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
           clientKey: row.clientKey,
           preparationId: row.modifierIds.find((id) => ["fried", "scrambled", "poached"].includes(id)) || "",
         };
-      })], doneMessage);
-      if (result && typeof result.then === "function") result = await result;
-      setSending(false);
-      if (!result?.ok) {
-        report(`${rows[0]?.name || "The order"} could not be sent${result?.reason ? ` (${result.reason})` : ""}. Other unsent items stay on the ticket.`);
-        return;
-      }
+      });
       const sentIds = new Set(rows.map((row) => row.id));
       setDrafts((prev) => prev.filter((item) => !sentIds.has(item.id)));
-      const pending = Array.isArray(result.unrouted) ? result.unrouted : [];
-      report(pending.length
-        ? `${doneMessage} Pending routing: ${pending.join(", ")}. The price was saved. A manager can choose a station without adding another charge.`
-        : doneMessage);
+      setSending(false);
+      report("Sent. The kitchen ticket is saving.");
+      const persist = async (attempt) => {
+        let result = dispatch("sendItems", [session.id, payload], doneMessage);
+        if (result && typeof result.then === "function") result = await result;
+        if (result?.ok) {
+          const pending = Array.isArray(result.unrouted) ? result.unrouted : [];
+          report(pending.length
+            ? `${doneMessage} Pending routing: ${pending.join(", ")}. The price was saved. A manager can choose a station without adding another charge.`
+            : doneMessage);
+          return;
+        }
+        if (attempt < 2) {
+          window.setTimeout(() => { persist(attempt + 1); }, 800);
+          return;
+        }
+        setDrafts((prev) => [...rows.filter((row) => !prev.some((item) => item.clientKey === row.clientKey)), ...prev]);
+        report(`${rows[0]?.name || "The order"} could not be sent${result?.reason ? ` (${result.reason})` : ""}. The ticket is still here.`);
+      };
+      persist(0);
       return;
     }
     let failed = null;
