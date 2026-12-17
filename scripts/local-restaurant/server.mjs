@@ -1659,24 +1659,20 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const seats = Number.isInteger(verified) ? verified : (Number.isFinite(ops?.covers) && ops.covers >= 1 ? ops.covers : null);
     if (seats != null && partySize > seats) throw new Error("party_too_large");
     const seated = (await client.query(
-      `with created as (
-         select s.id, g.id as guest_id
-         from restaurant_create_guest($1, 'Walk-in', null) g
-         cross join lateral restaurant_create_reservation(g.id, $2, (now() at time zone 'Asia/Riyadh')::date, null) r
-         cross join lateral restaurant_assign_table(r.id, $3, r.revision) a
-         cross join lateral restaurant_mark_seated(a.id, a.revision) s
-         cross join lateral restaurant_open_session('session-' || s.id, s.id, s.revision) opened
-         cross join lateral restaurant_add_order('order-' || s.id, 'session-' || s.id) ordered
-       ), marked as (
-         update restaurant_reservations reservation
-         set source = 'walk-in'
-         from created
-         where reservation.id = created.id and reservation.branch_id = $1
-         returning created.id, created.guest_id
-       )
-       select id, guest_id from marked`,
+      `select s.id, g.id as guest_id
+       from restaurant_create_guest($1, 'Walk-in', null) g
+       cross join lateral restaurant_create_reservation(g.id, $2, (now() at time zone 'Asia/Riyadh')::date, null) r
+       cross join lateral restaurant_assign_table(r.id, $3, r.revision) a
+       cross join lateral restaurant_mark_seated(a.id, a.revision) s
+       cross join lateral restaurant_open_session('session-' || s.id, s.id, s.revision) opened
+       cross join lateral restaurant_add_order('order-' || s.id, 'session-' || s.id) ordered`,
       [grant.branch_id, partySize, tableId],
     )).rows[0];
+    if (!seated?.id) throw new Error("walk_in_not_seated");
+    await client.query(
+      "update restaurant_reservations set source = 'walk-in' where id = $1 and branch_id = $2",
+      [seated.id, grant.branch_id],
+    );
     const sessionId = `session-${seated.id}`;
     return {
       ok: true,
