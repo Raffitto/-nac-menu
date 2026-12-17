@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import ServiceFloor from "./ServiceFloor";
 import { activeLayout } from "./layoutDocument";
 import { hostTables } from "./floorLayout";
@@ -132,12 +132,15 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const [categoryId, setCategoryId] = useState("");
   const [shelf, setShelf] = useState("categories");
   const [drafts, setDrafts] = useState([]);
+  const [keptSent, setKeptSent] = useState([]);
+  const sentKeysRef = useRef(new Set());
   useEffect(() => {
     if (!state.developmentDatabase || !Array.isArray(state.orderDrafts)) return;
     setDrafts((prev) => {
-      const remoteKeys = new Set(state.orderDrafts.map((row) => row.clientKey));
-      const localOnly = prev.filter((row) => row.clientKey && !remoteKeys.has(row.clientKey) && row.status === "draft");
-      return [...state.orderDrafts, ...localOnly];
+      const remote = state.orderDrafts.filter((row) => !sentKeysRef.current.has(row.clientKey));
+      const remoteKeys = new Set(remote.map((row) => row.clientKey));
+      const localOnly = prev.filter((row) => row.clientKey && !remoteKeys.has(row.clientKey) && row.status === "draft" && !sentKeysRef.current.has(row.clientKey));
+      return [...remote, ...localOnly];
     });
   }, [state.developmentDatabase, state.revision, state.orderDrafts]);
   const [sending, setSending] = useState(false);
@@ -159,7 +162,9 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const ticket = order ? ticketForOrder(state, order.id) : null;
   const canOpen = Boolean(selected && reservation && !session);
   const sessionDrafts = drafts.filter((row) => row.sessionId === session?.id);
-  const sentItems = order?.items || [];
+  const storedKeys = new Set((order?.items || []).map((item) => item.clientKey).filter(Boolean));
+  const pendingSent = keptSent.filter((row) => row.sessionId === session?.id && !storedKeys.has(row.clientKey));
+  const sentItems = [...(order?.items || []), ...pendingSent];
   const sentPriced = sentItems.length > 0 && sentItems.every((item) => Number.isFinite(item.price));
   const sentTotal = sentPriced ? sentItems.reduce((sum, item) => sum + item.price, 0) : null;
   const draftTotal = sessionDrafts.reduce((sum, row) => sum + row.linePrice, 0);
@@ -503,6 +508,24 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
         };
       });
       const sentIds = new Set(rows.map((row) => row.id));
+      rows.forEach((row) => sentKeysRef.current.add(row.clientKey));
+      setKeptSent((prev) => [
+        ...prev.filter((row) => !rows.some((item) => item.clientKey === row.clientKey)),
+        ...rows.map((row) => ({
+          id: `pending-${row.clientKey}`,
+          clientKey: row.clientKey,
+          sessionId: session.id,
+          name: row.name,
+          quantity: row.quantity,
+          price: row.linePrice,
+          modifiers: row.modifiers || [],
+          instructions: row.instructions,
+          course: row.course,
+          courseSource: "recorded",
+          status: "queued",
+          stationName: "Saving",
+        })),
+      ]);
       setDrafts((prev) => prev.filter((item) => !sentIds.has(item.id)));
       setSending(false);
       report("Sent. The kitchen ticket is saving.");
@@ -520,6 +543,8 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
           window.setTimeout(() => { persist(attempt + 1); }, 800);
           return;
         }
+        rows.forEach((row) => sentKeysRef.current.delete(row.clientKey));
+        setKeptSent((prev) => prev.filter((row) => !rows.some((item) => item.clientKey === row.clientKey)));
         setDrafts((prev) => [...rows.filter((row) => !prev.some((item) => item.clientKey === row.clientKey)), ...prev]);
         report(`${rows[0]?.name || "The order"} could not be sent${result?.reason ? ` (${result.reason})` : ""}. The ticket is still here.`);
       };
@@ -763,12 +788,12 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
               <button type="button" onClick={() => holdCourse(course)}>Hold {course}</button>
               <button type="button" onClick={() => fireCourse(course)}>Fire {course}</button>
             </div>
-            {!sessionDrafts.length && (!order || order.items.length === 0) && (
+            {!sessionDrafts.length && sentItems.length === 0 && (
               <p>No items yet. Choose a category, then a dish.</p>
             )}
 
             <ul className="pos-lines">
-              {courseGroups(courses, sessionDrafts, order?.items || []).map((group) => (
+              {courseGroups(courses, sessionDrafts, sentItems).map((group) => (
                 <li key={group.name} className="pos-course-group">
                   <div className="pos-course">
                     <strong>{group.name}{group.held ? " — Held" : ""}</strong>

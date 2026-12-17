@@ -344,6 +344,7 @@ function presentItem(item) {
   const line = snapshotted ? storedLine : reconstructed;
   return {
     id: item.id,
+    clientKey: item.client_key || null,
     itemId: item.catalogue_item_id || item.id,
     catalogueItemId: item.catalogue_item_id || null,
     name: item.item_name,
@@ -1538,7 +1539,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
       "select id from restaurant_sessions where table_id = $1 and branch_id = $2 and status = 'open' limit 1",
       [tableId, grant.branch_id],
     )).rows[0];
-    if (open) throw new Error("table_unavailable");
+    if (open) return { ok: true, sessionId: open.id, alreadyOpen: true };
     const verified = Number(seat.verified_seats);
     const ops = grant.branch_id === "khobar" ? khobarOps.get(String(seat.label)) : null;
     const seats = Number.isInteger(verified) ? verified : (Number.isFinite(ops?.covers) && ops.covers >= 1 ? ops.covers : null);
@@ -1658,7 +1659,15 @@ async function act(client, email, action, payload, branchId, role, session = nul
       if (saved?.reason === "station_not_configured") unrouted.push(item?.name || item?.itemId);
     }
     if (action !== "sendItems") return saved;
-    return { ok: true, sent: lines.length, unrouted };
+    const keys = [...new Set(lines.map((item) => String(item?.clientKey || "").slice(0, 80)).filter(Boolean))];
+    const stored = (await client.query(
+      `select client_key, item_name, station_code
+       from restaurant_order_items
+       where order_id = $1 and client_key = any($2::text[])`,
+      [order.id, keys],
+    )).rows;
+    if (stored.length !== keys.length) throw new Error("item_not_stored");
+    return { ok: true, sent: stored.length, unrouted };
   }
   if (action === "saveDraft" || action === "holdDrafts" || action === "deleteDraft") {
     const body = payload || {};
@@ -3349,7 +3358,14 @@ export async function handleNodeRequest(req, res) {
           "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
           [session.branchId],
         )).rows[0].revision;
-        const revisionFree = body.action === "pay" || body.action === "setKitchenStatus" || body.action === "markServed" || body.action === "sendItems";
+        const revisionFree = body.action === "pay"
+          || body.action === "settleSimulatedCheck"
+          || body.action === "recordSimulatedPayment"
+          || body.action === "openBill"
+          || body.action === "openWalkIn"
+          || body.action === "setKitchenStatus"
+          || body.action === "markServed"
+          || body.action === "sendItems";
         if (body.expectedRevision != null && Number(body.expectedRevision) !== current && !revisionFree) {
           return { ok: false, reason: "service_conflict" };
         }

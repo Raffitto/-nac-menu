@@ -59,7 +59,7 @@ select jsonb_build_object(
     select id, session_id, branch_id, status from restaurant_orders where branch_id = $1
   ) x), '[]'::jsonb),
   'items', coalesce((select jsonb_agg(to_jsonb(x)) from (
-    select id, order_id, item_name, quantity, note, allergy_alert, status, status_at, modifier_ids,
+    select id, order_id, client_key, item_name, quantity, note, allergy_alert, status, status_at, modifier_ids,
            catalogue_item_id, base_unit_minor, modifier_snapshot, unit_minor, line_minor, currency,
            tax_minor, priced_at, station_id, station_code, station_name, course, course_source
     from restaurant_order_items where branch_id = $1

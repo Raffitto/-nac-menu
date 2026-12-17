@@ -150,6 +150,7 @@ export default function ServiceShell({
   const [pilotClosed, setPilotClosed] = useState(false);
   const [serviceLoaded, setServiceLoaded] = useState(false);
   const revisionRef = useRef(0);
+  const serviceBusy = useRef(0);
   const layoutStorage = developmentStorage(storage);
   const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
 
@@ -173,6 +174,7 @@ export default function ServiceShell({
     const names = ["pointerdown", "keydown"];
     names.forEach((name) => window.addEventListener(name, mark));
     const timer = window.setInterval(() => {
+      if (serviceBusy.current > 0) return;
       if (idleLocked(pinActivity.current, Date.now())) lockPinPad();
     }, 5000);
     return () => {
@@ -235,6 +237,9 @@ export default function ServiceShell({
 
   function dispatch(action, payload, success) {
     if (databaseMode) {
+      serviceBusy.current += 1;
+      pinActivity.current = Date.now();
+      writePinActivity(pinActivity.current);
       return devAct(action, payload, revisionRef.current).then((result) => {
         if (Number.isInteger(result?.revision) || Number.isInteger(result?.state?.revision)) {
           revisionRef.current = result.revision ?? result.state?.revision ?? revisionRef.current;
@@ -330,6 +335,10 @@ export default function ServiceShell({
             ? `Not confirmed. ${mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved.")} No payment was recorded.`
             : mappedReasonText(result?.reason, "That action could not be completed. Nothing was saved.")));
         return result;
+      }).finally(() => {
+        serviceBusy.current = Math.max(0, serviceBusy.current - 1);
+        pinActivity.current = Date.now();
+        writePinActivity(pinActivity.current);
       });
     }
     const revision = restaurant.state.revision;
