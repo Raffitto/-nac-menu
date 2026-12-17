@@ -3,8 +3,11 @@
  * Sessions are in-memory tokens for this process only.
  */
 import http from "node:http";
+import dns from "node:dns";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
+
+dns.setDefaultResultOrder("ipv4first");
 import {
   authenticationOptions,
   registrationOptions,
@@ -1588,7 +1591,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const lines = (await client.query(
       `select s.ingredient_id, s.unit, s.quantity::text as on_hand,
               m.quantity::text as moved, m.kind, m.created_at,
-              n.name
+              names.name
        from restaurant_staging_stock s
        left join lateral (
          select quantity, kind, created_at
@@ -1597,13 +1600,13 @@ async function act(client, email, action, payload, branchId, role, session = nul
          order by created_at desc
          limit 1
        ) m on true
-       left join lateral (
-         select line->>'name' as name
+       left join (
+         select distinct on (line->>'ingredientId') line->>'ingredientId' as ingredient_id, line->>'name' as name
          from restaurant_recipe_snapshots snap
          cross join lateral jsonb_array_elements(snap.document->'lines') line
-         where snap.branch_id = s.branch_id and line->>'ingredientId' = s.ingredient_id
-         limit 1
-       ) n on true
+         where snap.branch_id = $1 and snap.approved is true
+         order by line->>'ingredientId'
+       ) names on names.ingredient_id = s.ingredient_id
        where s.branch_id = $1
        order by s.ingredient_id
        limit 40`,
@@ -3641,8 +3644,9 @@ export async function ensureRestaurantPool() {
     appPool = new pg.Pool({
       ...config,
       max: 1,
-      connectionTimeoutMillis: 8000,
+      connectionTimeoutMillis: 4000,
       idleTimeoutMillis: 30000,
+      keepAlive: true,
     });
     try {
       await appPool.query("select 1");
