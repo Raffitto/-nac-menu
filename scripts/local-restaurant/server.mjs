@@ -504,15 +504,31 @@ async function issueStaffSession(email, role, branchId) {
 async function broadcastServicePatch(branchId, patch) {
   if (!appPool || !patch) return;
   const client = await appPool.connect();
-  try {
+  let dropped = false;
+  const send = async () => {
+    await client.query("begin");
+    await client.query("set local statement_timeout = '800ms'");
     await client.query(
       "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
       [JSON.stringify({ branchId, patch })],
     );
+    await client.query("commit");
+  };
+  try {
+    const outcome = await Promise.race([
+      send().then(() => "ok").catch((error) => error),
+      new Promise((resolve) => setTimeout(() => resolve("timeout"), 900)),
+    ]);
+    if (outcome === "timeout") {
+      dropped = true;
+      client.release(new Error("broadcast"));
+    } else if (outcome instanceof Error) {
+      await client.query("rollback").catch(() => {});
+    }
   } catch {
     // A missed push leaves the other screen on its normal refresh.
   } finally {
-    client.release();
+    if (!dropped) client.release();
   }
 }
 
@@ -727,6 +743,7 @@ async function withStaff(email, branchId, fn, options = {}) {
   const client = await appPool.connect();
   const connectMs = Date.now() - connectStarted;
   const setupStarted = Date.now();
+  let dropped = false;
   try {
     const tenantSql = options.tenantId
       ? sqlLiteral(options.tenantId)
@@ -752,18 +769,29 @@ async function withStaff(email, branchId, fn, options = {}) {
     let broadcastMs = null;
     if (options.broadcast && result?.patch) {
       const broadcastStarted = Date.now();
-      const sender = await appPool.connect();
-      try {
-        await sender.query("select set_config('statement_timeout', '700', false)");
-        await sender.query(
+      const payload = JSON.stringify({ branchId, patch: result.patch });
+      const send = async () => {
+        await client.query("begin");
+        await client.query("set local statement_timeout = '800ms'");
+        await client.query(
           "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
-          [JSON.stringify({ branchId, patch: result.patch })],
+          [payload],
         );
-        broadcastMs = Date.now() - broadcastStarted;
-      } catch {
+        await client.query("commit");
+      };
+      const outcome = await Promise.race([
+        send().then(() => "ok").catch((error) => error),
+        new Promise((resolve) => setTimeout(() => resolve("timeout"), 900)),
+      ]);
+      if (outcome === "ok") broadcastMs = Date.now() - broadcastStarted;
+      else {
         broadcastMs = -1;
-      } finally {
-        sender.release();
+        if (outcome === "timeout") {
+          dropped = true;
+          client.release(new Error("broadcast"));
+        } else {
+          await client.query("rollback").catch(() => {});
+        }
       }
     }
     if (result && typeof result === "object" && !Array.isArray(result)) {
@@ -771,10 +799,10 @@ async function withStaff(email, branchId, fn, options = {}) {
     }
     return result;
   } catch (error) {
-    await client.query("rollback");
+    if (!dropped) await client.query("rollback").catch(() => {});
     throw error;
   } finally {
-    client.release();
+    if (!dropped) client.release();
   }
 }
 
@@ -3762,7 +3790,7 @@ export async function handleNodeRequest(req, res) {
           return { ok: true };
         }, { notify: false }).catch(() => {}));
       }
-      if (result?.ok !== false && result?.patch && !(result?.timing?.broadcastMs >= 0)) {
+      if (result?.ok !== false && result?.patch && result?.timing?.broadcastMs == null) {
         res.defer?.(() => broadcastServicePatch(session.branchId, result.patch));
       }
       if (result?.timing) {
