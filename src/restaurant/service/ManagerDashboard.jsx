@@ -90,7 +90,7 @@ export default function ManagerDashboard({
               <li key={`${line.ingredientId}:${line.unit}`}>
                 {line.name || line.ingredientId}: {line.before != null ? `${line.before} → ` : ""}{line.onHand} {line.unit}
                 {line.moved ? `, last ${line.kind} ${line.moved} ${line.unit}` : ""}
-                {line.low ? " · Low" : ""}
+                {line.low ? ` · Low, below ${line.lowBelow || "par"}` : ""}
               </li>
             ))}
           </ul>

@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { assertStagingDatabaseUrl, containsProductionProjectRef } from "../../src/restaurant/security/stagingTarget.js";
+import { STAGING_POOLER_HOST, assertStagingDatabaseUrl, containsProductionProjectRef } from "../../src/restaurant/security/stagingTarget.js";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const INSECURE_SSLMODES = new Set(["disable", "allow", "prefer", "no-verify"]);
@@ -47,7 +47,7 @@ function configuredCa(env) {
  * The URL's own ssl query parameters and the PG* environment never weaken this,
  * because the pool receives explicit fields instead of the connection string.
  */
-export function restaurantPoolConfig(databaseUrl, env = process.env) {
+export function restaurantPoolConfig(databaseUrl, env = process.env, options = {}) {
   if (containsProductionProjectRef(databaseUrl)) throw new DatabaseTargetError("production_database");
   const parsed = parseDatabaseUrl(databaseUrl);
   const host = parsed.hostname;
@@ -63,6 +63,9 @@ export function restaurantPoolConfig(databaseUrl, env = process.env) {
 
   const target = assertStagingDatabaseUrl(databaseUrl);
   if (!target.ok) throw new DatabaseTargetError(target.reason);
+  // Supavisor transaction mode. A fresh session-mode connection was the multi-second write.
+  // LISTEN stays on the session port. set_config in these handlers is transaction-local.
+  if (host === STAGING_POOLER_HOST && options.session !== true) base.port = 6543;
   if (env?.NODE_TLS_REJECT_UNAUTHORIZED === "0" || process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
     throw new DatabaseTargetError("database_tls_insecure");
   }

@@ -166,7 +166,8 @@ export function assertStagingDatabaseUrl(databaseUrl) {
   }
   if (pooler && userRef !== STAGING_PROJECT_REF) return { ok: false, reason: "database_project_forbidden" };
   const port = parsed.port ? Number(parsed.port) : 5432;
-  if (pooler && port !== 5432) return { ok: false, reason: "database_port_forbidden" };
+  if (pooler && port !== 5432 && port !== 6543) return { ok: false, reason: "database_port_forbidden" };
+  if (direct && port !== 5432) return { ok: false, reason: "database_port_forbidden" };
   return { ok: true };
 }
 

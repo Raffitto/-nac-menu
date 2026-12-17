@@ -24,7 +24,7 @@ test("the staging function rejects the production database and privileged roles"
   ).reason).toBe("database_host_forbidden");
   expect(assertStagingDatabaseUrl(
     `postgresql://nac_restaurant_api.${STAGING_PROJECT_REF}:secret@aws-1-ap-southeast-2.pooler.supabase.com:6543/postgres`,
-  ).reason).toBe("database_port_forbidden");
+  )).toEqual({ ok: true });
   expect(assertStagingDatabaseUrl("")).toEqual({ ok: false, reason: "database_missing" });
   expect(assertStagingDatabaseUrl(
     "postgresql://nac_restaurant_api:secret@db.zeyhvjuraqnlbdycgrme.supabase.co:5432/postgres",

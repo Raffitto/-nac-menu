@@ -114,7 +114,7 @@ let sseListenerPromise = null;
 
 function sseClientConfig() {
   if (process.env.RESTAURANT_DATABASE_URL) {
-    return restaurantPoolConfig(process.env.RESTAURANT_DATABASE_URL).config;
+    return restaurantPoolConfig(process.env.RESTAURANT_DATABASE_URL, process.env, { session: true }).config;
   }
   return {
     host: dbHost,
@@ -738,6 +738,23 @@ function evidenceQuery(url) {
     if (value != null && value !== "") query[name] = value;
   }
   return Object.keys(query).length ? query : null;
+}
+
+function lowPar(unit) {
+  const normalized = String(unit || "").toLowerCase();
+  if (normalized === "g" || normalized === "gm") return "300 g";
+  if (normalized === "l") return "1 L";
+  if (normalized === "ml") return "1000 ml";
+  return "2";
+}
+
+function lowOnHand(unit, onHand) {
+  if (!Number.isFinite(onHand)) return false;
+  const normalized = String(unit || "").toLowerCase();
+  if (normalized === "g" || normalized === "gm") return onHand < 300;
+  if (normalized === "ml") return onHand < 1000;
+  if (normalized === "l") return onHand < 1;
+  return onHand < 2;
 }
 
 function reasonFrom(error) {
@@ -1623,7 +1640,8 @@ async function act(client, email, action, payload, branchId, role, session = nul
         before: before == null ? null : String(before),
         moved: row.moved,
         kind: row.kind,
-        low: Number.isFinite(onHand) && Number.isFinite(moved) && row.kind === "consume" && onHand < moved,
+        low: lowOnHand(row.unit, onHand),
+        lowBelow: lowPar(row.unit),
       };
     });
     return { ok: true, lines };

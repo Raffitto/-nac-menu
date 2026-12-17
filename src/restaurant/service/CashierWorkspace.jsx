@@ -325,6 +325,14 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             <span>{item.quantity || 1} × {item.name}</span>
             <span>{billLineMark(item)}</span>
             <span>{item.status === "cancelled" ? "Voided" : money(item.price)}</span>
+            {item.status !== "cancelled" && bill && (
+              <button type="button" onClick={() => askManager("voidItem", {
+                billId: bill.id,
+                itemId: item.id,
+                reason: "Voided before payment",
+                idempotencyKey: `void:${item.id}`,
+              }, "Voided. The line is off the check. No payment was captured.")}>Void</button>
+            )}
           </li>
         ))}
         {(state.orderDrafts || []).filter((row) => row.sessionId === selected?.id).map((row) => (
@@ -382,6 +390,17 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                     if (!bill) return;
                     askManager("discountBill", { billId: bill.id, basis: "amount", value: 5, reason: "Fixed manager discount", idempotencyKey: `fixed-5:${bill.id}` }, "Five SAR recorded. The bill stays unpaid.");
                   }}><ToolIcon d={TOOLS.discount} />Discount</button>
+                  <button type="button" disabled={!bill} onClick={() => {
+                    if (!bill) return;
+                    askManager("recordRefund", {
+                      billId: bill.id,
+                      sessionId: selected?.id,
+                      amount: 5,
+                      tender: "card",
+                      reason: "Simulated refund",
+                      idempotencyKey: `refund:${bill.id}`,
+                    }, "Five SAR refund recorded. No card was refunded.");
+                  }}><ToolIcon d={TOOLS.void} />Refund</button>
                   <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
                   <button type="button" onClick={() => openPay("balance")}>Pay</button>
                   <button type="button" onClick={() => setNotice(state.developmentDatabase ? "Separate checks stay unpaid until simulated payments are recorded. No payment gateway is used." : SEPARATE_BILL_MESSAGE)}><ToolIcon d={TOOLS.more} />More</button>
