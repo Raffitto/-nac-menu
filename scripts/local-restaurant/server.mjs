@@ -729,10 +729,12 @@ async function withStaff(email, branchId, fn, options = {}) {
     if (result?.ok !== false) {
       await client.query("savepoint service_realtime");
       try {
+        await client.query("set local statement_timeout = '700'");
         await client.query(
           "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
           [JSON.stringify({ branchId })],
         );
+        await client.query("set local statement_timeout = '0'");
         await client.query("release savepoint service_realtime");
       } catch {
         await client.query("rollback to savepoint service_realtime");
@@ -3567,7 +3569,13 @@ export async function handleNodeRequest(req, res) {
           || body.action === "setKitchenStatus"
           || body.action === "markServed"
           || body.action === "sendItems"
-          || body.action === "stockBoard";
+          || body.action === "stockBoard"
+          || body.action === "discountBill"
+          || body.action === "voidItem"
+          || body.action === "recordRefund"
+          || body.action === "reserve"
+          || body.action === "seatParty"
+          || body.action === "markArrived";
         let current = null;
         if (!revisionFree && body.expectedRevision != null) {
           current = (await client.query(
