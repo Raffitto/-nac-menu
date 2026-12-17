@@ -504,15 +504,12 @@ async function broadcastServicePatch(branchId, patch) {
   if (!appPool || !patch) return;
   const client = await appPool.connect();
   try {
-    await client.query("begin");
-    await client.query("set local statement_timeout = '800'");
     await client.query(
       "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
       [JSON.stringify({ branchId, patch })],
     );
-    await client.query("commit");
   } catch {
-    await client.query("rollback").catch(() => {});
+    // A missed push leaves the other screen on its normal refresh.
   } finally {
     client.release();
   }
