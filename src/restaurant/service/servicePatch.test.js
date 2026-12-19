@@ -40,3 +40,22 @@ test("a walk-in paints the table before the server answers and a failure puts it
   const restored = dropPendingServiceRows(state);
   expect(restored.tables[0].status).toBe("open");
 });
+
+test("a cashier add paints the named line before the server answers", () => {
+  const state = {
+    sessions: [{ id: "session-15", tableId: "t15", status: "open" }],
+    orders: [{ id: "order-15", sessionId: "session-15", items: [] }],
+    tickets: [],
+  };
+  const preview = optimisticServicePatch("addItem", ["session-15", {
+    itemId: "olives",
+    name: "Olives",
+    quantity: 1,
+    clientKey: "csh-olives-1",
+    price: 16,
+  }], state);
+  const shown = applyServicePatch(state, preview);
+  expect(shown.orders[0].items[0].name).toBe("Olives");
+  expect(shown.orders[0].items[0].price).toBe(16);
+  expect(shown.tickets[0].station).toBe("kitchen");
+});

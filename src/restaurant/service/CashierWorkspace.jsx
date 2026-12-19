@@ -257,6 +257,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
     if (!selected) return;
     const result = await run("addItem", [selected.id, {
       itemId: item.itemId || item.id,
+      name: item.name,
+      price: item.price,
       quantity: 1,
       modifierIds: [],
       clientKey: `csh-${item.itemId || item.id}-${Date.now()}`,

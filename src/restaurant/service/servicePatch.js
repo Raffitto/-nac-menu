@@ -76,6 +76,37 @@ export function optimisticServicePatch(action, payload, state) {
       }],
     };
   }
+  if (action === "addItem" && Array.isArray(payload)) {
+    const sessionId = payload[0];
+    const line = payload[1] || {};
+    const order = (current.orders || []).find((row) => row.sessionId === sessionId);
+    const session = (current.sessions || []).find((row) => row.id === sessionId);
+    const orderId = order?.id || `pending-order-${sessionId}`;
+    const clientKey = line.clientKey || `pending-${line.itemId || "item"}`;
+    return {
+      sessions: [{ id: sessionId, tableId: session?.tableId, status: "open" }],
+      orders: [{
+        id: orderId,
+        sessionId,
+        items: [{
+          id: `sent-${clientKey}`,
+          clientKey,
+          name: lineName(line),
+          quantity: line.quantity || 1,
+          price: Number.isFinite(line.price) ? line.price : null,
+          status: "queued",
+          station: "kitchen",
+        }],
+      }],
+      tickets: [{
+        id: `ticket:${orderId}:kitchen`,
+        orderId,
+        sessionId,
+        station: "kitchen",
+        status: "queued",
+      }],
+    };
+  }
   if (action === "sendItems" && Array.isArray(payload)) {
     const sessionId = payload[0];
     const lines = Array.isArray(payload[1]) ? payload[1] : [];

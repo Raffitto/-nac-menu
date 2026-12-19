@@ -1273,6 +1273,7 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
       ok: true,
       idempotent: true,
       routed: Boolean(existing.station_code),
+      stationCode: existing.station_code,
       stationName: existing.station_name,
       lineMinor: existing.line_minor,
       reason: existing.station_code ? null : "station_not_configured",
@@ -1342,6 +1343,7 @@ async function submitPricedItem(client, { orderId, known, quantity, checked, not
     ok: true,
     idempotent: false,
     routed: Boolean(inserted.station_code),
+    stationCode: inserted.station_code,
     stationName: inserted.station_name,
     lineMinor: inserted.line_minor,
     reason: inserted.station_code ? null : "station_not_configured",
@@ -1891,7 +1893,36 @@ async function act(client, email, action, payload, branchId, role, session = nul
       }
       if (saved?.reason === "station_not_configured") unrouted.push(item?.name || item?.itemId);
     }
-    if (action !== "sendItems") return saved;
+    if (action !== "sendItems") {
+      const line = lines[0] || {};
+      const known = menuItem(line?.itemId);
+      const clientKey = line?.clientKey ? String(line.clientKey).slice(0, 80) : "";
+      const station = saved?.stationCode || null;
+      const itemPatch = {
+        sessions: [{ id: sessionId, tableId: order.table_id, status: "open" }],
+        orders: [{
+          id: order.id,
+          sessionId,
+          items: [{
+            id: `sent-${clientKey || known?.id || "item"}`,
+            clientKey,
+            name: known?.name_en || known?.name || line?.name || "Item",
+            quantity: Number(line?.quantity || 1),
+            price: Number.isFinite(saved?.lineMinor) ? saved.lineMinor / 100 : null,
+            station,
+            status: "queued",
+          }],
+        }],
+        tickets: station ? [{
+          id: `ticket:${order.id}:${station}`,
+          orderId: order.id,
+          sessionId,
+          station,
+          status: "queued",
+        }] : [],
+      };
+      return saved?.ok ? { ...saved, patch: itemPatch } : saved;
+    }
     const keys = [...new Set(batch.map((row) => row.client_key))];
     const stored = (await client.query(
       `select r.client_key,
