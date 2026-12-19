@@ -548,11 +548,28 @@ export default function App() {
     const frame = requestAnimationFrame(() => setLoading(false));
     return () => cancelAnimationFrame(frame);
   }, [menuDataLoading, categories.length, menuHasContent]);
-const [contextualFlow] = useState(() => getContextualFlow());
+const contextualFlow = useMemo(
+  () => getContextualFlow(new Date(), {
+    branchId: publicBranchId,
+    availableCategoryIds: fromSupabase ? categories.map(({ id }) => id) : undefined,
+  }),
+  [publicBranchId, fromSupabase, categories],
+);
 const [showCategorySelector, setShowCategorySelector] = useState(false);
 const [menuMode, setMenuMode] = useState("contextual");
 const [manualCategory, setManualCategory] = useState(null);
 const [activeCategory, setActiveCategory] = useState(contextualFlow.primary);
+useEffect(() => {
+  if (publicBranchId !== "khobar" || !fromSupabase
+    || !categories.some(({ id }) => id === "daytime")
+    || categories.some(({ id }) => id === "brunch")) return;
+  if (manualCategory === "brunch") {
+    setManualCategory(null);
+    setMenuMode("contextual");
+  }
+  setActiveCategory((current) => current === "brunch" ? contextualFlow.primary : current);
+}, [categories, contextualFlow.primary, fromSupabase, manualCategory, publicBranchId]);
+
 const [activeMenuTab, setActiveMenuTab] = useState(null);
 const [itemCategoryId, setItemCategoryId] = useState(null);
 const [activeItem, setActiveItem] = useState(null);

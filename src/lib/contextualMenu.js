@@ -27,7 +27,10 @@ const ALWAYS = ["drinks", "desserts"];
 /**
  * Active operational flow: primary food service + drinks + desserts.
  */
-export function getContextualFlow(date = new Date()) {
+export function getContextualFlow(date = new Date(), { branchId, availableCategoryIds } = {}) {
+  const khobarBrunchRetired = branchId === "khobar"
+    && availableCategoryIds?.includes("daytime")
+    && !availableCategoryIds.includes("brunch");
   const { dow, hour, minute } = riyadhParts(date);
   const mins = hour * 60 + minute;
 
@@ -40,7 +43,7 @@ export function getContextualFlow(date = new Date()) {
     labelEn = "Breakfast";
     labelAr = "الفطور";
   } else if (mins >= 12 * 60 && mins < 17 * 60) {
-    if (isBrunchDay(dow)) {
+    if (isBrunchDay(dow) && !khobarBrunchRetired) {
       primary = "brunch";
       labelEn = "Brunch";
       labelAr = "برانش";
