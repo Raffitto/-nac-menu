@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import ContextualMenuView from "./ContextualMenuView";
 
 jest.mock("./GuestFeaturedSection", () => function MockGuestFeaturedSection({ items }) {
@@ -92,5 +92,51 @@ describe("ContextualMenuView featured rendering", () => {
     );
 
     expect(screen.queryByTestId("guest-featured-section")).not.toBeInTheDocument();
+  });
+});
+
+describe("Khobar Ferrero teaser placement", () => {
+  const noop = () => {};
+  const dessertProps = {
+    categoryIds: ["breakfast"],
+    isManualMode: false,
+    categories,
+    menuData: {
+      breakfast: [{ ...menuData.breakfast[0], title: { en: "Desserts", ar: "حلى" } }],
+    },
+    activeCategory: "breakfast",
+    setActiveCategory: noop,
+    isArabic: false,
+    lang: "en",
+    search: "",
+    isAllowed: () => true,
+    onOpenItem: noop,
+    loading: false,
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-19T18:20:00Z"));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test("places the teaser above desserts without loading the video up front", () => {
+    const { container } = render(<ContextualMenuView {...dessertProps} showFerreroTeaser />);
+    const teaser = screen.getByTestId("ferrero-khobar-teaser");
+    expect(teaser).toHaveTextContent("Available 20 December");
+    expect(teaser).not.toHaveTextContent(/SAR|order/i);
+    expect(container.querySelector("video")).toBeNull();
+    expect(teaser.nextElementSibling).toContainElement(screen.getAllByTestId("food-card")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Watch the 15-second film" }));
+    expect(container.querySelector("video")).toHaveAttribute("src", "/promos/ferrero-khobar-20261219.mp4");
+  });
+
+  test.each([
+    [false, "", false],
+    [true, "toast", false],
+    [true, "", true],
+  ])("shows nothing when branch flag is %s, search is %s, expiry is %s", (showFerreroTeaser, search, expired) => {
+    if (expired) Date.now.mockReturnValue(Date.parse("2026-12-19T21:00:00Z"));
+    render(<ContextualMenuView {...dessertProps} showFerreroTeaser={showFerreroTeaser} search={search} />);
+    expect(screen.queryByTestId("ferrero-khobar-teaser")).not.toBeInTheDocument();
   });
 });
