@@ -24,12 +24,23 @@ export default function ManagerDashboard({
   const state = restaurant.state;
   const [capacityNotice, setCapacityNotice] = useState("");
   const [stockLines, setStockLines] = useState(null);
+  const [stockFailed, setStockFailed] = useState(false);
   useEffect(() => {
     let stop = false;
     Promise.resolve(dispatch?.("stockBoard", {})).then((result) => {
-      if (!stop) setStockLines(result?.ok ? result.lines || [] : []);
+      if (stop) return;
+      if (!result?.ok) {
+        setStockFailed(true);
+        setStockLines(null);
+        return;
+      }
+      setStockFailed(false);
+      setStockLines(result.lines || []);
     }).catch(() => {
-      if (!stop) setStockLines([]);
+      if (!stop) {
+        setStockFailed(true);
+        setStockLines(null);
+      }
     });
     return () => {
       stop = true;
@@ -56,11 +67,15 @@ export default function ManagerDashboard({
     .flatMap((order) => order.items || [])
     .filter((item) => item.status === "cancelled");
   const unverified = tables.filter((table) => table.active !== false && table.capacity !== "verified" && table.capacity !== "operational");
-  const covers = openSessions.reduce((sum, session) => {
+  let covers = 0;
+  let coversKnown = true;
+  openSessions.forEach((session) => {
     const reservation = reservations.find((row) => row.id === session.reservationId)
       || reservations.find((row) => row.tableId === session.tableId && row.status === "seated");
-    return sum + (Number.isFinite(reservation?.partySize) ? reservation.partySize : 0);
-  }, 0);
+    if (!Number.isFinite(reservation?.partySize)) coversKnown = false;
+    else covers += reservation.partySize;
+  });
+  if (!coversKnown) covers = null;
 
   const overview = [
     metric("Occupied tables", occupied.length),
@@ -85,7 +100,7 @@ export default function ManagerDashboard({
 
   return (
     <div className="mgr-board" data-testid="manager-board">
-      <LiveDay state={state} stockLines={stockLines} />
+      <LiveDay state={state} stockLines={stockLines} stockFailed={stockFailed} />
       <section className="svc-card" aria-label="Branch stock">
         <h2>Branch stock</h2>
         {stockLines == null && <p>Loading stock.</p>}

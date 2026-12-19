@@ -448,13 +448,14 @@ export default function ServiceShell({
 
   useEffect(() => {
     if (!databaseMode || (!hostedAuth && !devToken())) return undefined;
+    if (pinPadOn && !devToken()) return undefined;
     let stop = false;
     setRestaurantBranch(branchId);
     devState().then((data) => {
       if (stop) return;
       if (data?.reason === "sign_in_required" || data?.reason === "sign_in_failed") {
         setPilotClosed(false);
-        setBanner("Sign in to NAC OS first. The restaurant does not use a separate password.");
+        if (!pinPadOn) setBanner("Sign in to NAC OS first. The restaurant does not use a separate password.");
         return;
       }
       if (data?.reason === "service_unavailable") {
@@ -478,17 +479,19 @@ export default function ServiceShell({
       if (demoAccess) {
         const label = ROLES.find((row) => row.id === data.role)?.label || data.role;
         setBanner(`${label} session is active.`);
-      } else if (hostedAuth) {
+      } else if (hostedAuth && !pinPadOn) {
         setBanner(process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
           ? "Development/test mode. Signed in with the NAC OS session. Payments are not captured."
           : "Signed in with the NAC OS session.");
+      } else if (pinPadOn) {
+        setBanner("");
       }
       if (data.state.branchId) setBranchId(data.state.branchId);
     });
     return () => {
       stop = true;
     };
-  }, [databaseMode, hostedAuth, demoAccess, branchId]);
+  }, [databaseMode, hostedAuth, demoAccess, branchId, pinPadOn, pinLocked]);
 
   useEffect(() => {
     if (!demoAccess) return undefined;
@@ -786,9 +789,11 @@ export default function ServiceShell({
     writePinActivity(pinActivity.current);
     const data = await devState();
     if (data?.state) {
+      setServiceLoaded(true);
       revisionRef.current = data.revision ?? data.state.revision ?? revisionRef.current;
       setRestaurant((prev) => ({ ...prev, state: data.state, menu: prev.menu }));
       setRevision(revisionRef.current);
+      setBanner("");
     }
   }
 

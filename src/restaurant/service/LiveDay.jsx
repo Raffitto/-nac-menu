@@ -128,7 +128,7 @@ export function liveDayFigures(state, stockLines, now = new Date()) {
   };
 }
 
-export default function LiveDay({ state, stockLines }) {
+export default function LiveDay({ state, stockLines, stockFailed = false }) {
   const day = liveDayFigures(state, stockLines);
   function printReport() {
     window.print();
@@ -158,9 +158,10 @@ export default function LiveDay({ state, stockLines }) {
         </section>
         <section className="svc-card live-low" aria-label="Low stock">
           <h2>Low stock</h2>
-          {!day.stockLoaded && <p>Loading stock.</p>}
-          {day.stockLoaded && day.low.length === 0 && <p>No low or negative stock.</p>}
-          {day.stockLoaded && day.low.length > 0 && (
+          {stockFailed && <p>Stock not recorded.</p>}
+          {!stockFailed && !day.stockLoaded && <p>Loading stock.</p>}
+          {!stockFailed && day.stockLoaded && day.low.length === 0 && <p>No low or negative stock.</p>}
+          {!stockFailed && day.stockLoaded && day.low.length > 0 && (
             <ul>
               {day.low.map((line) => (
                 <li key={`${line.ingredientId}:${line.unit}`}>
