@@ -36,6 +36,19 @@ describe("getContextualFlow", () => {
     expect(getContextualFlow(riyadhDate("Thu", 16)).primary).toBe("daytime");
   });
 
+  test.each(["Fri", "Sat"])("uses Daytime on %s only when Khobar retires Brunch", (day) => {
+    const noon = riyadhDate(day, 12);
+    const availableCategoryIds = ["breakfast", "daytime", "evening", "drinks", "desserts"];
+    expect(getContextualFlow(noon, { branchId: "khobar", availableCategoryIds })).toMatchObject({
+      primary: "daytime", categories: ["daytime", "drinks", "desserts"],
+    });
+    expect(getContextualFlow(noon, { branchId: "riyadh", availableCategoryIds }).primary).toBe("brunch");
+    expect(getContextualFlow(noon, {
+      branchId: "khobar", availableCategoryIds: [...availableCategoryIds, "brunch"],
+    }).primary).toBe("brunch");
+    expect(getContextualFlow(noon, { branchId: "khobar", availableCategoryIds: [] }).primary).toBe("brunch");
+  });
+
   test("evening menu 5 PM to 11:30 PM", () => {
     expect(getContextualFlow(riyadhDate("Fri", 18)).primary).toBe("evening");
     expect(getContextualFlow(riyadhDate("Wed", 23)).primary).toBe("evening");
