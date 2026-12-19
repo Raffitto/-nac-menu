@@ -1,4 +1,8 @@
+import fs from "fs";
+import path from "path";
+import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
 import {
+  shellNavItems,
   INTELLIGENCE_NAV_COMMANDS,
   INTELLIGENCE_SECONDARY_TABS,
   INTELLIGENCE_TAB_ALIASES,
@@ -112,6 +116,54 @@ describe("intelligence navigation", () => {
     expect(INTELLIGENCE_TAB_ALIASES.executive).toBe("operations");
     expect(INTELLIGENCE_TAB_ALIASES.sales).toBe("commercial");
     expect(INTELLIGENCE_TAB_ALIASES.competitive).toBe("market");
+  });
+});
+
+describe("NAC OS Restaurant navigation", () => {
+  test("keeps Restaurant out of the production shell and inside the local shell", () => {
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "production", hostname: "nac-os.netlify.app" })).toBe(false);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "development", netlify: "true", hostname: "127.0.0.1" })).toBe(false);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "development", hosted: "1", hostname: "127.0.0.1" })).toBe(false);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "development", hostname: "127.0.0.1" })).toBe(true);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "production", staging: "1", hostname: "staging.nac.example" })).toBe(true);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "production", staging: "1", hostname: "nac-os.netlify.app" })).toBe(false);
+    expect(restaurantAdminSectionEnabled({ nodeEnv: "production", staging: "1", hostname: "nacmenu.netlify.app" })).toBe(false);
+    expect(restaurantAdminSectionEnabled({
+      nodeEnv: "production",
+      mainSite: "1",
+      hostname: "nac-os.netlify.app",
+    })).toBe(true);
+    expect(restaurantAdminSectionEnabled({
+      nodeEnv: "production",
+      mainSite: "1",
+      hostname: "6af62053f1b751f9a24c017d--nac-os.netlify.app",
+    })).toBe(true);
+    expect(restaurantAdminSectionEnabled({
+      nodeEnv: "production",
+      mainSite: "1",
+      hostname: "nacmenu.netlify.app",
+    })).toBe(false);
+    expect(restaurantAdminSectionEnabled({
+      nodeEnv: "production",
+      mainSite: "1",
+      hostname: "notnac-os.netlify.app",
+    })).toBe(false);
+    expect(shellNavItems().map((item) => item.id)).not.toContain("restaurant");
+    const local = shellNavItems({ restaurantSection: true }).map((item) => item.id);
+    expect(local).toContain("restaurant");
+    expect(local.indexOf("restaurant")).toBe(local.indexOf("menu") + 1);
+    expect(NAV_ITEMS.map((item) => item.id)).toEqual([
+      "overview", "intelligence", "reviews", "reports", "menu", "food-bible", "inventory", "branches", "settings",
+    ]);
+    window.history.replaceState({}, "", "/?view=restaurant");
+    expect(adminViewFromLocation()).toBe("overview");
+    expect(adminViewFromLocation("overview", { restaurantSection: true })).toBe("restaurant");
+    window.history.replaceState({}, "", "/");
+    const admin = fs.readFileSync(path.resolve("src/dashboard/AdminDashboard.jsx"), "utf8");
+    const navigation = fs.readFileSync(path.resolve("src/dashboard/navigation.js"), "utf8");
+    expect(navigation).toContain("Restaurant · development/test");
+    expect(admin).not.toContain('href="/?restaurant-db=1"');
+    expect(admin).not.toContain("RestaurantPilotLink");
   });
 });
 

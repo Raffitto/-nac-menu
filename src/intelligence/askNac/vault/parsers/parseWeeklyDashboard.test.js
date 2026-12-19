@@ -1,6 +1,6 @@
 import { parseWeeklyDashboardReport } from "./parseWeeklyDashboard";
 import { buildWeeklyDashboardWorkbook } from "../../export/weeklyDashboardXlsxExport";
-import * as XLSX from "xlsx";
+import { readUntrustedSheets } from "../../../../platform/spreadsheet/readUntrustedWorkbook";
 import { inferWeeklyDashboardReportType, resolveDriveReportTypeFromPath } from "../weeklyDashboardReportType";
 import {
   extractDocumentSearchTerms,
@@ -43,17 +43,16 @@ const samplePackage = {
   leastProducts: [{ rank: 1, itemName: "Side Salad", netSales: 120, quantity: 12 }],
 };
 
-function workbookToIntermediate(workbook) {
-  const dashboardSheet = workbook.Sheets.Dashboard;
-  const rows = XLSX.utils.sheet_to_json(dashboardSheet, { header: 1, defval: "" });
+async function workbookToIntermediate(buffer) {
+  const dashboard = (await readUntrustedSheets(buffer)).find((sheet) => sheet.name === "Dashboard");
+  const rows = dashboard?.matrix || [];
   const text = rows.map((row) => row.filter(Boolean).join("\t")).join("\n");
   return { text, matrix: rows, sections: [{ label: "Dashboard" }] };
 }
 
 describe("parseWeeklyDashboardReport", () => {
-  test("extracts metrics and executive insights from dashboard workbook", () => {
-    const workbook = buildWeeklyDashboardWorkbook(samplePackage);
-    const intermediate = workbookToIntermediate(workbook);
+  test("extracts metrics and executive insights from dashboard workbook", async () => {
+    const intermediate = await workbookToIntermediate(await buildWeeklyDashboardWorkbook(samplePackage));
     const result = parseWeeklyDashboardReport(intermediate, {
       branchId: "khobar",
       fileId: "file-1",

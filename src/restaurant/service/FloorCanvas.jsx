@@ -1,0 +1,620 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { guestName, reservationByTable, tableStatusLabel } from "./serviceShared";
+import { floorPhase } from "./seatingAdvice";
+import { KHOBAR_ZONES, clampZoom, placedTables } from "../layouts/khobarFloor";
+import { nudgePosition } from "./floorLayout";
+import { WORLD_HEIGHT, WORLD_WIDTH, separateTableTargets, tableFootprint, tableKey } from "./floorHitTargets";
+import { moveZone, moveZoneSegment, moveZoneVertex } from "./floorGeometry";
+
+export function capturePointer(target, pointerId) {
+  try {
+    target?.setPointerCapture?.(pointerId);
+  } catch {
+    // The pointer can already be gone. Drag tracking continues from pointermove.
+  }
+}
+
+export default function FloorCanvas({
+  state,
+  tables,
+  areas = [],
+  onMoveArea,
+  selectedLabel,
+  onSelect,
+  onMove,
+  showGrid = false,
+  showInactive = false,
+  hotLabel = null,
+  pickedLabels = [],
+  combinePick = false,
+  onPullGuest,
+  onResize,
+  initialFit = false,
+  outline = null,
+  reference = null,
+  drawMode = false,
+  onPlanPoint = null,
+  wallEdit = false,
+  zones = null,
+  selectedZoneId = null,
+  onSelectZone = null,
+  onZones = null,
+  onMarquee = null,
+  multiSelect = false,
+}) {
+  const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
+  const [marquee, setMarquee] = useState(null);
+  const drag = useRef(null);
+  const viewportRef = useRef(null);
+
+  function fitFloor() {
+    const node = viewportRef.current;
+    if (!node) {
+      setView({ x: 0, y: 0, scale: 1 });
+      return;
+    }
+    const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
+    setView({
+      x: Math.max(4, (node.clientWidth - 760 * scale) / 2),
+      y: Math.max(4, (node.clientHeight - 980 * scale) / 2),
+      scale,
+    });
+  }
+
+  useEffect(() => {
+    if (!initialFit) return undefined;
+    const node = viewportRef.current;
+    if (!node) return undefined;
+    function apply() {
+      if (node.clientWidth < 40 || node.clientHeight < 40) return;
+      const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
+      setView({
+        x: Math.max(4, (node.clientWidth - 760 * scale) / 2),
+        y: Math.max(4, (node.clientHeight - 980 * scale) / 2),
+        scale,
+      });
+    }
+    apply();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [initialFit]);
+  const source = tables?.length ? tables : placedTables({});
+  const placed = source.filter((table) => showInactive || (table.active !== false && !table.removed));
+  const placedSignature = placed.map((table) => `${tableKey(table)}@${table.x},${table.y},${table.w},${table.h},${table.rotation}`).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature captures every field the separation reads
+  const targets = useMemo(() => separateTableTargets(placed), [placedSignature]);
+  const tethered = placed.filter((table) => targets.get(tableKey(table))?.displaced);
+
+  function zoom(direction) {
+    setView((current) => ({ ...current, scale: clampZoom(direction === "in" ? current.scale * 1.2 : current.scale / 1.2) }));
+  }
+
+  function worldPoint(event) {
+    const world = viewportRef.current?.querySelector(".kh-world");
+    const rect = world?.getBoundingClientRect();
+    if (!rect?.width || !rect?.height) return null;
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * 100,
+      y: ((event.clientY - rect.top) / rect.height) * 100,
+    };
+  }
+
+  function backgroundDown(event) {
+    if (event.target.closest?.(".kh-table, .kh-vertex, .kh-area")) return;
+    const point = worldPoint(event);
+    if ((multiSelect || event.shiftKey) && onMarquee && point) {
+      drag.current = { kind: "marquee", pointerId: event.pointerId, start: point };
+      setMarquee({ x: point.x, y: point.y, w: 0, h: 0 });
+      capturePointer(event.currentTarget, event.pointerId);
+      return;
+    }
+    if (event.target !== event.currentTarget && !event.target.closest?.(".kh-zones, .kh-world")) return;
+    drag.current = { kind: "pan", pointerId: event.pointerId, x: event.clientX, y: event.clientY, view };
+    capturePointer(event.currentTarget, event.pointerId);
+  }
+
+  function backgroundMove(event) {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    if (active.kind === "marquee") {
+      const point = worldPoint(event);
+      if (!point) return;
+      setMarquee({
+        x: Math.min(active.start.x, point.x),
+        y: Math.min(active.start.y, point.y),
+        w: Math.abs(point.x - active.start.x),
+        h: Math.abs(point.y - active.start.y),
+      });
+      return;
+    }
+    if (active.kind !== "pan") return;
+    setView({
+      ...active.view,
+      x: active.view.x + (event.clientX - active.x),
+      y: active.view.y + (event.clientY - active.y),
+    });
+  }
+
+  function backgroundUp(event) {
+    const active = drag.current;
+    if (active?.kind === "marquee" && active.pointerId === event.pointerId) {
+      const point = worldPoint(event) || active.start;
+      const box = {
+        x: Math.min(active.start.x, point.x),
+        y: Math.min(active.start.y, point.y),
+        w: Math.abs(point.x - active.start.x),
+        h: Math.abs(point.y - active.start.y),
+      };
+      const labels = placed.filter((table) => (
+        Number(table.x) >= box.x && Number(table.x) <= box.x + box.w
+        && Number(table.y) >= box.y && Number(table.y) <= box.y + box.h
+      )).map((table) => table.label);
+      if (labels.length) onMarquee(labels);
+      setMarquee(null);
+      drag.current = null;
+      return;
+    }
+    if (active?.kind === "pan" && active.pointerId === event.pointerId) drag.current = null;
+  }
+
+  return (
+    <div className="kh-floor-wrap">
+      <div className="kh-zoom">
+        <button type="button" onClick={() => zoom("out")}>Zoom out</button>
+        <button type="button" onClick={() => zoom("in")}>Zoom in</button>
+        <button type="button" onClick={fitFloor}>Fit floor</button>
+      </div>
+      <div
+        ref={viewportRef}
+        className="kh-viewport"
+        role="application"
+        aria-label="Floor canvas"
+        onPointerDown={backgroundDown}
+        onPointerMove={backgroundMove}
+        onPointerUp={backgroundUp}
+      >
+        <div
+          className={showGrid ? "kh-world kh-grid" : "kh-world"}
+          data-scale={view.scale}
+          data-detail={view.scale >= 0.45 ? "1" : "0"}
+          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+          onPointerDown={(event) => {
+            if (!drawMode || !onPlanPoint || event.target !== event.currentTarget) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            onPlanPoint({
+              x: ((event.clientX - rect.left) / rect.width) * 100,
+              y: ((event.clientY - rect.top) / rect.height) * 100,
+            });
+          }}
+        >
+          {zones?.length ? (
+            wallEdit ? (
+              <EditableWalls
+                zones={zones}
+                selectedZoneId={selectedZoneId}
+                onSelectZone={onSelectZone}
+                onZones={onZones}
+              />
+            ) : (
+              <svg className="kh-zones" viewBox="0 0 100 100" aria-hidden="true">
+                {zones.map((zone) => (
+                  <polygon key={zone.id} points={zone.points.map((point) => `${point.x},${point.y}`).join(" ")} />
+                ))}
+              </svg>
+            )
+          ) : (
+            <svg className="kh-zones" viewBox="0 0 100 100" aria-hidden="true">
+              {KHOBAR_ZONES.map((zone) => (
+                <polygon key={zone.id} points={zone.points} />
+              ))}
+              {KHOBAR_ZONES.map((zone) => {
+                const [x, y] = zone.points.split(" ")[0].split(",");
+                return <text key={`${zone.id}-label`} x={x} y={Number(y) + 3}>{zone.name}</text>;
+              })}
+            </svg>
+          )}
+          {reference?.dataUrl && !reference.hidden && (
+            <img
+              className="kh-reference"
+              alt=""
+              src={reference.dataUrl}
+              style={{
+                left: `${reference.x || 0}%`,
+                top: `${reference.y || 0}%`,
+                width: `${Math.max(10, (reference.scale || 1) * 40)}%`,
+                opacity: reference.opacity ?? 0.4,
+                transform: `rotate(${reference.rotation || 0}deg)`,
+              }}
+            />
+          )}
+          {outline?.points?.length > 0 && (
+            <svg className="kh-outline" viewBox="0 0 100 100" aria-hidden="true">
+              <polyline
+                points={outline.points.map((point) => `${point.x},${point.y}`).join(" ")}
+                fill={outline.closed ? "rgba(47, 107, 79, 0.16)" : "none"}
+                stroke="#d7c4a3"
+                strokeWidth="0.6"
+              />
+              {outline.closed && <polygon points={outline.points.map((point) => `${point.x},${point.y}`).join(" ")} />}
+            </svg>
+          )}
+          {areas.map((area) => (
+            <AreaBox key={area.id} area={area} onMove={onMoveArea} />
+          ))}
+          {tethered.length > 0 && (
+            <svg className="kh-tethers" viewBox={`0 0 ${WORLD_WIDTH} ${WORLD_HEIGHT}`} aria-hidden="true">
+              {tethered.map((table) => {
+                const target = targets.get(tableKey(table));
+                return (
+                  <g key={tableKey(table)}>
+                    <line x1={target.anchorX} y1={target.anchorY} x2={target.x} y2={target.y} />
+                    <circle cx={target.anchorX} cy={target.anchorY} r="3" />
+                  </g>
+                );
+              })}
+            </svg>
+          )}
+          {placed.map((table) => (
+            <MapTable
+              key={table.id || table.label}
+              state={state}
+              table={table}
+              target={targets.get(tableKey(table)) || null}
+              pressed={selectedLabel === table.label}
+              onSelect={onSelect}
+              onMove={onMove}
+              hot={hotLabel === table.label}
+              picked={pickedLabels.includes(table.label)}
+              combinePick={combinePick}
+              onPullGuest={onPullGuest}
+              onResize={onResize}
+            />
+          ))}
+          {marquee && (
+            <div
+              className="kh-marquee"
+              style={{ left: `${marquee.x}%`, top: `${marquee.y}%`, width: `${marquee.w}%`, height: `${marquee.h}%` }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EditableWalls({ zones, selectedZoneId, onSelectZone, onZones }) {
+  const drag = useRef(null);
+  function pointOf(event) {
+    const svg = event.currentTarget.ownerSVGElement || event.currentTarget;
+    const rect = svg.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * 100,
+      y: ((event.clientY - rect.top) / rect.height) * 100,
+    };
+  }
+  return (
+    <svg className="kh-zones kh-zones-edit" viewBox="0 0 100 100">
+      {zones.map((zone) => (
+        <polygon
+          key={zone.id}
+          points={zone.points.map((point) => `${point.x},${point.y}`).join(" ")}
+          className={zone.id === selectedZoneId ? "is-selected" : undefined}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            onSelectZone?.(zone.id);
+            const start = pointOf(event);
+            drag.current = { kind: "zone", id: zone.id, pointerId: event.pointerId, start, zones };
+          }}
+          onPointerMove={(event) => {
+            const active = drag.current;
+            if (!active || active.kind !== "zone" || active.pointerId !== event.pointerId) return;
+            const point = pointOf(event);
+            onZones?.(moveZone(active.zones, active.id, point.x - active.start.x, point.y - active.start.y), false);
+          }}
+          onPointerUp={(event) => {
+            const active = drag.current;
+            if (!active || active.kind !== "zone" || active.pointerId !== event.pointerId) return;
+            const point = pointOf(event);
+            onZones?.(moveZone(active.zones, active.id, point.x - active.start.x, point.y - active.start.y), true);
+            drag.current = null;
+          }}
+        />
+      ))}
+      {zones.filter((zone) => zone.id === selectedZoneId).flatMap((zone) => zone.points.map((point, index) => {
+        const next = zone.points[(index + 1) % zone.points.length];
+        return (
+          <g key={`${zone.id}-edge-${index}`}>
+            <line
+              x1={point.x}
+              y1={point.y}
+              x2={next.x}
+              y2={next.y}
+              stroke="rgba(215,196,163,0.35)"
+              strokeWidth="2.2"
+              pointerEvents="stroke"
+            />
+            <circle
+              className="kh-vertex"
+              role="button"
+              aria-label={`Move wall segment ${index + 1}`}
+              cx={(point.x + next.x) / 2}
+              cy={(point.y + next.y) / 2}
+              r="1.6"
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                const start = pointOf(event);
+                drag.current = { kind: "edge", id: zone.id, index, pointerId: event.pointerId, start, zones };
+                capturePointer(event.currentTarget, event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                const active = drag.current;
+                if (!active || active.kind !== "edge" || active.pointerId !== event.pointerId) return;
+                const pointNow = pointOf(event);
+                onZones?.(moveZoneSegment(active.zones, active.id, active.index, pointNow.x - active.start.x, pointNow.y - active.start.y), false);
+              }}
+              onPointerUp={(event) => {
+                const active = drag.current;
+                if (!active || active.kind !== "edge" || active.pointerId !== event.pointerId) return;
+                const pointNow = pointOf(event);
+                onZones?.(moveZoneSegment(active.zones, active.id, active.index, pointNow.x - active.start.x, pointNow.y - active.start.y), true);
+                drag.current = null;
+              }}
+            />
+          </g>
+        );
+      }))}
+      {zones.filter((zone) => zone.id === selectedZoneId).flatMap((zone) => zone.points.map((point, index) => (
+        <circle
+          key={`${zone.id}-${index}`}
+          className="kh-vertex"
+          role="button"
+          aria-label={`Corner ${index + 1}`}
+          cx={point.x}
+          cy={point.y}
+          r="1.4"
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            drag.current = { kind: "vertex", id: zone.id, index, pointerId: event.pointerId, zones };
+            capturePointer(event.currentTarget, event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const active = drag.current;
+            if (!active || active.kind !== "vertex" || active.pointerId !== event.pointerId) return;
+            const svg = event.currentTarget.ownerSVGElement;
+            const rect = svg.getBoundingClientRect();
+            const next = {
+              x: ((event.clientX - rect.left) / rect.width) * 100,
+              y: ((event.clientY - rect.top) / rect.height) * 100,
+            };
+            onZones?.(moveZoneVertex(active.zones, active.id, active.index, next), false);
+          }}
+          onPointerUp={(event) => {
+            const active = drag.current;
+            if (!active || active.pointerId !== event.pointerId) return;
+            const svg = event.currentTarget.ownerSVGElement;
+            const rect = svg.getBoundingClientRect();
+            onZones?.(moveZoneVertex(active.zones, active.id, active.index, {
+              x: ((event.clientX - rect.left) / rect.width) * 100,
+              y: ((event.clientY - rect.top) / rect.height) * 100,
+            }), true);
+            drag.current = null;
+          }}
+        />
+      )))}
+    </svg>
+  );
+}
+
+function AreaBox({ area, onMove }) {
+  const drag = useRef(null);
+  function pointerDown(event) {
+    if (!onMove) return;
+    event.stopPropagation();
+    drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, pos: { x: area.x, y: area.y } };
+    capturePointer(event.currentTarget, event.pointerId);
+  }
+  function pointerMove(event) {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId || !onMove) return;
+    const parent = event.currentTarget.offsetParent;
+    const width = parent?.clientWidth || 1;
+    const height = parent?.clientHeight || 1;
+    const dx = ((event.clientX - active.x) / width) * 100;
+    const dy = ((event.clientY - active.y) / height) * 100;
+    if (Math.abs(dx) + Math.abs(dy) < 0.8) return;
+    onMove(area.id, { x: active.pos.x + dx, y: active.pos.y + dy });
+  }
+  function pointerUp(event) {
+    if (drag.current?.pointerId === event.pointerId) drag.current = null;
+  }
+  return (
+    <div
+      className="kh-area"
+      role="group"
+      aria-label={area.label}
+      style={{ left: `${area.x}%`, top: `${area.y}%`, width: `${area.w}%`, height: `${area.h}%` }}
+      onPointerDown={pointerDown}
+      onPointerMove={pointerMove}
+      onPointerUp={pointerUp}
+    >
+      <span>{area.label}</span>
+      {onMove && (
+        <button
+          type="button"
+          className="kh-handle"
+          aria-label={`Resize ${area.label}`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMove(area.id, { w: Number(area.w) + 4, h: Number(area.h) + 3 });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function seatedElapsed(seatedAt) {
+  const at = Date.parse(seatedAt || "");
+  if (!Number.isFinite(at)) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}m`;
+}
+
+function seatText(service) {
+  if (!service || service.capacity !== "verified" || !Number.isFinite(service.maxSeats)) return "Seats unverified";
+  return `${service.minSeats} to ${service.maxSeats} seats`;
+}
+
+function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize }) {
+  const drag = useRef(null);
+  const service = state.tables.find((row) => row.id === table.id)
+    || state.tables.find((row) => row.label === table.label && !String(table.id || "").startsWith("layout-"))
+    || null;
+  const reservation = service ? reservationByTable(state, service.id) : null;
+  const seated = Boolean(reservation && service.status !== "open");
+  const phase = service ? floorPhase(service, state.reservations || []) : "";
+  const session = service?.sessionId ? (state.sessions || []).find((row) => row.id === service.sessionId) : null;
+  const elapsed = seatedElapsed(session?.seatedAt);
+  const status = service ? tableStatusLabel(service.status) : "Map only";
+  const linkedLabels = service?.sessionId
+    ? state.tables
+      .filter((row) => row.sessionId === service.sessionId && row.id !== service.id && !row.removed)
+      .map((row) => row.label)
+    : [];
+  const combinedWith = service?.combinedWith
+    ? state.tables.find((row) => row.id === service.combinedWith)?.label
+    : null;
+
+  const footprint = tableFootprint(table);
+
+  function commit(next, done = false) {
+    if (next && onMove) onMove(table.label, { ...next, commit: done });
+  }
+
+  function pointerDown(event) {
+    event.stopPropagation();
+    drag.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      pos: { x: table.x, y: table.y },
+      moved: false,
+    };
+    capturePointer(event.currentTarget, event.pointerId);
+  }
+
+  function pointerMove(event) {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    const parent = event.currentTarget.offsetParent;
+    const width = parent?.clientWidth || 1;
+    const height = parent?.clientHeight || 1;
+    const dx = ((event.clientX - active.x) / width) * 100;
+    const dy = ((event.clientY - active.y) / height) * 100;
+    if (Math.abs(dx) + Math.abs(dy) < 0.8) return;
+    active.moved = true;
+    commit({ x: active.pos.x + dx, y: active.pos.y + dy }, false);
+  }
+
+  function pointerUp(event) {
+    const active = drag.current;
+    if (active?.pointerId === event.pointerId) {
+      if (active.moved && onMove) {
+        const parent = event.currentTarget.offsetParent;
+        const width = parent?.clientWidth || 1;
+        const height = parent?.clientHeight || 1;
+        const dx = ((event.clientX - active.x) / width) * 100;
+        const dy = ((event.clientY - active.y) / height) * 100;
+        commit({ x: active.pos.x + dx, y: active.pos.y + dy }, true);
+      } else if (!onMove && active.moved && onPullGuest) onPullGuest(table.label, event.clientX, event.clientY);
+      drag.current = null;
+    }
+  }
+
+  function onKeyDown(event) {
+    if (!onMove) return;
+    const next = nudgePosition({ x: table.x, y: table.y }, event.key);
+    if (!next) return;
+    event.preventDefault();
+    commit(next, true);
+  }
+
+  return (
+    <button
+      type="button"
+      className={`kh-table kh-${table.shape}${service?.active === false || service?.removed || table.removed ? " kh-inactive" : ""}${hot ? " kh-hot" : ""}${picked && combinePick ? " kh-combine-pick" : ""}${picked && !combinePick ? " kh-pick" : ""}`}
+      data-status={service ? service.status : "map"}
+      data-phase={phase || undefined}
+      data-label={table.label}
+      data-x={table.x}
+      data-y={table.y}
+      data-displaced={target?.displaced ? "true" : undefined}
+      data-session={service?.sessionId || ""}
+      data-combined-with={combinedWith || linkedLabels.join(",") || ""}
+      data-service={service ? "true" : "false"}
+      aria-pressed={pressed}
+      aria-label={[
+        `Table ${table.label}`,
+        status,
+        seated ? guestName(state, reservation.guestId) : null,
+        linkedLabels.length ? `Linked with ${linkedLabels.join(", ")}` : null,
+        combinedWith ? `Combined with ${combinedWith}` : null,
+        picked && combinePick ? "Selected" : null,
+      ].filter(Boolean).join(". ")}
+      style={{ left: target ? `${(target.x / WORLD_WIDTH) * 100}%` : `${table.x}%`, top: target ? `${(target.y / WORLD_HEIGHT) * 100}%` : `${table.y}%`, width: `${footprint.w}px`, height: `${footprint.h}px`, minHeight: `${footprint.h}px`, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)` }}
+      onClick={(event) => onSelect(table.label, event)}
+      onPointerDown={pointerDown}
+      onPointerMove={pointerMove}
+      onPointerUp={pointerUp}
+      onKeyDown={onKeyDown}
+    >
+      <span className="kh-upright" style={{ transform: `rotate(${-(Number(table.rotation) || 0)}deg)` }}>
+      <span className="kh-num">{table.label}</span>
+      {picked && combinePick ? <span className="kh-check" aria-hidden="true">✓</span> : null}
+      {seated && (
+        <span className="kh-guest">
+          {guestName(state, reservation.guestId)}
+          <small>
+            {reservation.partySize} guests
+            {elapsed ? ` · ${elapsed}` : ""}
+          </small>
+        </span>
+      )}
+      </span>
+      {onResize && (
+        <span
+          className="kh-handle"
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            const start = { x: event.clientX, y: event.clientY, w: table.w || 4.8, h: table.h || 4.4, pointerId: event.pointerId };
+            function move(next) {
+              if (next.pointerId !== start.pointerId) return;
+              onResize(table.label, {
+                w: Math.max(3, Math.round((start.w + (next.clientX - start.x) / 12) * 10) / 10),
+                h: Math.max(3, Math.round((start.h + (next.clientY - start.y) / 12) * 10) / 10),
+              });
+            }
+            function up(next) {
+              move(next);
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+            }
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+          }}
+        />
+      )}
+      <span className="svc-sr">Table {table.label} {status}</span>
+      <span className="svc-sr">{seatText(service)}</span>
+      <span className="svc-sr">{seated ? guestName(state, reservation.guestId) : "No guest"}</span>
+      {seated && <span className="svc-sr">{reservation.partySize} covers</span>}
+    </button>
+  );
+}

@@ -15,8 +15,12 @@ function pct(value) {
 }
 
 function money(value) {
-  if (value == null || value === "") return "Unavailable";
-  return `SAR ${value}`;
+  if (value == null || value === "" || typeof value === "boolean" || typeof value === "object") return "Unavailable";
+  const raw = String(value).trim();
+  if (!raw) return "Unavailable";
+  const amount = Number(raw);
+  if (!Number.isFinite(amount)) return "Unavailable";
+  return `SAR ${raw}`;
 }
 
 function ReadinessGrid({ readiness }) {

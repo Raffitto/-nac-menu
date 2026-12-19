@@ -1,0 +1,17 @@
+{
+  "generation": "5.0",
+  "phase": 4,
+  "checkpointParent": "483165737bd1c41270de0fff4960506d87bc658e",
+  "grandUnification": false,
+  "acceptance": "docs/engineering/NAC_OS_5_ACCEPTANCE.md",
+  "modules": [
+    { "id": "reservations", "status": "partial", "files": ["scripts/local-restaurant/phase4.mjs", "src/restaurant/service/ReceptionPace.jsx"] },
+    { "id": "kitchen-service", "status": "partial", "files": ["src/restaurant/service/KitchenWorkspace.jsx", "src/restaurant/pro/phase4.js"] },
+    { "id": "revenue", "status": "partial", "files": ["src/restaurant/connected/StaffApp.jsx", "scripts/local-restaurant/phase3.mjs"] },
+    { "id": "guest-merge", "status": "partial", "files": ["scripts/local-restaurant/phase2.mjs"] },
+    { "id": "pos-repeat", "status": "partial", "files": ["src/restaurant/waiter/WaiterPos.jsx"] },
+    { "id": "settings", "status": "partial", "files": ["scripts/local-restaurant/phase4.mjs"] },
+    { "id": "autopilot", "status": "sandbox", "files": ["scripts/local-restaurant/phase3.mjs", "scripts/local-restaurant/phase4.mjs"] },
+    { "id": "security", "status": "blocked", "files": ["docs/engineering/NAC_OS_5_SECURITY_PHASE4.md"] }
+  ]
+}

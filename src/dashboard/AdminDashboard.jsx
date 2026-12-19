@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from
 import { motion, MotionConfig } from "framer-motion";
 import {
   LayoutDashboard,
+  Utensils,
   UtensilsCrossed,
   Store,
   Star,
@@ -29,7 +30,9 @@ import AccessDeniedPanel from "./components/AccessDeniedPanel";
 import GlobalFilterBar from "./components/GlobalFilterBar";
 import AdminBootShell from "./components/AdminBootShell";
 import NacActionPresenter from "./components/NacActionPresenter";
-import { NAV_ITEMS, isScrollableView, OVERVIEW_TABS, adminViewFromLocation, syncAdminViewLocation } from "./navigation";
+import { isScrollableView, OVERVIEW_TABS, adminViewFromLocation, shellNavItems, syncAdminViewLocation } from "./navigation";
+import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
+import { nacStagingEnabled, STAGING_LABEL, stagingPinEntryRequested } from "../restaurant/stagingMode";
 import { isUnifiedOverviewEnabled } from "./config/unifiedOverview";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
 import HubTabs from "./components/HubTabs";
@@ -63,6 +66,7 @@ const SettingsView = lazy(() => import("./views/SettingsView"));
 const MenuManager = lazy(() => import("./MenuManager"));
 const FoodBibleOsView = lazy(() => import("./views/FoodBibleOsView"));
 const InventoryApp = lazy(() => import("../inventory/InventoryApp"));
+const RestaurantSim = lazy(() => import("../restaurant/RestaurantSim"));
 const ExportCenter = lazy(() => import("./exportCenter/ExportCenter"));
 const OperationalDashboard = lazy(() => import("./views/OperationalDashboard"));
 const LegacyOverviewPanel = lazy(() => import("./views/LegacyOverviewPanel"));
@@ -83,6 +87,7 @@ const NAV_ICONS = {
   reviews: Star,
   reports: FileDown,
   menu: UtensilsCrossed,
+  restaurant: Utensils,
   "food-bible": BookOpen,
   inventory: Package,
   branches: Store,
@@ -124,7 +129,7 @@ export default function AdminDashboard(props) {
         </>
       );
     }
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured() && !(session?.access_token?.includes(".") && restaurantAdminSectionEnabled())) {
       return (
         <>
           <NacAnalyticsSignIn
@@ -134,6 +139,13 @@ export default function AdminDashboard(props) {
           />
           <NacActionPresenter />
         </>
+      );
+    }
+    if (!session && stagingPinEntryRequested(window.location.hostname, window.location.search) && restaurantAdminSectionEnabled()) {
+      return (
+        <Suspense fallback={<ViewFallback label="Opening Restaurant…" />}>
+          <RestaurantSim databaseMode platformAuth />
+        </Suspense>
       );
     }
     if (!session) {
@@ -174,13 +186,19 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     setActiveView: setAdminView,
     schedulePrefetch,
     cancelPrefetch,
-  } = useKeepAliveNav(adminViewFromLocation());
+  } = useKeepAliveNav(adminViewFromLocation("overview", { restaurantSection: restaurantAdminSectionEnabled() }));
   const {
     collapsed: globalSidebarCollapsed,
     toggle: toggleGlobalSidebar,
   } = useCollapsibleSidebar(SIDEBAR_KEYS.global, {
     toggleEvent: SIDEBAR_EVENTS.globalToggle,
   });
+
+  useEffect(() => {
+    if (adminView !== "restaurant" || globalSidebarCollapsed) return undefined;
+    toggleGlobalSidebar();
+    return undefined;
+  }, [adminView]);
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -203,17 +221,23 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const overviewActive = adminView === "overview";
 
   const canAccessNav = rbac.canAccessNav;
+  const restaurantSection = restaurantAdminSectionEnabled();
   const visibleNav = useMemo(
-    () => NAV_ITEMS.filter((item) => canAccessNav(item.id)),
-    [canAccessNav],
+    () => shellNavItems({ restaurantSection }).filter((item) => (
+      item.id === "restaurant" ? restaurantSection && canAccessNav("restaurant") : canAccessNav(item.id)
+    )),
+    [canAccessNav, restaurantSection],
   );
 
   useEffect(() => {
     if (!visibleNav.length) return;
-    if (!canAccessNav(adminView)) {
+    const allowed = adminView === "restaurant"
+      ? restaurantSection && canAccessNav("restaurant")
+      : canAccessNav(adminView);
+    if (!allowed) {
       setAdminView(visibleNav[0].id);
     }
-  }, [adminView, canAccessNav, visibleNav, setAdminView]);
+  }, [adminView, canAccessNav, restaurantSection, visibleNav, setAdminView]);
 
   useEffect(() => {
     syncAdminViewLocation(adminView);
@@ -411,6 +435,10 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const intelligenceFullscreen = isMobileIntelligence && adminView === "intelligence";
   const isMenuPage = adminView === "menu" || adminView === "menu-manager";
 
+  if (isAdminPlatformMode() && session && rbac.profile?.assignmentPending) {
+    return <p data-testid="rbac-checking">Checking NAC OS access…</p>;
+  }
+
   if (isAdminPlatformMode() && session && rbac.profile?.unmapped) {
     return <NacPlatformAccessGate email={rbac.profile.email} />;
   }
@@ -419,10 +447,11 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     <MotionConfig reducedMotion="user">
     <ActiveViewProvider activeView={adminView}>
     <motion.div
-      className={`admin-shell ${intelligenceFullscreen ? "admin-shell--intelligence-fullscreen" : ""} ${globalSidebarCollapsed ? "admin-shell--nav-collapsed" : ""} ${isMenuPage ? "admin-shell--menu-page" : ""}`.trim()}
+      className={`admin-shell ${intelligenceFullscreen ? "admin-shell--intelligence-fullscreen" : ""} ${globalSidebarCollapsed ? "admin-shell--nav-collapsed" : ""} ${isMenuPage ? "admin-shell--menu-page" : ""} ${adminView === "restaurant" ? "admin-shell--restaurant-workspace" : ""}`.trim()}
       style={scrollable && !intelligenceFullscreen ? { overflow: "auto", minHeight: "100vh" } : undefined}
     >
       <RbacBranchConstraint activeView={adminView} />
+      {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — this build cannot write to production.</p>}
       <div className="admin-bg-glow" />
 
       {!intelligenceFullscreen ? (
@@ -544,6 +573,18 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
                 <ExportCenter />
               ) : (
                 <AccessDeniedPanel message="Reports access is not enabled for your NAC OS role." />
+              )}
+            </Suspense>
+          </div>
+        ) : null}
+
+        {adminView === "restaurant" && restaurantSection ? (
+          <div className="admin-active-pane admin-restaurant-pane" data-testid="pane-restaurant">
+            <Suspense fallback={<ViewFallback label="Opening Restaurant…" />}>
+              {canAccessNav("restaurant") ? (
+                <RestaurantSim databaseMode={restaurantSection} platformAuth />
+              ) : (
+                <AccessDeniedPanel message="Restaurant service is not enabled for your NAC OS role." />
               )}
             </Suspense>
           </div>

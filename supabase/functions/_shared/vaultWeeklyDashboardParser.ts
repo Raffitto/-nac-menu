@@ -177,11 +177,10 @@ export function parseWeeklyDashboardFromText(text = ""): WeeklyDashboardParseRes
 }
 
 export async function parseWeeklyDashboardFromXlsxBuffer(buffer: ArrayBuffer): Promise<WeeklyDashboardParseResult> {
-  const XLSX = await import("npm:xlsx@0.18.5");
-  const workbook = XLSX.read(buffer, { type: "array" });
-  const dashboardSheet = workbook.SheetNames.find((name: string) => /^dashboard$/i.test(name)) || workbook.SheetNames[0];
-  const sheet = workbook.Sheets[dashboardSheet];
-  const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }) as unknown[][];
+  const { readExcelMatrices } = await import("./excelMatrix.ts");
+  const sheets = await readExcelMatrices(new Uint8Array(buffer));
+  const dashboard = sheets.find((sheet) => /^dashboard$/i.test(sheet.name)) || sheets[0];
+  const matrix = (dashboard?.matrix || []) as unknown[][];
   return parseWeeklyDashboardMatrices([matrix]);
 }
 

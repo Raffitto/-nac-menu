@@ -1,4 +1,10 @@
-import { addDecimal, compareDecimal, multiplyDecimal } from "../inventoryIntelligence";
+import {
+  addDecimal,
+  compareDecimal,
+  convertToCanonicalQuantity,
+  multiplyDecimal,
+  normalizeUnitOrNull,
+} from "../inventoryIntelligence";
 import { isVerificationFixture } from "../foodBible";
 import { COST_CLASS, COST_METHOD, SOURCE_SYSTEM, theoreticalConsumedQuantity } from "./contracts";
 
@@ -9,6 +15,17 @@ function ingredientName(row) {
 function hasPurchaseEvidence(state) {
   if (!state) return false;
   return Boolean(state.last_purchase_at || state.lastPurchaseAt || state.last_purchase_price != null || state.lastPurchasePrice != null);
+}
+
+function isNonNegativeDecimal(value) {
+  if (value == null || typeof value === "boolean" || typeof value === "object") return false;
+  const raw = String(value).trim();
+  if (!raw) return false;
+  try {
+    return compareDecimal(raw, "0") >= 0;
+  } catch {
+    return false;
+  }
 }
 
 export function classifyMissingCost(ingredient, evidence = {}) {
@@ -57,6 +74,17 @@ export function resolveCanonicalCost(ingredient, evidence = {}) {
     const last = state.last_purchase_price ?? state.lastPurchasePrice;
     const value = wac != null && wac !== "" ? wac : last;
     if (value != null && value !== "") {
+      if (!isNonNegativeDecimal(value)) {
+        return {
+          value: null,
+          currency,
+          unit,
+          source: SOURCE_SYSTEM.COST_STATE,
+          effectiveDate: state.last_purchase_at || state.lastPurchaseAt || null,
+          costMethod: COST_METHOD.UNAVAILABLE,
+          coverageStatus: COST_CLASS.UNKNOWN,
+        };
+      }
       const isZero = compareDecimal(String(value), "0") === 0;
       return {
         value: String(value),
@@ -74,14 +102,26 @@ export function resolveCanonicalCost(ingredient, evidence = {}) {
   if (latestHistory) {
     const value = latestHistory.canonical_unit_cost ?? latestHistory.weighted_average_cost ?? latestHistory.canonicalUnitCost;
     if (value != null && value !== "") {
+      if (!isNonNegativeDecimal(value)) {
+        return {
+          value: null,
+          currency: latestHistory.currency || currency,
+          unit: latestHistory.canonical_unit || unit,
+          source: SOURCE_SYSTEM.COST_HISTORY,
+          effectiveDate: latestHistory.effective_at || latestHistory.purchase_date || null,
+          costMethod: COST_METHOD.UNAVAILABLE,
+          coverageStatus: COST_CLASS.UNKNOWN,
+        };
+      }
+      const isZero = compareDecimal(String(value), "0") === 0;
       return {
         value: String(value),
         currency: latestHistory.currency || currency,
         unit: latestHistory.canonical_unit || unit,
         source: SOURCE_SYSTEM.COST_HISTORY,
         effectiveDate: latestHistory.effective_at || latestHistory.purchase_date || null,
-        costMethod: latestHistory.costing_method || COST_METHOD.WEIGHTED_AVERAGE,
-        coverageStatus: COST_CLASS.VALID,
+        costMethod: isZero ? COST_METHOD.VERIFIED_ZERO : (latestHistory.costing_method || COST_METHOD.WEIGHTED_AVERAGE),
+        coverageStatus: isZero ? COST_CLASS.VERIFIED_ZERO : COST_CLASS.VALID,
       };
     }
   }
@@ -105,7 +145,7 @@ export function computeTheoreticalFoodCost(ledgerRows = [], costByIngredientId =
   const uncosted = [];
   for (const row of ledgerRows || []) {
     const cost = costByIngredientId[row.canonicalIngredientId] || row.cost;
-    if (!cost || cost.value == null || cost.coverageStatus === COST_CLASS.INGREDIENT_COST_NULL) {
+    if (!cost || cost.value == null || cost.coverageStatus === COST_CLASS.INGREDIENT_COST_NULL || !isNonNegativeDecimal(cost.value)) {
       uncostedCount += 1;
       uncostedQuantityRows += 1;
       uncosted.push(row.canonicalIngredientId);
@@ -117,12 +157,35 @@ export function computeTheoreticalFoodCost(ledgerRows = [], costByIngredientId =
       continue;
     }
     const quantity = theoreticalConsumedQuantity(row);
-    if (quantity == null) {
+    if (quantity == null || !isNonNegativeDecimal(quantity)) {
       uncostedCount += 1;
       uncosted.push(row.canonicalIngredientId);
       continue;
     }
-    calculated = addDecimal(calculated, multiplyDecimal(quantity, cost.value));
+    let effectiveQty = String(quantity);
+    const rowUnit = normalizeUnitOrNull(row.baseUom || row.unit);
+    const costUnit = normalizeUnitOrNull(cost.unit);
+    if ((row.baseUom || row.unit) && cost.unit) {
+      if (!rowUnit || !costUnit) {
+        uncostedCount += 1;
+        uncosted.push(row.canonicalIngredientId);
+        continue;
+      }
+      if (rowUnit !== costUnit) {
+        try {
+          effectiveQty = convertToCanonicalQuantity({
+            quantity: effectiveQty,
+            originalUnit: rowUnit,
+            canonicalUnit: costUnit,
+          }).canonicalQuantity;
+        } catch {
+          uncostedCount += 1;
+          uncosted.push(row.canonicalIngredientId);
+          continue;
+        }
+      }
+    }
+    calculated = addDecimal(calculated, multiplyDecimal(effectiveQty, cost.value));
     calculatedCount += 1;
   }
   const total = calculatedCount + uncostedCount;

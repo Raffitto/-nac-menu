@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import { buildXlsxBuffer } from "../../platform/spreadsheet/excelWorkbook";
 import { eachIsoDateInclusive } from "./dateRange";
 import { cashUpBusinessDate } from "./cashUpSource";
 
@@ -56,7 +56,7 @@ export function buildCashUpRows(facts, from, to) {
   });
 }
 
-export function buildCashUpWorkbookBuffer(facts, { from, to, branch = "khobar" } = {}) {
+export async function buildCashUpWorkbookBuffer(facts, { from, to, branch = "khobar" } = {}) {
   const rows = buildCashUpRows(facts, from, to);
   const present = rows.filter((r) => r.total_sales !== "" || r.net_sales !== "");
   const totals = COLUMNS.slice(1).reduce((acc, col) => {
@@ -84,7 +84,5 @@ export function buildCashUpWorkbookBuffer(facts, { from, to, branch = "khobar" }
     COLUMNS.map((c) => totals[c.key]),
     COLUMNS.map((c) => averages[c.key]),
   ];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Cash Up");
-  return XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  return buildXlsxBuffer([{ name: "Cash Up", aoa }]);
 }

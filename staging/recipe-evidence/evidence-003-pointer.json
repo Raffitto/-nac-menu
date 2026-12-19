@@ -1,0 +1,18 @@
+{
+  "workTask": "NAC-RECIPE-EVIDENCE-003",
+  "packagePath": "/Users/raffiazarian/Documents/NAC-OS-SHARED/recipes/integration/recipe-evidence-003-2026-12-02",
+  "verifiedAtLocal": "2026-12-02",
+  "timeZone": "Asia/Riyadh",
+  "counts": {
+    "exceptionCount": 179,
+    "verifiedHistorical": 1,
+    "partialUnits": 161,
+    "conversionConflicts": 17
+  },
+  "rules": {
+    "autoApplyPartials": false,
+    "clearConversionConflicts": false,
+    "operationallyApproved": false,
+    "activateRecipes": false
+  }
+}

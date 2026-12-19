@@ -196,6 +196,49 @@ describe("unit and pack conversion", () => {
       canonicalUnit: "litre",
     })).toThrow("Incompatible units");
   });
+
+  test("rejects negative quantities, missing units with verified factors, and non-positive factors", () => {
+    expect(() => convertToCanonicalQuantity({
+      quantity: "-1",
+      originalUnit: "kg",
+      canonicalUnit: "gram",
+    })).toThrow(/Negative quantity/);
+
+    expect(() => convertToCanonicalQuantity({
+      quantity: "1",
+      originalUnit: "",
+      canonicalUnit: "gram",
+      verifiedConversionFactor: "250",
+    })).toThrow(/Original unit is required/);
+
+    expect(() => convertToCanonicalQuantity({
+      quantity: "1",
+      originalUnit: "bottle",
+      canonicalUnit: "millilitre",
+      verifiedConversionFactor: "0",
+    })).toThrow(/Invalid conversion factor/);
+
+    expect(() => convertToCanonicalQuantity({
+      quantity: "1",
+      originalUnit: "bottle",
+      canonicalUnit: "millilitre",
+      verifiedConversionFactor: "-10",
+    })).toThrow(/Invalid conversion factor/);
+
+    expect(() => convertToCanonicalQuantity({
+      quantity: "1",
+      originalUnit: "bottle",
+      canonicalUnit: "millilitre",
+      packQuantity: "0",
+      packUnit: "ml",
+    })).toThrow(/positive/i);
+
+    expect(() => convertToCanonicalQuantity({
+      quantity: "NaN",
+      originalUnit: "kg",
+      canonicalUnit: "gram",
+    })).toThrow();
+  });
 });
 
 describe("OCR extraction validation and review gating", () => {
@@ -353,6 +396,40 @@ describe("costing and variance", () => {
     expect(result.grossProfit).toBe("75");
     expect(result.grossMarginPercent).toBe("75");
     expect(result.foodCostPercent).toBe("25");
+  });
+
+  test("rejects invalid numeric, negative, division-by-zero, and unit-mismatched costing inputs", () => {
+    expect(calculateRecipeCost([])).toBeNull();
+    expect(calculateRecipeCost([{ canonicalQuantity: "1", canonicalUnitCost: null }])).toBeNull();
+    expect(() => calculateRecipeCost([{ canonicalQuantity: "-1", canonicalUnitCost: "5" }])).toThrow(/Negative/);
+    expect(() => calculateRecipeCost([{ canonicalQuantity: "1", canonicalUnitCost: "-5" }])).toThrow(/Negative/);
+    expect(() => calculateRecipeCost([{ canonicalQuantity: "Infinity", canonicalUnitCost: "5" }])).toThrow();
+    expect(() => calculateRecipeCost([{
+      canonicalQuantity: "100",
+      canonicalUnit: "ml",
+      canonicalUnitCost: "10",
+      costUnit: "kg",
+    }])).toThrow(/Incompatible/);
+    expect(calculateRecipeCost([{
+      canonicalQuantity: "500",
+      canonicalUnit: "g",
+      canonicalUnitCost: "20",
+      costUnit: "kg",
+    }])).toBe("10");
+
+    expect(calculatePriceVariance("0", "10", "5")).toMatchObject({ percentageChange: null, exceedsThreshold: false });
+    expect(() => calculatePriceVariance("-1", "10")).toThrow(/negative/i);
+    expect(() => calculateWeightedAverage({
+      existingQuantity: "5",
+      existingAverageCost: "-1",
+      receivedQuantity: "5",
+      receivedUnitCost: "10",
+    })).toThrow(/negative/i);
+    expect(() => calculateMenuMargin({ sellingPrice: "-10", recipeCost: "5" })).toThrow(/negative/i);
+    expect(calculateMenuMargin({ sellingPrice: "0", recipeCost: "5" })).toMatchObject({
+      grossMarginPercent: null,
+      foodCostPercent: null,
+    });
   });
 });
 
