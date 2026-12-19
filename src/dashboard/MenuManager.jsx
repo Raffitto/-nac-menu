@@ -42,7 +42,6 @@ import {
   fetchPlacementGroupIndex,
   deleteMenuItem,
   toggleSoldOut,
-  applyMenuItemVisibility,
   assertMenuMutation,
   sanitizeMenuItemPayload,
   fetchMenuItemById,
@@ -1689,18 +1688,24 @@ export default function MenuManager() {
     setVisibilityLoading(true);
     try {
       const patch = resolveVisibilityPatch(visibilityForm);
-      assertMenuMutation(
-        await applyMenuItemVisibility(visibilityTarget.id, patch),
-        "applyMenuItemVisibility",
-      );
-      const { data: verified, error: verifyErr } = await fetchMenuItemById(visibilityTarget.id);
-      if (verifyErr) throw verifyErr;
-      if (Boolean(verified.sold_out) !== patch.sold_out) {
-        throw new Error("Sold out did not persist");
+      const draftSave = await saveMenuItemDraft({
+        itemId: visibilityTarget.id,
+        branchId: menuBranch,
+        payload: patch,
+        allergenIds: visibilityTarget.draftAllergenIds,
+      });
+      if (draftSave.error) throw draftSave.error;
+      const verifiedDraft = await readMenuItemDraft(visibilityTarget.id);
+      if (
+        !verifiedDraft.data
+        || Boolean(verifiedDraft.data.payload?.sold_out) !== Boolean(patch.sold_out)
+        || Boolean(verifiedDraft.data.payload?.active) !== Boolean(patch.active)
+      ) {
+        throw new Error("Visibility draft did not persist");
       }
       await noteDraftChanged();
       setVisibilityTarget(null);
-      showToast(guestMenuSuccessMessage("Visibility saved. Publish when ready."));
+      showToast(guestMenuSuccessMessage("Visibility saved as a draft. Guests still see the published item."));
       await loadMenuForCategory(selectedCatId);
     } catch (e) {
       showToast(friendlyActionErrorMessage(e, "Could not update visibility. Please try again."), "error");
@@ -1708,7 +1713,7 @@ export default function MenuManager() {
     } finally {
       setVisibilityLoading(false);
     }
-  }, [visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  }, [visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, menuBranch]);
 
   const handleDuplicateItem = useCallback(async (item, e) => {
     e.stopPropagation();
@@ -2091,7 +2096,12 @@ export default function MenuManager() {
     try {
       setOrderStatus("saving");
       for (const id of ids) {
-        assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
+        const draftSave = await saveMenuItemDraft({
+          itemId: id,
+          branchId: menuBranch,
+          payload: patch,
+        });
+        if (draftSave.error) throw draftSave.error;
       }
       await noteDraftChanged();
       await loadMenuForCategory(selectedCatId);
@@ -2104,14 +2114,16 @@ export default function MenuManager() {
           for (const section of before) {
             for (const item of section.items || []) {
               if (!ids.includes(item.id)) continue;
-              assertMenuMutation(
-                await applyMenuItemVisibility(item.id, {
+              const restored = await saveMenuItemDraft({
+                itemId: item.id,
+                branchId: menuBranch,
+                payload: {
                   active: item.active !== false,
                   hidden_until: item.hidden_until ?? null,
                   sold_out: Boolean(item.sold_out),
-                }),
-                "applyMenuItemVisibility",
-              );
+                },
+              });
+              if (restored.error) throw restored.error;
             }
           }
           await noteDraftChanged();
@@ -2119,7 +2131,12 @@ export default function MenuManager() {
         },
         redo: async () => {
           for (const id of ids) {
-            assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
+            const redone = await saveMenuItemDraft({
+              itemId: id,
+              branchId: menuBranch,
+              payload: patch,
+            });
+            if (redone.error) throw redone.error;
           }
           await noteDraftChanged();
           await loadMenuForCategory(selectedCatId);
@@ -2130,7 +2147,7 @@ export default function MenuManager() {
       showToast(friendlyActionErrorMessage(error, "Bulk update failed"), "error");
       await loadMenuForCategory(selectedCatId);
     }
-  }, [menuData, readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged]);
+  }, [menuData, readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged, menuBranch]);
 
   const applyBulkSoldOut = useCallback(async (ids, soldOut) => {
     if (!ids.length || readOnlyMenu) return;

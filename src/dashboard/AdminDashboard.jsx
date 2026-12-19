@@ -230,6 +230,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   );
 
   useEffect(() => {
+    if (rbac.profile?.assignmentPending) return;
     if (!visibleNav.length) return;
     const allowed = adminView === "restaurant"
       ? restaurantSection && canAccessNav("restaurant")
@@ -237,7 +238,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     if (!allowed) {
       setAdminView(visibleNav[0].id);
     }
-  }, [adminView, canAccessNav, restaurantSection, visibleNav, setAdminView]);
+  }, [adminView, canAccessNav, restaurantSection, visibleNav, setAdminView, rbac.profile?.assignmentPending]);
 
   useEffect(() => {
     syncAdminViewLocation(adminView);

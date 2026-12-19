@@ -68,6 +68,7 @@
     { "order": 63, "source": "scripts/local-restaurant/phase644-branch-identity-scope.sql", "note": "Staff identity and branch settings follow the caller branch. A company role may read every branch. True policies on branch_id tables are replaced." },
     { "order": 64, "source": "scripts/local-restaurant/phase645-menu-grant-lock.sql", "note": "Anon and authenticated lose table privileges on the session key and the daily rollup. A later menu schema apply does not give those privileges back." },
     { "order": 65, "source": "scripts/local-restaurant/phase646-review-event-types.sql", "note": "Review events accept the client qr_scan event and the older valid event names. Existing valid rows stay valid." },
-    { "order": 66, "source": "scripts/local-restaurant/phase647-menu-item-drafts.sql", "note": "Menu item drafts stay off the guest catalogue until a confirmed publish." }
+    { "order": 66, "source": "scripts/local-restaurant/phase647-menu-item-drafts.sql", "note": "Menu item drafts stay off the guest catalogue until a confirmed publish." },
+    { "order": 67, "source": "scripts/local-restaurant/phase648-cashier-service-write.sql", "note": "A Khobar cashier can add an item to an open check. Not applied to production." }
   ]
 }

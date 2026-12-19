@@ -194,6 +194,18 @@ describe("NAC OS Inventory navigation", () => {
   });
 });
 
+describe("NAC OS Menu Manager navigation", () => {
+  test("reads the Menu Manager view from the query after sign-in", () => {
+    window.history.replaceState({}, "", "/?view=menu");
+    expect(adminViewFromLocation()).toBe("menu");
+    const admin = fs.readFileSync(path.resolve("src/dashboard/AdminDashboard.jsx"), "utf8");
+    expect(admin).toContain("assignmentPending");
+    expect(admin).toMatch(/if \(rbac\.profile\?\.assignmentPending\) return;/);
+    expect(admin).toContain('data-testid="mobile-menu-manager"');
+    window.history.replaceState({}, "", "/");
+  });
+});
+
 describe("NAC OS Food Bible navigation", () => {
   test("exposes Food Bible as a primary nav item", () => {
     expect(NAV_ITEMS.map((item) => item.id)).toContain("food-bible");

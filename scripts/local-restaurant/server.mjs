@@ -3746,7 +3746,7 @@ export async function handleNodeRequest(req, res) {
       }, {
         notify: !quietWrite.has(body.action),
         tenantId: session.tenantId || "",
-        broadcast: ["openWalkIn", "sendItems", "setKitchenStatus", "seatParty", "recordSimulatedPayment", "settleSimulatedCheck"].includes(body.action),
+        broadcast: ["openWalkIn", "addItem", "sendItems", "setKitchenStatus", "seatParty", "recordSimulatedPayment", "settleSimulatedCheck"].includes(body.action),
       });
       const publishes = body.action === "seatParty"
         || body.action === "markLeft"

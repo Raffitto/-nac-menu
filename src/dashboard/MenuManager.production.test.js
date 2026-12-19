@@ -121,4 +121,15 @@ describe("MenuManager production layout and loading contract", () => {
     expect(componentSource).toContain("addExistingItemsToSection");
     expect(componentSource).toContain("They remain hidden until activated.");
   });
+
+  test("visibility changes stay in drafts until a confirmed publish", () => {
+    expect(componentSource).toContain("saveMenuItemDraft({");
+    const visibilitySave = componentSource.slice(
+      componentSource.indexOf("const handleSaveVisibility"),
+      componentSource.indexOf("const handleDuplicateItem"),
+    );
+    expect(visibilitySave).toContain("saveMenuItemDraft");
+    expect(visibilitySave).not.toContain("applyMenuItemVisibility");
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-editor-footer/);
+  });
 });

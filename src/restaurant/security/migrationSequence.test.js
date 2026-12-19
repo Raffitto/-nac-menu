@@ -12,7 +12,7 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(columnAt).toBeGreaterThan(-1);
   expect(columnAt).toBeLessThan(lookupAt);
   expect(phase3).toContain("add column if not exists join_code_expires_at");
-  expect(order.steps).toHaveLength(66);
+  expect(order.steps).toHaveLength(67);
   expect(order.steps[34].source).toContain("phase616-closed-session-order.sql");
   expect(order.steps[35].source).toContain("phase617-integrity.sql");
   expect(order.steps[36].source).toContain("phase618-service-reliability.sql");
@@ -45,6 +45,8 @@ test("discount requests are terminated and the join expiry column exists before 
   expect(order.steps[63].source).toContain("phase645-menu-grant-lock.sql");
   expect(order.steps[64].source).toContain("phase646-review-event-types.sql");
   expect(order.steps[65].source).toContain("phase647-menu-item-drafts.sql");
+  expect(order.steps[66].source).toContain("phase648-cashier-service-write.sql");
+  expect(fs.readFileSync(path.resolve("scripts/local-restaurant/phase648-cashier-service-write.sql"), "utf8")).toContain("'cashier'");
   const menuSchema = fs.readFileSync(path.resolve("supabase/menu_schema.sql"), "utf8");
   expect(menuSchema).not.toMatch(/GRANT\s+SELECT\s+ON\s+ALL\s+TABLES/i);
   expect(menuSchema).not.toMatch(/GRANT\s+ALL\s+ON\s+ALL\s+TABLES/i);
