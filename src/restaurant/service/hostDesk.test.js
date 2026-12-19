@@ -1,8 +1,20 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ServiceShell from "./ServiceShell";
 
 function role(name) {
+  const desk = screen.queryByRole("button", { name: "Desk" });
+  if (desk && desk.getAttribute("aria-expanded") === "false") fireEvent.click(desk);
   fireEvent.click(screen.getByRole("button", { name }));
+}
+
+async function payAndClose(table) {
+  role("Cashier");
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`Table ${table}`) }));
+  fireEvent.click(screen.getByRole("button", { name: "PAY" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cash" }));
+  fireEvent.click(screen.getByRole("button", { name: "No Tip" }));
+  fireEvent.click(screen.getByRole("button", { name: "PAY" }));
+  await waitFor(() => expect(screen.getByTestId("service-banner")).toHaveTextContent(/simulated/i));
 }
 
 function chooseParty(party) {
@@ -27,7 +39,7 @@ function drag(from, to) {
   fireEvent.pointerUp(window, { clientX: 48, clientY: 24 });
 }
 
-test("a host drags an arrived guest onto table 22 and later moves the same session", () => {
+test("a host drags an arrived guest onto table 22 and later moves the same session", async () => {
   render(<ServiceShell />);
   const geometry = screen.getByRole("button", { name: /Table 22/ }).getAttribute("data-x");
   book("Hana");
@@ -73,11 +85,7 @@ test("a host drags an arrived guest onto table 22 and later moves the same sessi
   fireEvent.click(screen.getByRole("button", { name: /^Mark ready/ }));
   role("Waiter");
   fireEvent.click(screen.getByRole("button", { name: /^Mark served/ }));
-  role("Cashier");
-  fireEvent.click(screen.getByRole("button", { name: "Open bill" }));
-  fireEvent.change(screen.getByLabelText("Payment amount"), { target: { value: "16" } });
-  fireEvent.click(screen.getByRole("button", { name: "Pay with cash" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close table" }));
+  await payAndClose("23");
   role("Host");
   expect(screen.getByRole("button", { name: /Table 23/ })).toHaveTextContent("Available");
   expect(screen.getByRole("button", { name: /Table 24/ })).toHaveTextContent("Available");

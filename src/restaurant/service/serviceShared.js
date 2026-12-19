@@ -105,6 +105,7 @@ export const REASON_MESSAGES = Object.freeze({
   pin_locked: "This PIN pad is locked for 15 minutes.",
   pin_rejected: "That PIN was not recognized.",
   manager_pin_required: "A manager PIN is required for this.",
+  grant_revoked: "This manager account is not allowed to change the check.",
   device_forbidden: "This device is not registered. A manager PIN registers it once.",
   pin_login_unavailable: "PIN sign-in is not available on this site.",
   already_collected: "This item was already collected.",
@@ -301,6 +302,12 @@ export function tableGroupLabel(state, tableId) {
   if (labels.length > 1) return `Tables ${labels.join(" + ")}`;
   const own = (state.tables || []).find((row) => row.id === tableId);
   return `Table ${labels[0] || own?.label || ""}`.trim();
+}
+
+export function stockQuantityLabel(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return value == null ? "" : String(value);
+  return (Math.round(number * 100) / 100).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
 }
 
 export function orderForSession(state, sessionId) {

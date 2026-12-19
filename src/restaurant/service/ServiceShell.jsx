@@ -258,7 +258,7 @@ export default function ServiceShell({
         holdSyncUntil.current = Date.now() + 12000;
         setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, preview), menu: prev.menu }));
       }
-      return devAct(action, payload, revisionRef.current).then((result) => {
+      return Promise.resolve(devAct(action, payload, revisionRef.current)).then((result) => {
         if (stamp && optimisticStamp.current === stamp && result?.ok !== true) {
           setRestaurant((prev) => ({ ...prev, state: restaurant.state, menu: prev.menu }));
           setBanner(`Not saved. ${reasonText(result?.reason || "service_unavailable")} The screen was put back.`);
@@ -855,15 +855,15 @@ export default function ServiceShell({
 
   return (
     <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-workspace={workspace} data-branch={branchId} data-revision={revision} data-role={role}>
-      <header className="svc-header">
-        {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
-        <div className="svc-brand">
-          <img className="svc-logo" src="/nac-logo.svg" alt="" />
-          <div>
-            <p className="svc-kicker">NAC</p>
-            <h1>{branch ? branch.label : "Branch unavailable"}</h1>
-          </div>
-        </div>
+      <header className="svc-header nac-staff-header">
+        <div className="nac-staff-bar">
+          <img className="svc-logo" src="/nac-logo.svg" alt="NAC" />
+          <h1 className="nac-staff-branch">{branch ? branch.label : "Branch unavailable"}</h1>
+          <p className="nac-staff-role">{ROLES.find((row) => row.id === role)?.label || role}</p>
+          <p className="nac-test-mode" data-testid="staging-banner">Test mode</p>
+          <details className="nac-staff-menu" open={process.env.NODE_ENV === "test" ? true : undefined}>
+            <summary>Menu</summary>
+            <div className="nac-staff-menu-body">
         {role !== "waiter" && <label data-live-hide={role === "host" && !editing ? "1" : undefined}>
           Branch
           <select value={branchId} onChange={(event) => switchBranch(event.target.value)}>
@@ -991,6 +991,11 @@ export default function ServiceShell({
             Reset demo
           </button>
         )}
+        {role === "waiter" && (
+          <p className="svc-sr" data-testid="service-summary">
+            {`${branch ? branch.label : "Branch unavailable"} · open sessions ${summary.openSessions} · paid bills ${summary.paidBills} · visits ${summary.visits}`}
+          </p>
+        )}
         {role !== "waiter" && <details className="svc-dev">
           <summary>Developer</summary>
           <p className="svc-sim">{databaseMode
@@ -1013,8 +1018,12 @@ export default function ServiceShell({
         </details>}
           </div>
         </div>
+            </div>
+          </details>
+        </div>
+        {nacStagingEnabled() && <p className="svc-sr">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
       </header>
-      <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner">{demoMode ? demoBannerPrefix() : "TEST MODE — NOT LIVE RESTAURANT OPERATIONS. "}{banner}</p>
+      <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner">{demoMode ? demoBannerPrefix() : ""}{banner}</p>
       {databaseMode && !devSession && hostedAuth ? (
         <form className="svc-card" onSubmit={async (event) => {
           event.preventDefault();

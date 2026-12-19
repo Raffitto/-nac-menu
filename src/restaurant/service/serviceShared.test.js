@@ -9,9 +9,16 @@ import {
   reasonText,
   reservationByTable,
   serviceSlots,
+  stockQuantityLabel,
   tableGroupLabel,
   ticketDelay,
 } from "./serviceShared";
+
+test("stock quantities show at most two decimals", () => {
+  expect(stockQuantityLabel("280.947368421052")).toBe("280.95");
+  expect(stockQuantityLabel(220)).toBe("220");
+  expect(stockQuantityLabel(0)).toBe("0");
+});
 
 test("every table in a combination resolves to the same open session", () => {
   const state = {

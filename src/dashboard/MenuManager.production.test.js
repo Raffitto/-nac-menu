@@ -86,6 +86,7 @@ describe("MenuManager production layout and loading contract", () => {
 
   test("save path preserves existing placement API and publish workflow", () => {
     expect(componentSource).toContain("createMenuItemPlacements({");
+    expect(componentSource).toContain("saveMenuItemDraft({");
     expect(componentSource).toContain("updateMenuItemPlacements({");
     expect(componentSource).toContain("publishCurrentMenu(");
     expect(componentSource).toContain("removePlacementItemIds: removedPlacementIds");

@@ -55,6 +55,15 @@ function settingHeader(req, name) {
   return String(req.headers.get(name) || "");
 }
 
+function copyStagingRealtime() {
+  const url = setting("RESTAURANT_STAGING_SUPABASE_URL");
+  const anonKey = setting("RESTAURANT_STAGING_SUPABASE_ANON_KEY");
+  const serviceKey = setting("RESTAURANT_STAGING_SUPABASE_SERVICE_ROLE_KEY") || setting("SUPABASE_SERVICE_ROLE_KEY");
+  if (url) process.env.RESTAURANT_STAGING_SUPABASE_URL = url;
+  if (anonKey) process.env.RESTAURANT_STAGING_SUPABASE_ANON_KEY = anonKey;
+  if (serviceKey) process.env.RESTAURANT_STAGING_SUPABASE_SERVICE_ROLE_KEY = serviceKey;
+}
+
 function lockOperations() {
   process.env.RESTAURANT_AUTH_MODE = "supabase";
   process.env.RESTAURANT_CONSUMPTION = "";
@@ -110,6 +119,7 @@ function mainSiteRequest(req) {
   process.env.RESTAURANT_DATABASE_CA = setting("RESTAURANT_DATABASE_CA") || bundledCertificate();
   process.env.SUPABASE_URL = identityUrl;
   process.env.SUPABASE_ANON_KEY = anonKey;
+  copyStagingRealtime();
   return null;
 }
 
@@ -135,6 +145,7 @@ export default async (req, context) => {
     process.env.SUPABASE_URL = supabaseUrl;
     process.env.SUPABASE_ANON_KEY = anonKey;
     process.env.NAC_STAGING = setting("NAC_STAGING") === "1" ? "1" : "";
+    copyStagingRealtime();
   }
   const timeout = new Promise((resolve) => {
     setTimeout(() => resolve(closed(503, "timeout")), 20000);

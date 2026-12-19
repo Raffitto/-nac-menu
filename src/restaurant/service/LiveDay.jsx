@@ -1,4 +1,5 @@
 import React from "react";
+import { stockQuantityLabel } from "./serviceShared";
 
 const RIYADH = "Asia/Riyadh";
 
@@ -18,9 +19,7 @@ function onRiyadhDay(iso, today) {
 }
 
 function stockAmount(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return value;
-  return String(Math.round(number * 100) / 100);
+  return stockQuantityLabel(value);
 }
 
 function sar(minor) {
@@ -147,25 +146,31 @@ export default function LiveDay({ state, stockLines }) {
           <li><strong>{day.longestMinutes == null ? "No open tickets" : `${day.longestMinutes} min`}</strong><span>Longest kitchen wait</span></li>
           <li><strong>{day.openTickets}</strong><span>Tickets still in the kitchen</span></li>
         </ul>
-        <h3>Top items</h3>
-        {day.top.length === 0 ? <p>No items were priced today.</p> : (
-          <ol>
-            {day.top.map(([name, count]) => <li key={name}>{name} · {count}</li>)}
-          </ol>
-        )}
-        <h3>Low stock</h3>
-        {!day.stockLoaded && <p>Loading stock.</p>}
-        {day.stockLoaded && day.low.length === 0 && <p>No low or negative stock.</p>}
-        {day.stockLoaded && day.low.length > 0 && (
-          <ul>
-            {day.low.map((line) => (
-              <li key={`${line.ingredientId}:${line.unit}`}>
-                {line.name || line.ingredientId}: {stockAmount(line.onHand)} {line.unit}{line.negative ? " · Negative" : " · Low"}
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
+      <div className="mgr-split">
+        <section className="svc-card live-top" aria-label="Top items">
+          <h2>Top items</h2>
+          {day.top.length === 0 ? <p>No items were priced today.</p> : (
+            <ol>
+              {day.top.map(([name, count]) => <li key={name}>{name} · {count}</li>)}
+            </ol>
+          )}
+        </section>
+        <section className="svc-card live-low" aria-label="Low stock">
+          <h2>Low stock</h2>
+          {!day.stockLoaded && <p>Loading stock.</p>}
+          {day.stockLoaded && day.low.length === 0 && <p>No low or negative stock.</p>}
+          {day.stockLoaded && day.low.length > 0 && (
+            <ul>
+              {day.low.map((line) => (
+                <li key={`${line.ingredientId}:${line.unit}`}>
+                  {line.name || line.ingredientId}: {stockAmount(line.onHand)} {line.unit}{line.negative ? " · Negative" : " · Low"}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
       <section className="svc-card eod-sheet" id="eod-report" aria-label="End of day">
         <p className="svc-kicker">NAC Hospitality</p>
         <h2>End of day</h2>

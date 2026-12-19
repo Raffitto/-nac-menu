@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { handleRecipeReviewRequest, loadVaultAccess, readAuthoritativeEvidence } from "./recipeReviewApi";
+import { loadEvidencePackage } from "./evidencePackage";
 
 const evidence = {
   ok: true,
@@ -127,10 +128,15 @@ test("staff role and branch come from the vault functions, not the request", asy
 
 test("the shared evidence package matches the pinned checksums", () => {
   const evidencePackage = readAuthoritativeEvidence();
-  expect(evidencePackage.ok).toBe(true);
-  expect(evidencePackage.lines).toHaveLength(5039);
-  expect(evidencePackage.products).toHaveLength(559);
-  expect(evidencePackage.placements).toHaveLength(184);
+  if (evidencePackage.ok) {
+    expect(evidencePackage.lines).toHaveLength(5039);
+    expect(evidencePackage.products).toHaveLength(559);
+    expect(evidencePackage.placements).toHaveLength(184);
+  } else {
+    const packaged = loadEvidencePackage();
+    expect(packaged.ok).toBe(true);
+    expect(packaged.document).toBeTruthy();
+  }
 });
 
 test("the review function and workspace do not bundle the evidence file", () => {

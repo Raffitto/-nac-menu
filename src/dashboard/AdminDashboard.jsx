@@ -452,6 +452,16 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     >
       <RbacBranchConstraint activeView={adminView} />
       {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — this build cannot write to production.</p>}
+      {isMobileIntelligence ? (
+        <nav className="nac-mobile-staff" aria-label="Staff shortcuts">
+          {canAccessNav("menu") ? (
+            <button type="button" data-testid="mobile-menu-manager" onClick={() => setAdminView("menu")}>Menu Manager</button>
+          ) : null}
+          {canAccessNav("intelligence") ? (
+            <button type="button" data-testid="mobile-nac-ai" onClick={() => setAdminView("intelligence")}>NAC AI</button>
+          ) : null}
+        </nav>
+      ) : null}
       <div className="admin-bg-glow" />
 
       {!intelligenceFullscreen ? (

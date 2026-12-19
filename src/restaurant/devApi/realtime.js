@@ -1,9 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { devToken } from "./client";
 import { restaurantApiBase } from "./endpoint";
+import { SERVICE_REALTIME_EVENT, SERVICE_REALTIME_TOPIC } from "./serviceBroadcast";
 
-/** Staging service writes broadcast on this public Supabase Realtime topic. */
-export const SERVICE_REALTIME_TOPIC = "nac-khobar-service";
+export { SERVICE_REALTIME_TOPIC };
 
 function patchFrom(message) {
   const layers = [message, message?.payload, message?.payload?.payload, message?.payload?.record];
@@ -37,7 +37,7 @@ export function subscribeServiceRealtime(onPatch) {
           const patch = patchFrom(message);
           if (patch) onPatch(patch);
         };
-        channel.on("broadcast", { event: "service" }, deliver);
+        channel.on("broadcast", { event: SERVICE_REALTIME_EVENT }, deliver);
         channel.on("broadcast", { event: "*" }, deliver);
         channel.on("service", {}, deliver);
         channel.subscribe((status) => {

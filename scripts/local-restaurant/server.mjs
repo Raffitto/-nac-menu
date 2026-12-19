@@ -34,6 +34,7 @@ import { planEligibleKitchenConsumption, resolveConsumptionSource } from "../../
 import { coveredBalance, departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
+import { broadcastServiceHttp } from "../../src/restaurant/devApi/serviceBroadcast.js";
 import { grantRoleForService, serviceActionAllowed } from "../../src/restaurant/security/servicePermissions.js";
 import { LOCAL_MANAGEMENT_ISSUER, MANAGEMENT_AUDIENCE, signManagementJwt, verifyManagementJwt } from "../../src/restaurant/security/identityBridge.js";
 import { serviceGrantIssuer, serviceGrantSecret, verifyServiceGrant } from "../../src/restaurant/security/serviceGrant.js";
@@ -507,34 +508,13 @@ function dropClient(client, error) {
 }
 
 async function sendServiceBroadcast(branchId, patch) {
-  if (!appPool || !patch) return -1;
-  const started = Date.now();
-  const client = await appPool.connect();
-  let settled = false;
-  const finish = (error) => {
-    if (settled) return;
-    settled = true;
-    if (error) dropClient(client, error);
-    else client.release();
-  };
-  try {
-    const outcome = await Promise.race([
-      client.query(
-        "select realtime.send($1::jsonb, 'service', 'nac-khobar-service', false)",
-        [JSON.stringify({ branchId, patch })],
-      ).then(() => "ok").catch((error) => error),
-      new Promise((resolve) => setTimeout(() => resolve("timeout"), 700)),
-    ]);
-    if (outcome === "ok") {
-      finish();
-      return Date.now() - started;
-    }
-    finish(outcome instanceof Error ? outcome : new Error("broadcast"));
-    return -1;
-  } catch {
-    finish(new Error("broadcast"));
-    return -1;
-  }
+  if (!patch) return -1;
+  const url = process.env.RESTAURANT_STAGING_SUPABASE_URL || "";
+  const apiKey = process.env.RESTAURANT_STAGING_SUPABASE_SERVICE_ROLE_KEY
+    || process.env.SUPABASE_SERVICE_ROLE_KEY
+    || process.env.RESTAURANT_STAGING_SUPABASE_ANON_KEY
+    || "";
+  return broadcastServiceHttp({ url, apiKey, branchId, patch });
 }
 
 async function broadcastServicePatch(branchId, patch) {
@@ -819,6 +799,12 @@ function lowPar(unit) {
   if (normalized === "l") return "1 L";
   if (normalized === "ml") return "1000 ml";
   return "2";
+}
+
+function roundedQuantity(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return (Math.round(number * 100) / 100).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
 }
 
 function lowOnHand(unit, onHand) {
@@ -1795,11 +1781,11 @@ async function act(client, email, action, payload, branchId, role, session = nul
         ingredientId: row.ingredient_id,
         name: row.name || null,
         unit: row.unit,
-        onHand: row.on_hand,
-        before: before == null ? null : String(before),
-        moved: row.moved,
+        onHand: roundedQuantity(onHand),
+        before: before == null ? null : roundedQuantity(before),
+        moved: roundedQuantity(moved),
         kind: row.kind,
-        consumedToday: row.consumed_today,
+        consumedToday: roundedQuantity(row.consumed_today),
         low: lowOnHand(row.unit, onHand),
         lowBelow: lowPar(row.unit),
         negative: Number.isFinite(onHand) && onHand < 0,
@@ -3788,7 +3774,7 @@ export async function handleNodeRequest(req, res) {
         }, { notify: false }).catch(() => {}));
       }
       if (result?.ok !== false && result?.patch && result?.timing?.broadcastMs == null) {
-        res.defer?.(() => broadcastServicePatch(session.branchId, result.patch));
+        await broadcastServicePatch(session.branchId, result.patch);
       }
       if (result?.timing) {
         result.timing.authMs = authMs;

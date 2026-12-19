@@ -108,9 +108,12 @@ begin
   if not exists (
     select 1
     from public.restaurant_staff_grants g
-    where lower(g.email) = actor
-      and g.branch_id = p_branch
+    where g.branch_id = p_branch
       and g.revoked_at is null
+      and (
+        lower(g.email) = actor
+        or lower(split_part(g.email, '@', 1)) = actor
+      )
   ) then
     raise exception 'role_forbidden';
   end if;
@@ -134,10 +137,13 @@ begin
   if new.kind in ('discount', 'void', 'complimentary') and not exists (
     select 1
     from public.restaurant_staff_grants g
-    where lower(g.email) = lower(coalesce(new.actor_email, public.nac_auth_email()))
-      and g.branch_id = new.branch_id
+    where g.branch_id = new.branch_id
       and g.role in ('manager', 'administrator')
       and g.revoked_at is null
+      and (
+        lower(g.email) = lower(coalesce(new.actor_email, public.nac_auth_email()))
+        or lower(split_part(g.email, '@', 1)) = lower(coalesce(new.actor_email, public.nac_auth_email()))
+      )
   ) then
     raise exception 'grant_revoked';
   end if;

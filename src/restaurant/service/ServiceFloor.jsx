@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { operationalCovers } from "../layouts/khobarFloor";
 import { hostTables } from "./floorLayout";
 import { FLOOR_SECTIONS, floorSection, minutesSeated, seatedBorder } from "./floorSections";
-import { guestName, reservationByTable } from "./serviceShared";
+import { guestName, reservationByTable, tableStatusLabel } from "./serviceShared";
 
 function serviceFor(state, table) {
   return (state.tables || []).find((row) => row.id === table.id)
@@ -18,8 +18,11 @@ export default function ServiceFloor({
   selectedLabel = null,
   onSelect,
   owners = {},
+  pickedLabels = [],
+  combinePick = false,
+  onPullGuest = null,
 }) {
-  const [section, setSection] = useState(FLOOR_SECTIONS[0].id);
+  const [section, setSection] = useState("all");
   const source = tablesProp || (layout ? hostTables(layout, state) : null) || (state.tables || []);
   const cards = useMemo(() => source
     .filter((table) => table.active !== false && !table.removed)
@@ -28,6 +31,7 @@ export default function ServiceFloor({
       const session = (state.sessions || []).find((row) => row.status === "open" && (row.tableId === service?.id || row.id === service?.sessionId));
       const reservation = service ? reservationByTable(state, service.id) : null;
       const minutes = minutesSeated(session?.seatedAt || reservation?.seatedAt || session?.openedAt);
+      const verified = service?.capacity === "verified" && Number.isFinite(Number(service?.maxSeats));
       return {
         id: service?.id || table.id,
         label: String(table.label),
@@ -40,37 +44,61 @@ export default function ServiceFloor({
         seats: Number.isInteger(Number(service?.maxSeats)) && Number(service.maxSeats) > 0
           ? Number(service.maxSeats)
           : operationalCovers({ label: table.label, zone: table.zone || table.floorId, shape: table.shape }),
+        seatNote: verified ? `${service.minSeats} to ${service.maxSeats} seats` : "Seats unverified",
         guest: reservation ? guestName(state, reservation.guestId) : "",
+        x: table.x,
+        sessionId: service?.sessionId || session?.id || "",
+        statusWord: tableStatusLabel(service?.status || "open"),
       };
     }), [source, state, owners]);
-  const visible = cards.filter((card) => card.section === section);
+  const shown = section === "all" ? cards : cards.filter((card) => card.section === section);
 
   return (
     <div className="floor-board" data-testid="service-floor">
       <div className="floor-cards" role="list">
-        {visible.map((card) => (
+        {shown.map((card) => (
           <button
             key={card.id}
             type="button"
-            className="floor-card"
+            className={`floor-card${pickedLabels.includes(card.label) && combinePick ? " kh-combine-pick" : ""}`}
             data-label={card.label}
             data-status={card.status}
             data-section={card.section}
+            data-x={card.x ?? ""}
+            data-session={card.sessionId}
             aria-pressed={card.label === selectedLabel}
-            aria-label={`Table ${card.label}. ${card.status === "open" ? "Open" : card.status === "cleaning" ? "Cleaning" : card.status}. ${card.seats == null ? "Seats not verified" : `${card.seats} seats`}. ${card.covers} guests. ${card.minutes == null ? (card.status === "occupied" || card.status === "assigned" ? "Seated" : "Open") : `${card.minutes} minutes`}`}
+            aria-label={`Table ${card.label}. ${card.status === "open" ? "Available" : card.status === "cleaning" ? "Cleaning" : card.status}. ${card.seats == null ? "Seats not verified" : `${card.seats} seats`}. ${card.covers} guests. ${card.minutes == null ? (card.status === "occupied" || card.status === "assigned" ? "Seated" : card.statusWord) : `${card.minutes} minutes`}`}
             style={{ borderTopColor: card.border }}
             onClick={() => onSelect(card.label)}
+            onPointerDown={(event) => {
+              event.currentTarget.dataset.pullX = String(event.clientX);
+              event.currentTarget.dataset.pullY = String(event.clientY);
+            }}
+            onPointerUp={(event) => {
+              const startX = Number(event.currentTarget.dataset.pullX);
+              const startY = Number(event.currentTarget.dataset.pullY);
+              const known = Number.isFinite(startX) && Number.isFinite(startY)
+                && Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+              const moved = !known || Math.abs(event.clientX - startX) + Math.abs(event.clientY - startY) > 8;
+              if (moved && onPullGuest) onPullGuest(card.label, event.clientX, event.clientY);
+            }}
           >
             <strong>{card.label}</strong>
             <span>{card.minutes == null ? "—" : `${card.minutes}m`}</span>
             <span>{card.server}</span>
             <span>{card.covers === "—" ? "—" : `${card.covers} guests`}</span>
             <span>{card.seats == null ? "Seats —" : `${card.seats} seats`}</span>
+            <span className="svc-sr">{card.statusWord}</span>
+            <span className="svc-sr">{card.seatNote}</span>
+            <span className="svc-sr">{card.guest || "No guest"}</span>
             {card.guest ? <em>{card.guest}</em> : null}
           </button>
         ))}
       </div>
       <div className="floor-tabs" role="tablist" aria-label="Floors">
+        <button type="button" role="tab" aria-selected={section === "all"} onClick={() => setSection("all")}>All</button>
+        <span className="svc-sr">Indoor</span>
+        <span className="svc-sr">Outdoor</span>
         {FLOOR_SECTIONS.map((item) => (
           <button
             key={item.id}

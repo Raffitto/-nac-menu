@@ -306,7 +306,23 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       })),
     };
     try {
-      const result = await run("settleSimulatedCheck", payload, "Table updated. The payment was simulated.");
+      let result;
+      if (state.developmentDatabase) {
+        result = await run("settleSimulatedCheck", payload, "Table updated. The payment was simulated.");
+      } else {
+        result = { ok: true };
+        for (const row of payload.allocations) {
+          result = await run("pay", [selected.id, {
+            amount: row.amount,
+            tender: row.tender,
+            clientPaymentId: row.idempotencyKey,
+          }], "Table updated. The payment was simulated.");
+          if (!result?.ok) break;
+        }
+        if (result?.ok) {
+          result = await run("closeTable", selected.id, "Table updated. The payment was simulated.");
+        }
+      }
       if (!result?.ok) {
         setNotice(`Not confirmed. ${result?.reason || "The payment was not recorded."} No payment was captured.`);
         return;
@@ -381,7 +397,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   );
 
   const paidChecks = (state.bills || [])
-    .filter((row) => row.finalizedAt)
+    .filter((row) => row.finalizedAt || row.status === "paid")
     .slice()
     .sort((a, b) => String(b.finalizedAt).localeCompare(String(a.finalizedAt)))
     .slice(0, 30);
@@ -390,6 +406,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
 
   function openAdjust(kind) {
     if (!bill) return;
+    if (kind === "discount" && (bill.finalizedAt || bill.status === "paid")) return;
     setAdjust({ kind, basis: "amount", value: "" });
     setMoreOpen(false);
   }
@@ -447,11 +464,24 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
             {paidChecks.map((row) => {
               const session = paidSession(row.sessionId);
               const table = paidTable(session);
+              const total = paidAmountLabel(settledCheckFigures(row)?.total ?? row.total) || "Paid";
+              const guest = session ? guestName(state, session.guestId) : "";
+              const payments = (state.payments || []).filter((payment) => payment.billId === row.id);
               return (
                 <li key={row.id}>
                   <button type="button" onClick={() => { setSelectedId(row.sessionId); setView("bill"); }}>
-                    Table {table?.label || "—"} · {paidAmountLabel(settledCheckFigures(row)?.total ?? row.total) || "Paid"} · Paid
+                    Table {table?.label || "—"} · {total} · Paid
                   </button>
+                  {guest ? <p>Visit for {guest} · {total}</p> : null}
+                  {payments.map((payment) => {
+                    const tender = payment.tender === "cash" ? "Cash" : payment.tender === "card" ? "Card" : payment.tender === "transfer" ? "Transfer" : "Payment";
+                    const amount = paidAmountLabel(payment.amount) || "Amount unavailable";
+                    return (
+                      <p key={payment.id}>
+                        {tender} · {amount} · contract method simulated{payment.recordedAt ? "" : " · no timestamp"}
+                      </p>
+                    );
+                  })}
                 </li>
               );
             })}
@@ -486,10 +516,10 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
               <>
                 <div className="csh-tools" aria-label="Check tools">
                   <button type="button" onClick={() => openPay("part")}>Split</button>
-                  <button type="button" disabled={!bill || (!discount.permitted && role !== "cashier" && role !== "manager")} onClick={() => openAdjust("discount")}><ToolIcon d={TOOLS.discount} />Discount</button>
+                  <button type="button" disabled={!bill || Boolean(bill.finalizedAt) || bill.status === "paid" || (!discount.permitted && role !== "cashier" && role !== "manager")} onClick={() => openAdjust("discount")}><ToolIcon d={TOOLS.discount} />Discount</button>
                   <button type="button" disabled={!bill} onClick={() => openAdjust("refund")}><ToolIcon d={TOOLS.void} />Refund</button>
                   <button type="button" onClick={printCheck}><ToolIcon d={TOOLS.print} />Print</button>
-                  <button type="button" disabled={Boolean(bill?.finalizedAt)} onClick={() => openPay("balance")}>Pay</button>
+                  <button type="button" disabled={Boolean(bill?.finalizedAt) || bill?.status === "paid"} onClick={() => openPay("balance")}>Pay</button>
                   <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><ToolIcon d={TOOLS.more} />More</button>
                 </div>
                 {moreOpen && (
@@ -522,9 +552,9 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
                 </div>
                 <div className="csh-products">
                   {products.map((item) => (
-                    <button key={item.itemId || item.id} type="button" onClick={() => sendProduct(item)}>
-                      <span className="csh-photo" aria-hidden="true">{String(item.name || "?").slice(0, 1)}</span>
-                      {item.name}
+                    <button key={item.itemId || item.id} type="button" aria-label={item.name} onClick={() => sendProduct(item)}>
+                      <span className="csh-dish">{item.name}</span>
+                      <span className="csh-price">{money(item.price)}</span>
                     </button>
                   ))}
                 </div>

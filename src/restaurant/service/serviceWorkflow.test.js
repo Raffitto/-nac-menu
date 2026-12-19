@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRestaurant, saveServiceSnapshot } from "../model";
 import ServiceShell from "./ServiceShell";
 
 function role(name) {
+  const desk = screen.queryByRole("button", { name: "Desk" });
+  if (desk && desk.getAttribute("aria-expanded") === "false") fireEvent.click(desk);
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
@@ -120,7 +122,16 @@ test("an incomplete catalogue line is hidden and an unknown item cannot be sent"
     { name: "Broken", price: 5 },
     { itemId: "water", name: "Water", price: 8, modifiers: [] },
   ]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Walk in" }));
+  fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Catalogue" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add walk-in" }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
   role("Waiter");
+  const open = screen.queryByRole("button", { name: "Open dining session" });
+  if (open && !open.disabled) fireEvent.click(open);
+  const allProducts = screen.queryByRole("button", { name: "All Products" });
+  if (allProducts) fireEvent.click(allProducts);
   expect(screen.getByRole("heading", { name: "French Toast" })).toBeInTheDocument();
   expect(screen.queryByText("Broken")).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Olives" })).not.toBeInTheDocument();
@@ -173,32 +184,33 @@ test("host, waiter, kitchen, and cashier share one simulated service", async () 
   expect(screen.getByTestId("service-banner")).toHaveTextContent(/no bill was created/i);
 
   role("Cashier");
-  expect(screen.getByText("Bill requested on the waiter screen")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Open bill" }));
-  expect(screen.getByText("Bill total 63 SAR · Open")).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Payment amount"), { target: { value: "1000" } });
-  fireEvent.click(screen.getByRole("button", { name: "Pay with transfer" }));
-  expect(screen.getByTestId("service-banner")).toHaveTextContent(/payment exceeds bill/i);
-  expect(screen.getByText(/No payments yet/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
+  expect(screen.getByText("TOTAL 63 SAR")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
+  fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
+  "1000".split("").forEach((key) => fireEvent.click(screen.getByRole("button", { name: key })));
+  fireEvent.click(screen.getByRole("button", { name: "Add amount" }));
+  expect(screen.getByText(/cannot take more than the remaining amount/i)).toBeInTheDocument();
+  expect(screen.getByText(/Remaining 63.00 SAR/)).toBeInTheDocument();
 
-  fireEvent.change(screen.getByLabelText("Payment amount"), { target: { value: "30" } });
-  fireEvent.click(screen.getByRole("button", { name: "Pay with cash" }));
-  expect(screen.getByTestId("service-banner")).toHaveTextContent(/simulated/i);
-  expect(screen.getByText(/Paid 30 SAR/)).toBeInTheDocument();
-  expect(screen.getByText(/Remaining 33 SAR/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Payment amount")).toHaveValue("33");
-  fireEvent.change(screen.getByLabelText("Payment amount"), { target: { value: "33" } });
-  fireEvent.click(screen.getByRole("button", { name: "Pay with card" }));
-  expect(screen.getByText(/Paid in full/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Apply discount" })).toBeDisabled();
-  expect(screen.getByText(/not permitted to discount/i)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Split into separate bills" })).toBeDisabled();
-  expect(screen.getByText(/Separate checks are not in the service contract/i)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  fireEvent.click(screen.getByRole("button", { name: "3" }));
+  fireEvent.click(screen.getByRole("button", { name: "0" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add amount" }));
+  expect(screen.getByText(/Remaining 33.00 SAR/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cash" }));
+  fireEvent.click(screen.getByRole("button", { name: "33.00 SAR" }));
+  fireEvent.click(screen.getByRole("button", { name: "PAY" }));
+  await waitFor(() => expect(screen.getByTestId("service-banner")).toHaveTextContent(/simulated/i));
 
-  fireEvent.click(screen.getByRole("button", { name: "Close table" }));
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 12 · 63 SAR · Paid/ }));
+  expect(screen.getByRole("button", { name: "Discount" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Pay" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
   expect(screen.getByText("Visit for Layla · 63 SAR")).toBeInTheDocument();
-  expect(screen.getByText(/Cash · 30 SAR · contract method simulated/)).toBeInTheDocument();
-  expect(screen.getByText(/Card · 33 SAR · contract method simulated/)).toBeInTheDocument();
+  expect(screen.getByText(/Transfer · 30 SAR · contract method simulated/)).toBeInTheDocument();
+  expect(screen.getByText(/Cash · 33 SAR · contract method simulated/)).toBeInTheDocument();
   expect(screen.getByTestId("service-summary")).toHaveTextContent("visits 1");
   expect(screen.getByTestId("service-summary")).toHaveTextContent("paid bills 1");
   expect(screen.getByTestId("service-summary")).toHaveTextContent("open sessions 0");
@@ -239,6 +251,7 @@ test("a refresh restores the completed visit, payment, and seated count", () => 
   expect(screen.getByTestId("service-banner")).not.toHaveTextContent(/ready for the first reservation/i);
   expect(screen.getByText("None seated")).toBeInTheDocument();
   role("Cashier");
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
   expect(screen.getByText(/Cash · 16 SAR · contract method simulated/)).toBeInTheDocument();
   expect(screen.queryByText(/no timestamp/i)).not.toBeInTheDocument();
   expect(screen.getByText(/Visit for Layla · 16 SAR/)).toBeInTheDocument();

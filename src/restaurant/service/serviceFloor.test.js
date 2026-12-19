@@ -102,8 +102,8 @@ test("reception, waiter, and cashier render the same floor", () => {
   );
   const cashier = floorSignature();
 
-  expect(cashier.tables).toEqual(["12"]);
-  expect(cashier.sections).toEqual(["Indoor Right", "Outdoor Left", "Outdoor Right", "Outdoor Lagoon", "Bar Section"]);
+  expect(cashier.tables).toEqual(["12", "50"]);
+  expect(cashier.sections).toEqual(["All", "Indoor Right", "Outdoor Left", "Outdoor Right", "Outdoor Lagoon", "Bar Section"]);
   expect(cashier).toEqual(host);
   expect(cashier).toEqual(waiter);
 });

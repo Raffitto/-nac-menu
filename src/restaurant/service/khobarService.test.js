@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ServiceShell from "./ServiceShell";
 
 function role(name) {
+  const desk = screen.queryByRole("button", { name: "Desk" });
+  if (desk && desk.getAttribute("aria-expanded") === "false") fireEvent.click(desk);
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
@@ -17,7 +19,7 @@ test("a no-show stays on the reservation and does not take a table", () => {
   expect(screen.queryByRole("button", { name: "Seat on selected table" })).not.toBeInTheDocument();
 });
 
-test("table 22 is configured by a manager and then served through the bill", () => {
+test("table 22 is configured by a manager and then served through the bill", async () => {
   render(<ServiceShell />);
   expect(screen.queryByRole("button", { name: "Edit Floor Plan" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Desk access"), { target: { value: "manager" } });
@@ -69,10 +71,13 @@ test("table 22 is configured by a manager and then served through the bill", () 
   role("Waiter");
   fireEvent.click(screen.getByRole("button", { name: /^Mark served/ }));
   role("Cashier");
-  fireEvent.click(screen.getByRole("button", { name: "Open bill" }));
-  fireEvent.change(screen.getByLabelText("Payment amount"), { target: { value: "16" } });
-  fireEvent.click(screen.getByRole("button", { name: "Pay with cash" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close table" }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 22/ }));
+  fireEvent.click(screen.getByRole("button", { name: "PAY" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cash" }));
+  fireEvent.click(screen.getByRole("button", { name: "No Tip" }));
+  fireEvent.click(screen.getByRole("button", { name: "PAY" }));
+  await waitFor(() => expect(screen.getByTestId("service-banner")).toHaveTextContent(/simulated/i));
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
   expect(screen.getByText("Visit for Hana · 16 SAR")).toBeInTheDocument();
 
   role("Host");

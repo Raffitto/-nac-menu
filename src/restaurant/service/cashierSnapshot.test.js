@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import CashierWorkspace from "./CashierWorkspace";
 import { defaultLayoutDocument } from "./layoutDocument";
 import { hostTables } from "./floorLayout";
@@ -109,7 +109,7 @@ test("a snapshotted bill shows the persisted amount", () => {
   );
   openBill();
   expect(screen.getByText(/TOTAL 100 SAR/)).toBeInTheDocument();
-  expect(screen.getByText(/New/)).toBeInTheDocument();
+  expect(within(screen.getByRole("complementary", { name: "Bill ticket" })).getByText(/New/)).toBeInTheDocument();
   expect(screen.getByText("incl. VAT 15%: 13.04 SAR")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "PAY" })).toBeInTheDocument();
   expect(screen.queryByText(/Persisted total/)).not.toBeInTheDocument();

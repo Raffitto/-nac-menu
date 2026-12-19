@@ -1,17 +1,15 @@
 import React, { useEffect, useState } from "react";
 import LiveDay from "./LiveDay";
 import { devIntelligence } from "../devApi/client";
-import { guestName, statusLabel, tableStatusLabel } from "./serviceShared";
+import { guestName, statusLabel, stockQuantityLabel, tableStatusLabel } from "./serviceShared";
 import { GuestProfileEditor, MergeGuestsForm, VerifiedSeatsForm } from "./ReservationDesk";
 
 function metric(label, value) {
-  return { label, value: Number.isFinite(value) ? value : 0 };
+  return { label, value: Number.isFinite(value) ? value : null };
 }
 
 function stockAmount(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return value;
-  return String(Math.round(number * 100) / 100);
+  return stockQuantityLabel(value);
 }
 
 export default function ManagerDashboard({
@@ -113,7 +111,7 @@ export default function ManagerDashboard({
         <ul className="mgr-metrics">
           {overview.map((row) => (
             <li key={row.label}>
-              <strong>{row.value}</strong>
+              <strong>{row.value == null ? "Not recorded" : row.value}</strong>
               <span>{row.label}</span>
             </li>
           ))}
@@ -201,7 +199,7 @@ export default function ManagerDashboard({
           <ul className="mgr-list">
             <li><span>Open unpaid bills</span><strong>{unpaid.length}</strong></li>
             <li><span>Voided items on open sessions</span><strong>{cancelledOnOpen.length}</strong></li>
-            <li><span>Guest orders waiting for staff</span><strong>{state.guestOrdersPending ?? 0}</strong></li>
+            <li><span>Guest orders waiting for staff</span><strong>{Number.isFinite(state.guestOrdersPending) ? state.guestOrdersPending : "Not recorded"}</strong></li>
           </ul>
           {unpaid.length > 0 && (
             <>
