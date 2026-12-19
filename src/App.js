@@ -1300,6 +1300,7 @@ if (adminMode) {
             </div>
 
             <ContextualMenuView
+              showFerreroTeaser={publicBranchId === "khobar" && !selectedAllergens.length && !selectedDiet}
               categoryIds={displayCategoryIds}
               isManualMode={menuMode === "manual"}
               categories={categories}

@@ -12,6 +12,7 @@ import {
 } from "../lib/menuPresentation";
 import { collectHighlightedGuestItems } from "../lib/guestMenuFeatured";
 import GuestFeaturedSection from "./GuestFeaturedSection";
+import FerreroKhobarTeaser from "./FerreroKhobarTeaser";
 
 function mapSectionNavItems(sourceCategoryId, sections, isArabic) {
   return sections.map((sec) => ({
@@ -58,6 +59,7 @@ export default function ContextualMenuView({
   setActiveSection,
   onMenuTabOpen,
   loading = false,
+  showFerreroTeaser = false,
 }) {
   const categoryMeta = useMemo(
     () => Object.fromEntries(categories.map((c) => [c.id, c])),
@@ -248,6 +250,9 @@ export default function ContextualMenuView({
               }
             >
               <h3 className="section-title no-arabic-spacing">{isArabic ? sec.title.ar : sec.title.en}</h3>
+              {showFerreroTeaser && !isDrinks && !search.trim() && /^desserts?$/i.test(sec.title.en.trim()) && (
+                <FerreroKhobarTeaser isArabic={isArabic} />
+              )}
 
               {isDrinks ? (
                 <div className="drink-card-grid">

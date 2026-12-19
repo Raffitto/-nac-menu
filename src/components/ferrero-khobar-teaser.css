@@ -1,0 +1,26 @@
+.nac-ferrero-teaser {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  margin: 0 0 1rem;
+  padding: 0.85rem;
+  background: #f9f9f7;
+  color: #30484e;
+  border: 1px solid #d5cec0;
+  border-radius: 16px;
+}
+.nac-ferrero-teaser-copy { min-width: 0; }
+.nac-ferrero-teaser-copy h4 { color: inherit; font-size: clamp(1.05rem, 3vw, 1.6rem); line-height: 1.17; margin: 0.3rem 0; }
+.nac-ferrero-teaser-copy p { color: inherit; margin: 0; font-size: 0.85rem; }
+.nac-ferrero-teaser-copy .nac-ferrero-teaser-badge { font-size: 0.72rem; letter-spacing: 0.03em; font-weight: 700; }
+.nac-ferrero-teaser-play { position: relative; display: block; min-width: 0; width: 100%; padding: 0; overflow: hidden; border: 0; border-radius: 10px; cursor: pointer; background: #30484e; color: #fff; text-align: center; }
+.nac-ferrero-teaser-play:focus-visible { outline: 3px solid #30484e; outline-offset: 3px; }
+.nac-ferrero-teaser-play img { display: block; width: 100%; height: auto; object-fit: cover; }
+.nac-ferrero-teaser-play span { display: block; padding: 0.4rem; font-size: 0.75rem; }
+.nac-ferrero-teaser-player { display: block; justify-self: center; width: 100%; max-width: 200px; max-height: 60vh; border-radius: 10px; background: #14272b; }
+@media (max-width: 390px) {
+  .nac-ferrero-teaser { gap: 0.6rem; padding: 0.65rem; }
+  .nac-ferrero-teaser-play span { font-size: 0.7rem; }
+}
