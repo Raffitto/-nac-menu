@@ -1,8 +1,20 @@
 import { createClient } from "@supabase/supabase-js";
 import { nacAuthLock } from "./authLock";
 import { fetchWithDeadline } from "./fetchDeadline";
+import { assertHostedFrontendConfig } from "../restaurant/security/stagingTarget";
 
-const url = process.env.REACT_APP_SUPABASE_URL;
+const frontendConfig = assertHostedFrontendConfig({
+  REACT_APP_RESTAURANT_HOSTED: process.env.REACT_APP_RESTAURANT_HOSTED,
+  REACT_APP_SUPABASE_URL: process.env.REACT_APP_SUPABASE_URL,
+  REACT_APP_DATABASE_URL: process.env.REACT_APP_DATABASE_URL,
+  REACT_APP_RESTAURANT_DATABASE_URL: process.env.REACT_APP_RESTAURANT_DATABASE_URL,
+  REACT_APP_SUPABASE_SERVICE_ROLE: process.env.REACT_APP_SUPABASE_SERVICE_ROLE,
+  REACT_APP_SUPABASE_SERVICE_ROLE_KEY: process.env.REACT_APP_SUPABASE_SERVICE_ROLE_KEY,
+  REACT_APP_SERVICE_ROLE: process.env.REACT_APP_SERVICE_ROLE,
+  REACT_APP_SERVICE_ROLE_KEY: process.env.REACT_APP_SERVICE_ROLE_KEY,
+  REACT_APP_SUPABASE_DB_PASSWORD: process.env.REACT_APP_SUPABASE_DB_PASSWORD,
+});
+const url = frontendConfig.ok ? process.env.REACT_APP_SUPABASE_URL : "";
 const anonKey = process.env.REACT_APP_SUPABASE_ANON_KEY;
 
 if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {

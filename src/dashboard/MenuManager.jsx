@@ -42,7 +42,6 @@ import {
   fetchPlacementGroupIndex,
   deleteMenuItem,
   toggleSoldOut,
-  applyMenuItemVisibility,
   assertMenuMutation,
   sanitizeMenuItemPayload,
   fetchMenuItemById,
@@ -69,6 +68,8 @@ import {
   getMenuPublishStatus,
   MENU_PUBLISH_STAGES,
 } from "../lib/menuApi";
+import { listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
+import { setItemAllergens, updateMenuItem } from "../lib/menuApi";
 import { itemPublishBadge } from "../lib/menuPublishDiff";
 import useMenuPublishIntelligence from "./hooks/useMenuPublishIntelligence";
 import MenuPublishDiffSheet from "./menuPublish/MenuPublishDiffSheet";
@@ -94,6 +95,7 @@ import {
 import MenuItemPlacementEditor from "./MenuItemPlacementEditor";
 import MenuAddItemModal from "./MenuAddItemModal";
 import MenuPublishStatusBar from "./MenuPublishStatusBar";
+import useKeyboardInset from "./hooks/useKeyboardInset";
 import MenuManagerTooltip from "./MenuManagerTooltip";
 import {
   MenuManagerDndProvider,
@@ -432,6 +434,8 @@ function ItemVisibilityModal({
 
 export default function MenuManager() {
   const rbac = useRbac();
+  const keyboardInset = useKeyboardInset();
+  const workspaceStyle = { "--mm-keyboard-inset": `${keyboardInset}px` };
   const readOnlyMenu = !canEditMenuEngineering(rbac.profile);
   const menuBranchOptions = useMemo(
     () =>
@@ -508,6 +512,7 @@ export default function MenuManager() {
   const [orderStatus, setOrderStatus] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
+  const [touchSelectMode, setTouchSelectMode] = useState(false);
   const [publishDiffOpen, setPublishDiffOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -643,6 +648,32 @@ export default function MenuManager() {
     setPublishError("");
     setRetryPublish(null);
     setPublishInFlight(true);
+    const pending = await listMenuItemDrafts(menuBranch);
+    if (pending.error) throw pending.error;
+    for (const draft of pending.data) {
+      const { placements, ...livePayload } = draft.payload || {};
+      const applied = await updateMenuItem(draft.item_id, livePayload);
+      if (applied.error) throw applied.error;
+      if (placements) {
+        await updateMenuItemPlacements({
+          itemId: draft.item_id,
+          contentPayload: livePayload,
+          primarySectionId: placements.primarySectionId,
+          extraPlacements: placements.extraPlacements || [],
+          removePlacementItemIds: placements.removePlacementItemIds || [],
+          syncLinked: Boolean(placements.syncLinked),
+          placementGroupId: placements.placementGroupId || null,
+          allergenIds: draft.allergen_ids,
+          addonIds: [],
+        });
+      }
+      if (Array.isArray(draft.allergen_ids)) {
+        const allergens = await setItemAllergens(draft.item_id, draft.allergen_ids);
+        if (allergens.error) throw allergens.error;
+      }
+      const cleared = await supabase.from("menu_item_drafts").delete().eq("item_id", draft.item_id);
+      if (cleared.error) throw cleared.error;
+    }
     const result = await publishAndVerifyMenuBranch({
       branchId: menuBranch,
       changeSummary,
@@ -820,6 +851,11 @@ export default function MenuManager() {
           .order("sort_order");
         if (itemErr) throw itemErr;
         items = itemData || [];
+        const drafts = await listMenuItemDrafts(menuBranch);
+        if (!drafts.error && drafts.data.length) {
+          const byId = Object.fromEntries(drafts.data.map((row) => [row.item_id, row]));
+          items = items.map((item) => overlayMenuDraft(item, byId[item.id]));
+        }
       }
       if (requestId !== menuLoadRequestRef.current) return;
 
@@ -1395,6 +1431,8 @@ export default function MenuManager() {
     const secRow = sectionsCatalog.find((s) => s.id === record.section_id);
     const categoryId = secRow?.category_id || record.category_id || selectedCatId || "";
 
+    const draftRead = await readMenuItemDraft(record.id);
+    if (draftRead.data) record = overlayMenuDraft(record, draftRead.data);
     setEditorMode("edit");
     setEditingItem({
       name_en: record.name_en || "",
@@ -1426,7 +1464,7 @@ export default function MenuManager() {
       linkedAddonIds = (record.add_ons || []).map((a) => a.id || a);
       linkedAllergenIds = (record.allergens || []).map((a) => a.id || a);
     }
-    setItemAllergenIds(linkedAllergenIds);
+    setItemAllergenIds(Array.isArray(record.draftAllergenIds) ? record.draftAllergenIds : linkedAllergenIds);
     setItemAddOnIds(linkedAddonIds);
     setImageFile(null);
     setImagePreview(record.image || "");
@@ -1529,21 +1567,37 @@ export default function MenuManager() {
         itemId = result.data?.id;
         if (!itemId) throw new Error("Create succeeded but no item id returned");
       } else {
-        const isLinked = Boolean(placementGroupId || extraPlacements.length > 0);
-        await updateMenuItemPlacements({
+        const draftSave = await saveMenuItemDraft({
           itemId: editingItemId,
-          contentPayload,
-          primarySectionId: primaryPlacement.section_id,
-          extraPlacements: extraPlacements.map((p) => ({
-            itemId: p.itemId || null,
-            sectionId: p.section_id,
-          })),
-          removePlacementItemIds: removedPlacementIds,
-          syncLinked: isLinked,
-          placementGroupId,
+          branchId: menuBranch,
+          payload: {
+            ...contentPayload,
+            placements: {
+              primarySectionId: primaryPlacement.section_id,
+              extraSectionIds,
+              extraPlacements: extraPlacements.map((p) => ({
+                itemId: p.itemId || null,
+                sectionId: p.section_id,
+              })),
+              removePlacementItemIds: removedPlacementIds,
+              placementGroupId,
+              syncLinked: Boolean(placementGroupId || extraPlacements.length > 0),
+            },
+          },
           allergenIds: itemAllergenIds,
-          addonIds: itemAddOnIds,
         });
+        if (draftSave.error) throw draftSave.error;
+        const publishedAt = Date.now();
+        await noteDraftChanged();
+        setToast({
+          message: `✓ Draft saved. Guests still see the published item. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
+          type: "success",
+        });
+        setEditorOpen(false);
+        setEditorBaseline(null);
+        resetPlacementEditor();
+        await loadMenuForCategory(selectedCatId);
+        return;
       }
 
       const { data: verified, error: verifyErr } = await fetchMenuItemById(itemId);
@@ -1594,10 +1648,17 @@ export default function MenuManager() {
   const handleToggleSoldOut = useCallback(async (item) => {
     const newVal = !item.sold_out;
     try {
-      assertMenuMutation(await toggleSoldOut(item.id, newVal), "toggleSoldOut");
-      const { data: verified } = await fetchMenuItemById(item.id);
-      if (verified && Boolean(verified.sold_out) !== newVal) {
-        throw new Error("Sold out did not persist");
+      const draftSave = await saveMenuItemDraft({
+        itemId: item.id,
+        branchId: menuBranch,
+        payload: { sold_out: newVal },
+        allergenIds: item.draftAllergenIds,
+      });
+      if (draftSave.error) throw draftSave.error;
+      assertMenuMutation({ error: null }, "toggleSoldOut");
+      const verifiedDraft = await readMenuItemDraft(item.id);
+      if (!verifiedDraft.data || Boolean(verifiedDraft.data.payload?.sold_out) !== newVal) {
+        throw new Error("Sold out draft did not persist");
       }
       await noteDraftChanged();
       showToast(
@@ -1631,18 +1692,24 @@ export default function MenuManager() {
     setVisibilityLoading(true);
     try {
       const patch = resolveVisibilityPatch(visibilityForm);
-      assertMenuMutation(
-        await applyMenuItemVisibility(visibilityTarget.id, patch),
-        "applyMenuItemVisibility",
-      );
-      const { data: verified, error: verifyErr } = await fetchMenuItemById(visibilityTarget.id);
-      if (verifyErr) throw verifyErr;
-      if (Boolean(verified.sold_out) !== patch.sold_out) {
-        throw new Error("Sold out did not persist");
+      const draftSave = await saveMenuItemDraft({
+        itemId: visibilityTarget.id,
+        branchId: menuBranch,
+        payload: patch,
+        allergenIds: visibilityTarget.draftAllergenIds,
+      });
+      if (draftSave.error) throw draftSave.error;
+      const verifiedDraft = await readMenuItemDraft(visibilityTarget.id);
+      if (
+        !verifiedDraft.data
+        || Boolean(verifiedDraft.data.payload?.sold_out) !== Boolean(patch.sold_out)
+        || Boolean(verifiedDraft.data.payload?.active) !== Boolean(patch.active)
+      ) {
+        throw new Error("Visibility draft did not persist");
       }
       await noteDraftChanged();
       setVisibilityTarget(null);
-      showToast(guestMenuSuccessMessage("Visibility saved. Publish when ready."));
+      showToast(guestMenuSuccessMessage("Visibility saved as a draft. Guests still see the published item."));
       await loadMenuForCategory(selectedCatId);
     } catch (e) {
       showToast(friendlyActionErrorMessage(e, "Could not update visibility. Please try again."), "error");
@@ -1650,7 +1717,7 @@ export default function MenuManager() {
     } finally {
       setVisibilityLoading(false);
     }
-  }, [visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  }, [visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, menuBranch]);
 
   const handleDuplicateItem = useCallback(async (item, e) => {
     e.stopPropagation();
@@ -2033,7 +2100,12 @@ export default function MenuManager() {
     try {
       setOrderStatus("saving");
       for (const id of ids) {
-        assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
+        const draftSave = await saveMenuItemDraft({
+          itemId: id,
+          branchId: menuBranch,
+          payload: patch,
+        });
+        if (draftSave.error) throw draftSave.error;
       }
       await noteDraftChanged();
       await loadMenuForCategory(selectedCatId);
@@ -2046,14 +2118,16 @@ export default function MenuManager() {
           for (const section of before) {
             for (const item of section.items || []) {
               if (!ids.includes(item.id)) continue;
-              assertMenuMutation(
-                await applyMenuItemVisibility(item.id, {
+              const restored = await saveMenuItemDraft({
+                itemId: item.id,
+                branchId: menuBranch,
+                payload: {
                   active: item.active !== false,
                   hidden_until: item.hidden_until ?? null,
                   sold_out: Boolean(item.sold_out),
-                }),
-                "applyMenuItemVisibility",
-              );
+                },
+              });
+              if (restored.error) throw restored.error;
             }
           }
           await noteDraftChanged();
@@ -2061,7 +2135,12 @@ export default function MenuManager() {
         },
         redo: async () => {
           for (const id of ids) {
-            assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
+            const redone = await saveMenuItemDraft({
+              itemId: id,
+              branchId: menuBranch,
+              payload: patch,
+            });
+            if (redone.error) throw redone.error;
           }
           await noteDraftChanged();
           await loadMenuForCategory(selectedCatId);
@@ -2072,7 +2151,7 @@ export default function MenuManager() {
       showToast(friendlyActionErrorMessage(error, "Bulk update failed"), "error");
       await loadMenuForCategory(selectedCatId);
     }
-  }, [menuData, readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged]);
+  }, [menuData, readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged, menuBranch]);
 
   const applyBulkSoldOut = useCallback(async (ids, soldOut) => {
     if (!ids.length || readOnlyMenu) return;
@@ -2531,7 +2610,7 @@ export default function MenuManager() {
 
   if (loading) {
     return (
-      <div className="mm">
+      <div className="mm" data-testid="menu-manager-workspace" style={workspaceStyle}>
         <div className="mm-bg-glow" />
         <div className="mm-sidebar">
           <div className="mm-sidebar-header">
@@ -2564,7 +2643,11 @@ export default function MenuManager() {
   }
 
   return (
-    <div className={`mm ${commandDockVisible ? "has-command-dock" : ""} ${previewOpen ? "has-publish-preview" : ""}`}>
+    <div
+      className={`mm ${commandDockVisible ? "has-command-dock" : ""} ${previewOpen ? "has-publish-preview" : ""}`}
+      data-testid="menu-manager-workspace"
+      style={workspaceStyle}
+    >
       <div className="mm-top-shell">
         <MenuPublishStatusBar
           state={publishBarState}
@@ -2825,7 +2908,7 @@ export default function MenuManager() {
           <div className="mm-topbar-row">
             <div>
               <h2 className="mm-topbar-title">
-                {selectedCategory ? selectedCategory.name_en : "Menu"}
+                {selectedCategory ? selectedCategory.name_en : "Menu Manager"}
               </h2>
               <p className="mm-topbar-subtitle">
                 {selectedCategory
@@ -2841,6 +2924,30 @@ export default function MenuManager() {
                   <span className="mm-order-status"> · Clear filters to drag cards</span>
                 )}
               </p>
+            </div>
+            <div className="mm-touch-select-bar" data-testid="menu-touch-select-bar">
+              <button
+                type="button"
+                className="mm-btn mm-btn-secondary"
+                data-testid="menu-touch-select"
+                onClick={() => setTouchSelectMode(true)}
+              >
+                Select
+              </button>
+              <span data-testid="menu-touch-select-count" aria-live="polite">
+                {selectionApi.count} selected
+              </span>
+              <button
+                type="button"
+                className="mm-btn mm-btn-secondary"
+                data-testid="menu-touch-select-done"
+                onClick={() => {
+                  selectionApi.clear();
+                  setTouchSelectMode(false);
+                }}
+              >
+                Done
+              </button>
             </div>
             <div className="mm-tab-bar">
               <button
@@ -3137,12 +3244,31 @@ export default function MenuManager() {
                                   sectionId={section.id}
                                   dndEnabled={dndEnabled}
                                   selected={selectionApi.isSelected(item.id)}
+                                  touchSelect={coarsePointer}
+                                  selectionMode={touchSelectMode || selectionApi.count > 0}
                                   className={guestHidden ? "inactive" : ""}
                                   label={item.name_en || "Menu item"}
                                   onOpen={() => openEditItem(item)}
                                   onSelectClick={(event) => {
                                     event.stopPropagation();
                                     selectionApi.handleItemPointerSelect(event, item.id, filteredSections);
+                                  }}
+                                  onLongPressSelect={() => {
+                                    setTouchSelectMode(true);
+                                    selectionApi.setSelection((prev) => {
+                                      const selectedIds = [...(prev.selectedIds || [])];
+                                      const index = selectedIds.indexOf(item.id);
+                                      if (index >= 0 && (touchSelectMode || selectedIds.length > 0)) {
+                                        selectedIds.splice(index, 1);
+                                      } else if (index < 0) {
+                                        selectedIds.push(item.id);
+                                      }
+                                      return {
+                                        selectedIds,
+                                        anchorId: item.id,
+                                        focusId: item.id,
+                                      };
+                                    });
                                   }}
                                   onContextMenu={(event) => {
                                     event.preventDefault();
@@ -3833,7 +3959,7 @@ export default function MenuManager() {
 
               <div className="mm-editor-footer">
                 <p className="mm-editor-save-note" data-testid="editor-save-note">
-                  Saving updates the guest menu for this branch.
+                  Saving keeps a draft. Guests do not see it until you publish.
                 </p>
                 <div className="mm-editor-footer-actions">
                 <button className="mm-btn mm-btn-secondary" onClick={closeEditor}>
@@ -3843,7 +3969,7 @@ export default function MenuManager() {
                   className={`mm-btn mm-btn-primary${editorDirty ? " mm-btn-emphasis" : ""}`}
                   onClick={handleSaveItem}
                   disabled={saving}
-                  aria-label={editorMode === "create" ? "Add item to guest menu" : "Save item to guest menu"}
+                  aria-label={editorMode === "create" ? "Save draft item" : "Save draft"}
                   data-testid="save-menu-item-button"
                 >
                   {saving ? (
@@ -3851,7 +3977,7 @@ export default function MenuManager() {
                   ) : (
                     <Check size={15} />
                   )}
-                  {saving ? "Saving…" : editorMode === "create" ? "Add to guest menu" : "Save to guest menu"}
+                  {saving ? "Saving…" : "Save draft"}
                 </button>
                 </div>
               </div>
@@ -3934,7 +4060,10 @@ export default function MenuManager() {
         soldOutMode={selectionAggregates.soldOutMode}
         soldOutLabel={selectionAggregates.soldOutLabel}
         readOnly={readOnlyMenu}
-        onClear={selectionApi.clear}
+        onClear={() => {
+          selectionApi.clear();
+          setTouchSelectMode(false);
+        }}
         onMove={() => setMoveSheetOpen(true)}
         onVisibilityAction={runPrimaryVisibilityAction}
         onHide={hideSelected}

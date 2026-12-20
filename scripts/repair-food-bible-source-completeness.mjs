@@ -7,7 +7,6 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 import { parseFoodBiblePdfExtract, sourceIngredientKey } from "../src/inventory/foodBibleSourceCardParser.js";
@@ -17,9 +16,11 @@ import {
   resolveSourceLine,
 } from "../src/inventory/foodBibleSourceRepair.js";
 
-const require = createRequire(import.meta.url);
-const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
-pdfjs.GlobalWorkerOptions.workerSrc = require.resolve("pdfjs-dist/legacy/build/pdf.worker.js");
+let pdfjsPromise;
+function loadPdfjs() {
+  pdfjsPromise ||= import("pdfjs-dist/legacy/build/pdf.mjs");
+  return pdfjsPromise;
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RAW = path.join(root, "tmp/food-bible-2026-08-20/raw");
@@ -108,7 +109,8 @@ function rgbFromPdfImage(img) {
 
 async function pageImages(pdfPath, pageNumber) {
   const data = new Uint8Array(fs.readFileSync(pdfPath));
-  const doc = await pdfjs.getDocument({ data, verbosity: 0 }).promise;
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({ data, verbosity: 0, disableWorker: true, isEvalSupported: false }).promise;
   if (pageNumber < 1 || pageNumber > doc.numPages) return [];
   const page = await doc.getPage(pageNumber);
   const ops = await page.getOperatorList();

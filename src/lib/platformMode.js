@@ -1,5 +1,7 @@
 /** Deployment platform mode — public guest menu vs internal NAC OS admin site. */
 
+import { readRecoveryCallback } from "./passwordRecovery";
+
 export const PLATFORM_MODES = {
   PUBLIC: "public",
   ADMIN: "admin",
@@ -26,18 +28,25 @@ export function isPublicPlatformMode() {
   return !isAdminPlatformMode();
 }
 
+function isRecoveryCallback(location) {
+  const callback = readRecoveryCallback(location);
+  return callback.isRecovery || callback.expired;
+}
+
 /**
  * Resolve which root experience to mount. Special routes take priority over platform mode.
  * Review QR detection is unchanged — callers pass the same flag as index.js.
  */
 export function resolveRootAppKind({
   pathname = "/",
+  search = "",
+  hash = "",
   isReviewQr = false,
   platformMode = getPlatformMode(),
 } = {}) {
   const path = String(pathname || "/").replace(/\/$/, "") || "/";
 
-  if (path === "/reset-password") return "reset-password";
+  if (path === "/reset-password" || isRecoveryCallback({ search, hash })) return "reset-password";
   if (path === "/leaderboard") return "leaderboard";
   if (isReviewQr) return "review";
   if (path === "/inventory") return "inventory";

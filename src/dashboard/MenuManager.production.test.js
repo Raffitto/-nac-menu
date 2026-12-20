@@ -86,6 +86,7 @@ describe("MenuManager production layout and loading contract", () => {
 
   test("save path preserves existing placement API and publish workflow", () => {
     expect(componentSource).toContain("createMenuItemPlacements({");
+    expect(componentSource).toContain("saveMenuItemDraft({");
     expect(componentSource).toContain("updateMenuItemPlacements({");
     expect(componentSource).toContain("publishCurrentMenu(");
     expect(componentSource).toContain("removePlacementItemIds: removedPlacementIds");
@@ -119,5 +120,26 @@ describe("MenuManager production layout and loading contract", () => {
     expect(componentSource).toContain("noteDraftChanged");
     expect(componentSource).toContain("addExistingItemsToSection");
     expect(componentSource).toContain("They remain hidden until activated.");
+  });
+
+  test("visibility changes stay in drafts until a confirmed publish", () => {
+    expect(componentSource).toContain("saveMenuItemDraft({");
+    const visibilitySave = componentSource.slice(
+      componentSource.indexOf("const handleSaveVisibility"),
+      componentSource.indexOf("const handleDuplicateItem"),
+    );
+    expect(visibilitySave).toContain("saveMenuItemDraft");
+    expect(visibilitySave).not.toContain("applyMenuItemVisibility");
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-editor-footer/);
+  });
+
+  test("iPhone Menu Manager uses one-column cards and keeps Save above the keyboard", () => {
+    expect(componentSource).toContain("useKeyboardInset");
+    expect(componentSource).toContain("--mm-keyboard-inset");
+    expect(componentSource).toContain('data-testid="menu-manager-workspace"');
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-item-grid[\s\S]*grid-template-columns:\s*1fr/);
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-item-card-name[\s\S]*white-space:\s*normal/);
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*--mm-keyboard-inset/);
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*overflow-x:\s*hidden/);
   });
 });

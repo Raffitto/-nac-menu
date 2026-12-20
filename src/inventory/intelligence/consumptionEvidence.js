@@ -1,4 +1,4 @@
-import { divideDecimal, multiplyDecimal, normalizeMeasurementUnit } from "../inventoryIntelligence";
+import { compareDecimal, divideDecimal, multiplyDecimal, normalizeMeasurementUnit } from "../inventoryIntelligence";
 import { summarizeIngredientConsumptionWithTruth } from "../truth/ingredientConsumption";
 import {
   addIsoDays,
@@ -145,7 +145,13 @@ export function saleCountsAsSold(row) {
 }
 
 export function scaleStoredRecipeQuantity(soldQuantity, outputQuantity, canonicalQuantity) {
-  return multiplyDecimal(String(soldQuantity), divideDecimal(String(canonicalQuantity), String(outputQuantity || "1")));
+  if (outputQuantity == null || String(outputQuantity).trim() === "" || compareDecimal(String(outputQuantity), "0") <= 0) {
+    throw new Error("Recipe output quantity must be positive");
+  }
+  if (compareDecimal(String(soldQuantity), "0") < 0 || compareDecimal(String(canonicalQuantity), "0") < 0) {
+    throw new Error("Recipe scaling quantities cannot be negative");
+  }
+  return multiplyDecimal(String(soldQuantity), divideDecimal(String(canonicalQuantity), String(outputQuantity)));
 }
 
 /**

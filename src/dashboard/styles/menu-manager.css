@@ -686,21 +686,43 @@
   cursor: grabbing;
 }
 
+.mm-item-card {
+  touch-action: manipulation;
+}
+
+.mm-item-drag-handle,
 .mm-item-drag-hint {
   position: absolute;
   top: 10px;
   right: 10px;
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
+  color: rgba(249,249,247,0.72);
+  background: rgba(0,0,0,0.18);
+  touch-action: none;
+}
+
+.mm-item-drag-hint {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
   color: rgba(249,249,247,0.28);
   background: rgba(0,0,0,0.12);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.15s ease;
+}
+
+.mm-touch-select-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .mm-item-card--sortable:hover .mm-item-drag-hint,
@@ -3446,4 +3468,61 @@
   .mm-content.has-command-dock {
     padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
   }
+}
+
+@media (max-width: 768px) {
+  .mm, .mm-main, .mm-topbar, .mm-editor { max-width: 100vw; overflow-x: hidden; }
+  .mm {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+    color: #1d2c30;
+    background: #f9f9f7;
+  }
+  .mm-body { flex-direction: column; overflow: visible; }
+  .mm-sidebar, .mm-sidebar.is-collapsed { width: 100%; min-width: 0; height: auto; }
+  .mm-search-bar, .mm-filter-pills, .mm-topbar-row { flex-wrap: wrap; width: 100%; }
+  .mm-search-input, .mm-field-input, .mm-btn, .mm-tab, .mm-filter-pill { min-height: 44px; font-size: 16px; }
+  .mm-topbar-title, .mm-item-name, .mm-field-label { color: #1d2c30; }
+  .mm-item-grid { grid-template-columns: 1fr; }
+  .mm-item-card {
+    background: #fff;
+    border-color: #e4e0d8;
+    color: #1d2c30;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  .mm-item-card-name {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+    color: #1d2c30;
+    font-size: 17px;
+  }
+  .mm-item-card-price { color: #30484e; }
+  .mm-item-card-img-wrap { height: 168px; background: #f3f0ea; }
+  .mm-item-drag-handle {
+    color: #30484e;
+    background: #f3f0ea;
+  }
+  .mm-touch-select-bar .mm-btn { min-height: 44px; }
+  .mm-editor {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: auto;
+    background: #fff;
+    color: #1d2c30;
+    padding-bottom: var(--mm-keyboard-inset, 0px);
+  }
+  .mm-editor-footer {
+    position: sticky;
+    bottom: 0;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom) + var(--mm-keyboard-inset, 0px));
+    background: #fff;
+  }
+  .mm-publish-bar { flex-wrap: wrap; }
+  .mm-bg-glow { display: none; }
+  .mm-topbar-title { font-size: 20px; }
 }

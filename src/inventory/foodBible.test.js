@@ -2,12 +2,14 @@ import {
   CATALOGUE_SCOPES,
   READINESS,
   buildFoodBibleSummary,
+  computeCanonicalLine,
   dedupeMenuItems,
   deriveRecipeReadiness,
   detectRecipeCycle,
   duplicateLineWarning,
   filterFoodBibleRows,
   findRecipeForMenuIdentity,
+  foodBibleCostCell,
   guestMenuStatus,
   isVerificationFixture,
   menuIdentityKey,
@@ -427,5 +429,46 @@ describe("foodBible helpers", () => {
     expect(requiresKitchenRecipe({ name: "Watermelon & Cucumber", categoryName: "Starters" })).toBe(true);
     expect(requiresKitchenRecipe({ name: "Big NAC", categoryName: "Burgers" })).toBe(true);
     expect(isVerificationFixture("[TEMP VERIFY] recipe")).toBe(true);
+  });
+
+  test("foodBibleCostCell and computeCanonicalLine reject non-finite, negative, and invalid waste values", () => {
+    expect(foodBibleCostCell({ cost: { costPerSoldPortion: 0, profitabilityAvailable: true } })).toEqual({
+      trust: null,
+      portion: 0,
+      label: "Costed",
+    });
+    expect(foodBibleCostCell({ cost: { costPerSoldPortion: -1, profitabilityAvailable: true } })).toEqual({
+      trust: "Not costed",
+      portion: null,
+      label: "Missing cost",
+    });
+    expect(foodBibleCostCell({ cost: { costPerSoldPortion: Number.NaN, profitabilityAvailable: true } })).toEqual({
+      trust: "Not costed",
+      portion: null,
+      label: "Missing cost",
+    });
+    expect(foodBibleCostCell({ cost: { costPerSoldPortion: Infinity, profitabilityAvailable: true } })).toEqual({
+      trust: "Not costed",
+      portion: null,
+      label: "Missing cost",
+    });
+    expect(foodBibleCostCell({ cost: { costPerSoldPortion: null, profitabilityAvailable: true } })).toEqual({
+      trust: "Not costed",
+      portion: null,
+      label: "Missing cost",
+    });
+
+    expect(() => computeCanonicalLine(
+      { quantity: "0", unit: "g" },
+      { baseInventoryUnit: "gram" },
+    )).toThrow();
+    expect(() => computeCanonicalLine(
+      { quantity: "10", unit: "g", wastePercentage: 100 },
+      { baseInventoryUnit: "gram" },
+    )).toThrow();
+    expect(() => computeCanonicalLine(
+      { quantity: "10", unit: "g", wastePercentage: -5 },
+      { baseInventoryUnit: "gram" },
+    )).toThrow();
   });
 });

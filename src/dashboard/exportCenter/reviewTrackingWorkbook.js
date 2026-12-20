@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import { buildXlsxBuffer } from "../../platform/spreadsheet/excelWorkbook";
 import { canonicalStaffName, isManagerRole, isWaiterRole } from "../config/staffRoles";
 import { eachIsoDateInclusive } from "./dateRange";
 
@@ -66,7 +66,7 @@ export function buildReviewTrackingGrid(entries = [], { from, to } = {}) {
   return { dates, rows, dailyTotals };
 }
 
-export function buildReviewTrackingWorkbookBuffer(entries, { from, to, branch = "khobar" } = {}) {
+export async function buildReviewTrackingWorkbookBuffer(entries, { from, to, branch = "khobar" } = {}) {
   const grid = buildReviewTrackingGrid(entries, { from, to });
   const header = ["Staff", ...grid.dates, "Period total"];
   const aoa = [
@@ -76,7 +76,5 @@ export function buildReviewTrackingWorkbookBuffer(entries, { from, to, branch = 
     ...grid.rows.map((r) => [r.staff, ...grid.dates.map((d) => r[d]), r.total]),
     [grid.dailyTotals.staff, ...grid.dates.map((d) => grid.dailyTotals[d]), grid.dailyTotals.total],
   ];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Review Tracking");
-  return XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  return buildXlsxBuffer([{ name: "Review Tracking", aoa }]);
 }

@@ -140,6 +140,63 @@ body {
   transition: padding 180ms ease;
 }
 
+.admin-restaurant-pane {
+  min-height: 0;
+  overflow: auto;
+}
+
+.admin-restaurant-pane .svc {
+  min-height: 100%;
+}
+
+.admin-shell--restaurant-workspace {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.admin-shell--restaurant-workspace .admin-content {
+  padding: 0;
+  min-width: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.admin-shell--restaurant-workspace .admin-restaurant-pane,
+.admin-shell--restaurant-workspace .admin-keepalive-pane {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.admin-shell--restaurant-workspace .svc:has(.desk) {
+  height: 100%;
+}
+
+.admin-shell--restaurant-workspace .desk-body {
+  grid-template-columns: minmax(280px, 340px) 8px minmax(0, 1fr);
+  overflow: auto;
+}
+
+.admin-shell--restaurant-workspace .desk-floor > .kh-floor-wrap {
+  flex: 1 1 auto;
+  min-height: 240px;
+}
+
+.admin-shell--restaurant-workspace .desk {
+  overflow: auto;
+}
+
+.admin-shell--restaurant-workspace .desk-floor .kh-viewport {
+  min-height: 240px;
+  height: 100%;
+  flex: 1;
+}
+
+.admin-shell--restaurant-workspace .desk-floor-tools {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .admin-sidebar,
   .admin-content {
@@ -1753,4 +1810,30 @@ body {
   .admin-shell.admin-shell--menu-page .admin-keepalive-pane {
     min-height: 0;
   }
+}
+
+@media (max-width: 768px) {
+  .admin-shell.admin-shell--menu-page .admin-sidebar { display: none; }
+}
+
+.nac-mobile-staff {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #f9f9f7;
+  border-bottom: 1px solid #e4e0d8;
+}
+.nac-mobile-staff button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #d9d3c8;
+  background: #fff;
+  color: #30484e;
+  font-weight: 650;
+}
+.nac-mobile-staff button[aria-current="page"] {
+  background: #30484e;
+  border-color: #30484e;
+  color: #f9f9f7;
 }

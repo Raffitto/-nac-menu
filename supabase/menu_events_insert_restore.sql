@@ -19,18 +19,8 @@ alter table if exists public.menu_events enable row level security;
 drop policy if exists "anon_insert_menu_events" on public.menu_events;
 drop policy if exists "authenticated_select_menu_events" on public.menu_events;
 drop policy if exists "menu_events_insert_anon_authenticated" on public.menu_events;
-
-create policy "menu_events_insert_anon_authenticated"
-  on public.menu_events
-  for insert
-  to anon, authenticated
-  with check (true);
-
-create policy "authenticated_select_menu_events"
-  on public.menu_events
-  for select
-  to authenticated
-  using (true);
+-- Branch isolation stays with phase630 and phase632. This file does not
+-- recreate USING (true) or WITH CHECK (true).
 
 -- -----------------------------------------------------------------------------
 -- Table privileges — anon INSERT only; authenticated SELECT + INSERT

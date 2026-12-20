@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { AlertCircle, Lock, WifiOff } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
+import { restaurantApiBase } from "../../restaurant/devApi/endpoint";
+import { AUTH_STORAGE_KEY } from "../../lib/platformAuth";
 import { beginGuardedAction, endGuardedAction } from "../../lib/nacActionGuard";
 import {
   formatSupabaseSetupMessage,
@@ -23,6 +25,7 @@ export default function NacAnalyticsSignIn({
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
   const [offline, setOffline] = useState(isBrowserOffline());
@@ -39,10 +42,45 @@ export default function NacAnalyticsSignIn({
   }, []);
 
   const configured = isSupabaseConfigured();
+  const localBridge = !configured
+    && process.env.NODE_ENV !== "production"
+    && typeof window !== "undefined"
+    && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    if (!supabase || offline) return;
+    if (offline) return;
+    if (localBridge) {
+      if (!beginGuardedAction({ id: "sign-in", scope: "global", label: "Signing in…" })) return;
+      setLoginError("");
+      setLoginLoading(true);
+      try {
+        const response = await fetch(`${restaurantApiBase()}/management/session`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password, mfaCode, branchId: "khobar" }),
+        });
+        const body = await response.json();
+        if (!response.ok || !body?.access_token) {
+          setLoginError(mapAuthError(body?.reason || "sign_in_failed"));
+          return;
+        }
+        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
+          access_token: body.access_token,
+          expires_at: body.expires_at,
+          user: body.user,
+        }));
+        window.sessionStorage.setItem("nac-restaurant-branch", body.branchId || "khobar");
+        window.dispatchEvent(new Event("nac-platform-session"));
+      } catch (error) {
+        setLoginError(mapAuthError(error?.message));
+      } finally {
+        endGuardedAction("sign-in");
+        setLoginLoading(false);
+      }
+      return;
+    }
+    if (!supabase) return;
     if (!beginGuardedAction({ id: "sign-in", scope: "global", label: "Signing in…" })) return;
     setLoginError("");
     setLoginLoading(true);
@@ -79,7 +117,7 @@ export default function NacAnalyticsSignIn({
     );
   }
 
-  if (!configured) {
+  if (!configured && !localBridge) {
     return (
       <div className="nac-an relative min-h-100vh">
         <div className="nac-an__bg" />
@@ -167,6 +205,21 @@ export default function NacAnalyticsSignIn({
                 disabled={offline}
               />
             </div>
+            {localBridge ? (
+              <div>
+                <label className="text-xs text-white/50 mb-2 block">Authenticator code</label>
+                <input
+                  className="nac-an__input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  placeholder="6-digit code"
+                  required
+                  disabled={offline}
+                />
+              </div>
+            ) : null}
 
             <AnimatePresence>
               {loginError && (

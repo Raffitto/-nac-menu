@@ -1,0 +1,63 @@
+.guest-checkout {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
+  color: #243033;
+}
+
+.guest-checkout-bar,
+.guest-sheet button,
+.guest-sheet input,
+.guest-sheet select {
+  min-height: 44px;
+  font: inherit;
+}
+
+.guest-checkout-bar {
+  width: min(720px, calc(100% - 24px));
+  margin: 0 auto 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 18px;
+  background: var(--nac-teal, #1e4a38);
+  color: white;
+}
+
+.guest-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  max-height: 86vh;
+  overflow: auto;
+  background: #f7f4ee;
+  border-radius: 28px 28px 0 0;
+  padding: 22px 18px 28px;
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.18);
+}
+
+.guest-sheet form,
+.guest-sheet label {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.guest-consent {
+  grid-template-columns: 24px 1fr;
+  align-items: center;
+}
+
+.guest-primary {
+  background: var(--nac-teal, #1e4a38);
+  color: white;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 16px;
+}
+
+.guest-close {
+  border: 0;
+  background: transparent;
+}

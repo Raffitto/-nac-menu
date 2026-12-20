@@ -176,11 +176,12 @@ describe("Google Drive Company Knowledge ingestion", () => {
     expect(driveHelper).toMatch(/Google Slides ingestion is not supported yet/);
   });
 
-  test("Drive DOCX extraction prefers Mammoth buffer for Deno Edge", () => {
+  test("Drive DOCX extraction refuses XML entities and does not load mammoth", () => {
     expect(driveHelper).toMatch(/extension === "docx"/);
-    expect(driveHelper).toMatch(/mammoth\.extractRawText\(\{ buffer: bytes \}\)/);
-    expect(driveHelper).toMatch(/arrayBuffer: bytes\.buffer/);
-    expect(driveHelper).toMatch(/Could not find file in options/);
+    expect(driveHelper).toMatch(/npm:jszip@3.10.1/);
+    expect(driveHelper).toMatch(/docx_entities_refused/);
+    expect(driveHelper).not.toMatch(/mammoth/);
+    expect(driveHelper).toMatch(/npm:pdfjs-dist@4.10.38/);
   });
 
   test("unchanged Drive files are skipped and changed files version/reindex", () => {

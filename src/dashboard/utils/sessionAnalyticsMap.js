@@ -11,6 +11,12 @@ import { hourlyChartRows } from "./hourlyBucketLabels";
 import { rangeToHours } from "./rangeState";
 import { enrichByEventTypeCanonical } from "../../lib/menuEventTypes";
 
+function publishedCount(source, key) {
+  if (!source || !Object.prototype.hasOwnProperty.call(source, key) || source[key] == null) return null;
+  const count = Number(source[key]);
+  return Number.isFinite(count) ? count : null;
+}
+
 const CATEGORY_NAMES = {
   brunch: "Brunch",
   daytime: "Daytime",
@@ -78,12 +84,13 @@ export function mapBiToSessionAggregates(bi, options = {}) {
     drinks_vs_food_pct: bi.drinks_vs_food_pct ?? 0,
     scroll_depth_events: Number(byType.scroll_depth) || 0,
     time_spent_events: Number(byType.time_spent) || 0,
-    bounce_sessions: Number(bi.bounce_sessions) || 0,
-    deep_sessions: Number(bi.deep_sessions) || 0,
-    avg_time_spent: Number(bi.avg_time_spent) || 0,
-    avg_items_per_session: Number(bi.avg_items_per_session) || 0,
-    returning_sessions: Number(bi.returning_sessions) || 0,
-    today_qr_sessions: Number(byType.qr_session_start) || 0,
+    bounce_sessions: publishedCount(bi, "bounce_sessions"),
+    deep_sessions: publishedCount(bi, "deep_sessions"),
+    avg_time_spent: publishedCount(bi, "avg_time_spent"),
+    avg_items_per_session: publishedCount(bi, "avg_items_per_session"),
+    returning_sessions: publishedCount(bi, "returning_sessions"),
+    today_unique_sessions: publishedCount(bi, "today_unique_sessions"),
+    today_qr_sessions: publishedCount(bi, "today_qr_sessions"),
     modal_engagement_events: Number(byType.item_open) || 0,
     funnel: bi.funnel || {},
     session_quality: bi.session_quality || {},

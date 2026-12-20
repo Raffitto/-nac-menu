@@ -1,6 +1,7 @@
 import { classifySupplierLineMapping } from "./mappingEngine";
 import { classifyInvoiceDuplicate } from "./duplicateEngine";
-import { normalizePurchaseCost } from "./costNormalization";
+import { normalizePurchaseCost, weightedAverageCost } from "./costNormalization";
+import { summarizePriceHistory } from "./priceHistory";
 import { nextHumanCode, assertCodeAvailable } from "./humanCodes";
 import {
   classifyPurchaseChannel,
@@ -72,6 +73,51 @@ describe("units, price, and cash market", () => {
     });
     expect(cost.value).toBeNull();
     expect(cost.status).toBe("MISSING_QUANTITY");
+
+    expect(normalizePurchaseCost({
+      exVatLineValue: "-10",
+      normalizedQuantity: "2",
+      normalizedUnit: "kilogram",
+      packStatus: PACK_STATUS.OK,
+    })).toMatchObject({ value: null, status: "INVALID_PRICE" });
+
+    expect(normalizePurchaseCost({
+      exVatLineValue: "20",
+      normalizedQuantity: "0",
+      normalizedUnit: "kilogram",
+      packStatus: PACK_STATUS.OK,
+    })).toMatchObject({ value: null, status: "INVALID_QUANTITY" });
+
+    expect(normalizePurchaseCost({
+      exVatLineValue: "Infinity",
+      normalizedQuantity: "2",
+      normalizedUnit: "kilogram",
+      packStatus: PACK_STATUS.OK,
+    })).toMatchObject({ value: null, status: "INVALID_PRICE" });
+
+    expect(weightedAverageCost([
+      { normalizedQuantity: "2", unitCost: "-4" },
+    ])).toMatchObject({ value: null, status: "INVALID_INPUT" });
+
+    const history = summarizePriceHistory({
+      now: new Date("2026-10-05T00:00:00Z"),
+      history: [
+        { supplier_id: "A", canonical_unit_cost: 10, canonical_quantity: 0, effective_at: "2026-10-01T00:00:00Z" },
+        { supplier_id: "B", canonical_unit_cost: -5, canonical_quantity: 2, effective_at: "2026-10-02T00:00:00Z" },
+      ],
+    });
+    expect(history.purchaseCount).toBe(1);
+    expect(history.quantityPurchased).toBe(0);
+    expect(history.windows.d7).toMatchObject({ status: "OK", spend: "0" });
+
+    const corruptHistory = summarizePriceHistory({
+      now: new Date("2026-10-05T00:00:00Z"),
+      history: [
+        { supplier_id: "A", canonical_unit_cost: 10, canonical_quantity: -2, effective_at: "2026-10-01T00:00:00Z" },
+      ],
+    });
+    expect(corruptHistory.quantityPurchased).toBeNull();
+    expect(corruptHistory.windows.d7).toMatchObject({ status: "UNKNOWN", spend: null });
   });
 
   test("same-supplier price change uses the base unit and ignores a cash purchase", () => {

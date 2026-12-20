@@ -314,14 +314,20 @@ export function sessionQualityTierSum(sessionQuality) {
   );
 }
 
+function publishedMetric(payload, key) {
+  if (!payload || !Object.prototype.hasOwnProperty.call(payload, key) || payload[key] == null) return null;
+  const count = Number(payload[key]);
+  return Number.isFinite(count) ? count : null;
+}
+
 export function sessionQualityIsEmpty(payload) {
   if (!payload) return true;
   const sessions = Number(payload.total_sessions) || 0;
   if (sessions < 1) return true;
   if (sessionQualityTierSum(payload.session_quality) > 0) return false;
-  return (
-    (Number(payload.bounce_sessions) || 0) === 0 &&
-    (Number(payload.deep_sessions) || 0) === 0 &&
-    (Number(payload.avg_time_spent) || 0) === 0
-  );
+  const bounce = publishedMetric(payload, "bounce_sessions");
+  const deep = publishedMetric(payload, "deep_sessions");
+  const avg = publishedMetric(payload, "avg_time_spent");
+  if (bounce == null && deep == null && avg == null) return false;
+  return (bounce == null || bounce === 0) && (deep == null || deep === 0) && (avg == null || avg === 0);
 }

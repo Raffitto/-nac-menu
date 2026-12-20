@@ -311,13 +311,13 @@ export default function ExportCenter() {
     if (cashUpDownloadable(coverage) && pack.cashFacts.length) {
       files.push({
         name: `${folder}/NAC_${scopedBranch}_Cash_Up_${from}_to_${to}.xlsx`,
-        data: new Uint8Array(buildCashUpWorkbookBuffer(pack.cashFacts, { from, to, branch: scopedBranch })),
+        data: new Uint8Array(await buildCashUpWorkbookBuffer(pack.cashFacts, { from, to, branch: scopedBranch })),
       });
     }
     if (pack.reviewEntries.length) {
       files.push({
         name: `${folder}/NAC_${scopedBranch}_Review_Tracking_${from}_to_${to}.xlsx`,
-        data: new Uint8Array(buildReviewTrackingWorkbookBuffer(pack.reviewEntries, { from, to, branch: scopedBranch })),
+        data: new Uint8Array(await buildReviewTrackingWorkbookBuffer(pack.reviewEntries, { from, to, branch: scopedBranch })),
       });
     }
     if (staffPerformanceReady(coverage)) {
