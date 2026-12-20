@@ -1814,6 +1814,7 @@ body {
 
 @media (max-width: 768px) {
   .admin-shell.admin-shell--menu-page .admin-sidebar { display: none; }
+  .admin-shell.admin-shell--menu-page .admin-sidebar-mobile-reveal { display: none; }
 }
 
 .nac-mobile-staff {

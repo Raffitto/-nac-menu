@@ -142,4 +142,47 @@ describe("MenuManager production layout and loading contract", () => {
     expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*--mm-keyboard-inset/);
     expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*overflow-x:\s*hidden/);
   });
+
+  test("iPhone Menu Manager lists compact full-width rows with reachable search", () => {
+    expect(componentSource).toContain('className="mm-item-card-copy"');
+    expect(componentSource).toContain('className="mm-item-card-copy-top"');
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-item-card-img-wrap[\s\S]*width:\s*52px[\s\S]*height:\s*52px/,
+    );
+    expect(cssSource).not.toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-item-card-img-wrap \{ height: 168px/,
+    );
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-search-bar[\s\S]*position:\s*sticky/,
+    );
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-item-card[\s\S]*touch-action:\s*pan-y/,
+    );
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-editor-footer-actions \.mm-btn-primary[\s\S]*flex:\s*1/,
+    );
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-search-input[\s\S]*color:\s*#1d2c30/,
+    );
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-cat-list[\s\S]*flex-direction:\s*row/,
+    );
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-editor[\s\S]*flex-direction:\s*column/,
+    );
+    expect(cssSource).toMatch(
+      /@media \(max-width: 768px\)[\s\S]*\.mm-item-card-actions \.mm-item-action-btn:not\(\[aria-label="Change guest menu visibility"\]\)/,
+    );
+    expect(componentSource).toContain("useKeyboardInset");
+  });
+
+  test("iPhone Menu Manager hides the collapsed Nav reveal so the list can start higher", () => {
+    const adminCss = fs.readFileSync(
+      path.join(dashboardDir, "styles/admin-dashboard.css"),
+      "utf8",
+    );
+    expect(adminCss).toMatch(
+      /admin-shell--menu-page \.admin-sidebar-mobile-reveal \{ display: none; \}/,
+    );
+  });
 });

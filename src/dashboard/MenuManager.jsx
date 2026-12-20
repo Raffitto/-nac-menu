@@ -2925,7 +2925,10 @@ export default function MenuManager() {
                 )}
               </p>
             </div>
-            <div className="mm-touch-select-bar" data-testid="menu-touch-select-bar">
+            <div
+              className={`mm-touch-select-bar${touchSelectMode || selectionApi.count > 0 ? " is-active" : ""}`}
+              data-testid="menu-touch-select-bar"
+            >
               <button
                 type="button"
                 className="mm-btn mm-btn-secondary"
@@ -3295,9 +3298,12 @@ export default function MenuManager() {
                                     )}
                                   </div>
 
+                                  <div className="mm-item-card-copy">
+                                  <div className="mm-item-card-copy-top">
                                   <div className="mm-item-card-name">{item.name_en}</div>
                                   <div className="mm-item-card-price">
                                     {item.price || "—"}
+                                  </div>
                                   </div>
 
                                   <div className="mm-item-card-badges">
@@ -3329,6 +3335,7 @@ export default function MenuManager() {
                                         {linkedBadge}
                                       </span>
                                     )}
+                                  </div>
                                   </div>
 
                                   <div

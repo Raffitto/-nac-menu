@@ -13,3 +13,15 @@ describe("readKeyboardInset", () => {
     expect(readKeyboardInset({ height: 900, offsetTop: 0 }, 844)).toBe(0);
   });
 });
+
+describe("useKeyboardInset focus gate", () => {
+  test("Menu Manager only lifts Save while a field is focused", () => {
+    const source = require("fs").readFileSync(
+      require("path").join(__dirname, "useKeyboardInset.js"),
+      "utf8",
+    );
+    expect(source).toContain("editorFieldFocused");
+    expect(source).toContain("focusin");
+    expect(source).toContain("focusout");
+  });
+});
