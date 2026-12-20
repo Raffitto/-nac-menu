@@ -264,7 +264,8 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
       clientKey: `csh-${item.itemId || item.id}-${Date.now()}`,
     }], "Item sent. TEST MODE.");
     if (!result?.ok) return;
-    const open = (result.state?.bills || []).some((row) => row.sessionId === selected.id && !row.finalizedAt && Number.isFinite(row.total));
+    const bills = result.state?.bills || result.patch?.bills || state.bills || [];
+    const open = bills.some((row) => row.sessionId === selected.id && !row.finalizedAt && Number.isFinite(row.total));
     if (!open) {
       await run("openBill", selected.id, "Bill opened in the local development database. No payment was captured.");
     }

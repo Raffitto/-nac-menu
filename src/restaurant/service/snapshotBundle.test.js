@@ -19,6 +19,7 @@ test("cashier and waiter sends wait for the kitchen broadcast", () => {
   const server = fs.readFileSync(path.resolve("scripts/local-restaurant/server.mjs"), "utf8");
   expect(server).toContain('broadcast: ["openWalkIn", "addItem", "sendItems", "setKitchenStatus", "seatParty", "recordSimulatedPayment", "settleSimulatedCheck"]');
   expect(server).toContain("return saved?.ok ? { ...saved, patch: itemPatch } : saved;");
+  expect(server).toContain("await billSlice(");
 });
 
 test("the snapshot reads the optional handoff table only when it exists", () => {

@@ -21,6 +21,7 @@ import { localDemoAccount, localDemoBrowser } from "../localDemoAccess";
 import { createRestaurantSync, restaurantSyncIntervalMs } from "../devApi/sync";
 import { subscribeServiceRealtime } from "../devApi/realtime";
 import { applyServicePatch, dropPendingServiceRows, optimisticServicePatch } from "./servicePatch";
+import { applyLocalDiscount } from "./staffDiscount";
 import { usesHostedRestaurantAuth } from "../devApi/endpoint";
 import { demoBannerPrefix, isRestaurantDemo } from "../demoMode";
 import { nacStagingEnabled, pinPadHostAllowed, STAGING_LABEL } from "../stagingMode";
@@ -358,17 +359,12 @@ export default function ServiceShell({
         }
         const financial = action === "recordSimulatedPayment" || action === "settleSimulatedCheck" || action === "pay" || action === "recordRefund";
         const confirmed = result?.ok === true;
-        if (result?.ok === true && action === "discountBill" && payload?.billId) {
-          const cut = Number(payload.value) || 0;
+        if (result?.ok === true && action === "discountBill" && payload?.billId && !result?.patch?.bills && !result?.state) {
           setRestaurant((prev) => ({
             ...prev,
             state: {
               ...prev.state,
-              bills: (prev.state.bills || []).map((bill) => (
-                bill.id === payload.billId
-                  ? { ...bill, outstanding: Math.max(0, Number(bill.outstanding) - cut) }
-                  : bill
-              )),
+              bills: applyLocalDiscount(prev.state.bills, payload),
             },
           }));
         }
@@ -866,6 +862,27 @@ export default function ServiceShell({
           <h1 className="nac-staff-branch">{branch ? branch.label : "Branch unavailable"}</h1>
           <p className="nac-staff-role">{ROLES.find((row) => row.id === role)?.label || role}</p>
           <p className="nac-test-mode" data-testid="staging-banner">Test mode</p>
+        <nav className="svc-workspace nac-staff-workspaces" aria-label="Restaurant workspace">
+          {workspaceGroups(workspacesForSession({
+            audience: devSession?.audience || (devSession && demoAccess ? "development" : null),
+            role,
+            mfaVerified: devSession?.mfaVerified === true,
+            tenantId: devSession?.tenantId || null,
+          })).map((group) => (
+            <section key={group.label} aria-label={pinPadHostAllowed(typeof window === "undefined" ? "" : window.location.hostname) && group.label === "Production" ? "Kitchen and bar" : group.label}>
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={workspace === item.id ? "page" : undefined}
+                  onClick={() => setWorkspace(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </section>
+          ))}
+        </nav>
           <details className="nac-staff-menu" open={process.env.NODE_ENV === "test" ? true : undefined}>
             <summary>Menu</summary>
             <div className="nac-staff-menu-body">
@@ -923,28 +940,6 @@ export default function ServiceShell({
             >
               {row.label}
             </button>
-          ))}
-        </nav>
-        <nav className="svc-workspace" aria-label="Restaurant workspace">
-          {workspaceGroups(workspacesForSession({
-            audience: devSession?.audience || (devSession && demoAccess ? "development" : null),
-            role,
-            mfaVerified: devSession?.mfaVerified === true,
-            tenantId: devSession?.tenantId || null,
-          })).map((group) => (
-            <section key={group.label} aria-label={pinPadHostAllowed(typeof window === "undefined" ? "" : window.location.hostname) && group.label === "Production" ? "Kitchen and bar" : group.label}>
-              {pinPadHostAllowed(typeof window === "undefined" ? "" : window.location.hostname) && group.label === "Production" ? null : <h2>{group.label}</h2>}
-              {group.items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={workspace === item.id ? "page" : undefined}
-                  onClick={() => setWorkspace(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </section>
           ))}
         </nav>
         <span className="svc-role-chip">Signed in as {ROLES.find((row) => row.id === role)?.label || role}</span>
@@ -1030,7 +1025,7 @@ export default function ServiceShell({
       </header>
       <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner">{demoMode ? demoBannerPrefix() : ""}{banner}</p>
       {databaseMode && !devSession && hostedAuth ? (
-        <form className="svc-card" onSubmit={async (event) => {
+        <form className="svc-card nac-staff-signin" onSubmit={async (event) => {
           event.preventDefault();
           setRestaurantBranch(branchId);
           const result = await devState();
@@ -1071,7 +1066,7 @@ export default function ServiceShell({
             : "Signing in as the Khobar manager. No password is used on this computer."}</p>
         </section>
       ) : databaseMode && !devSession ? (
-        <form className="svc-card" onSubmit={async (event) => {
+        <form className="svc-card nac-staff-signin" onSubmit={async (event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           const email = String(data.get("staff") || "");

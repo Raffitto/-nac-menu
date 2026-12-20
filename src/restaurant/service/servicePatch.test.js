@@ -59,3 +59,33 @@ test("a cashier add paints the named line before the server answers", () => {
   expect(shown.orders[0].items[0].price).toBe(16);
   expect(shown.tickets[0].station).toBe("kitchen");
 });
+
+test("a bill slice updates the cashier total without waiting for a poll", () => {
+  const state = {
+    bills: [{ id: "bill-15", sessionId: "session-15", total: 16, outstanding: 16, status: "open" }],
+  };
+  const next = applyServicePatch(state, {
+    bills: [{ id: "bill-15", sessionId: "session-15", total: 32, outstanding: 32 }],
+  });
+  expect(next.bills[0].outstanding).toBe(32);
+  expect(next.bills[0].total).toBe(32);
+});
+
+test("a cashier add updates the open bill total before the server answers", () => {
+  const state = {
+    sessions: [{ id: "session-15", tableId: "t15", status: "open" }],
+    orders: [{ id: "order-15", sessionId: "session-15", items: [] }],
+    tickets: [],
+    bills: [{ id: "bill-15", sessionId: "session-15", total: 16, outstanding: 16, status: "open" }],
+  };
+  const preview = optimisticServicePatch("addItem", ["session-15", {
+    itemId: "olives",
+    name: "Olives",
+    quantity: 1,
+    clientKey: "csh-olives-2",
+    price: 16,
+  }], state);
+  const shown = applyServicePatch(state, preview);
+  expect(shown.bills[0].outstanding).toBe(32);
+  expect(shown.bills[0].total).toBe(32);
+});

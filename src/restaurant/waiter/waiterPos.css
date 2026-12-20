@@ -490,6 +490,7 @@
   line-height: 1.25;
   font-weight: 750;
   color: var(--pos-ink);
+  white-space: normal;
 }
 .pos-product small { padding: 2px 8px 0; color: var(--pos-ink-soft); }
 

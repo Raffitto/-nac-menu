@@ -1824,9 +1824,9 @@
 }
 .svc-live .svc-kitchen .svc-stations button {
   min-height: 44px;
-  background: #253341;
-  color: #f5f7fa;
-  border-color: #526477;
+  background: #fff;
+  color: #30484e;
+  border-color: #d9d3c8;
 }
 .svc-live .svc-kitchen .svc-stations button[aria-pressed="true"] {
   background: #2f6b4f;
@@ -1848,9 +1848,9 @@
   color: #9aabbb;
 }
 .svc-live .svc-ticket {
-  background: #1c242c;
-  border: 1px solid #3a4654;
-  color: #f4f0e8 !important;
+  background: #fff;
+  border: 1px solid #e4e0d8;
+  color: #30484e !important;
   gap: 8px;
 }
 .svc-live .svc-ticket,
@@ -1858,10 +1858,10 @@
 .svc-live .svc-ticket li,
 .svc-live .svc-ticket .svc-gap,
 .svc-live .svc-ticket span:not(.svc-status) {
-  color: #f4f0e8 !important;
+  color: #30484e !important;
 }
 .svc-live .svc-ticket .svc-table-label {
-  color: #f7f4ee !important;
+  color: #30484e !important;
   font-size: clamp(26px, 3vw, 34px);
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -1871,7 +1871,7 @@
   font-weight: 650;
 }
 .svc-live .svc-ticket [data-testid^="ticket-timer"] {
-  color: #f4f0e8 !important;
+  color: #30484e !important;
   font-weight: 700;
   font-size: 14px;
 }
@@ -1922,11 +1922,18 @@
   gap: 4px;
   padding: 10px;
   border-radius: 12px;
-  background: #24303a;
-  border: 1px solid #3d4c5a;
-  color: #f4f0e8;
+  background: #f9f9f7;
+  border: 1px solid #e4e0d8;
+  color: #30484e;
   font-size: 15px;
   font-weight: 600;
+}
+.svc-live .svc-ticket .svc-lines li > span {
+  display: block;
+  position: static;
+  background: transparent;
+  white-space: normal;
+  overflow: visible;
 }
 .svc-live .svc-ticket .svc-actions {
   display: flex;
@@ -1937,35 +1944,35 @@
 .svc-live .svc-ticket button {
   min-height: 44px;
   min-width: 108px;
-  background: #253341;
-  color: #f5f7fa;
-  border: 1px solid #526477;
+  background: #fff;
+  color: #30484e;
+  border: 1px solid #d9d3c8;
   font-weight: 700;
 }
 .svc-live .svc-ticket button.svc-primary {
-  background: #1e4a38;
-  border-color: #1e4a38;
-  color: #fff;
+  background: #30484e;
+  border-color: #30484e;
+  color: #f9f9f7;
 }
 .svc-live .svc-ticket button:disabled {
-  background: #2a333c;
-  border-color: #526070;
-  color: #d5dee8;
+  background: #efeae2;
+  border-color: #d9d3c8;
+  color: #5f767b;
 }
 .svc-live .svc-ticket button:focus-visible {
-  outline: 3px solid #f4f0e8;
+  outline: 3px solid #8f7a57;
   outline-offset: 2px;
 }
 .svc-live .svc-ticket[data-delayed="true"] {
   border-color: #b42318;
   box-shadow: inset 6px 0 0 #b42318;
-  background: #3b2422;
-  color: #f8ecea;
+  background: #fff;
+  color: #30484e;
 }
 .svc-live .svc-ticket[data-delayed="true"] p,
 .svc-live .svc-ticket[data-delayed="true"] li,
 .svc-live .svc-ticket[data-delayed="true"] span:not(.svc-status) {
-  color: #f8ecea;
+  color: #30484e;
 }
 .svc-live .svc-ticket[data-status="queued"] { border-left: 4px solid #1d4e89; }
 .svc-ticket[data-new="true"] { outline: 3px solid #c47d12; }
@@ -2122,14 +2129,14 @@
 .svc-live[data-workspace="cashier"] main > .csh { flex: 1; min-height: 0; }
 
 .csh {
-  --csh-accent: #4c3d86;
+  --csh-accent: #30484e;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  color: #1d1d1f;
-  background: #f3f2f0;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  color: #30484e;
+  background: #f9f9f7;
+  font-family: "Jost", "Avenir Next", sans-serif;
 }
 .csh button {
   width: auto;
@@ -2242,7 +2249,7 @@
 .csh-lines { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; align-content: start; }
 .csh-ticket .csh-lines { flex: 1; min-height: 0; overflow: auto; }
 .csh-lines li { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
-.csh-ticket-foot { flex: none; display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #eee; }
+.csh-ticket-foot { flex: none; display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #eee; position: sticky; bottom: 0; background: #fff; }
 .csh-total-label { margin: 0; font-weight: 650; }
 .csh button.csh-total {
   width: 100%;
@@ -2693,12 +2700,13 @@
 .svc-live .svc-ticket p,
 .svc-live .svc-ticket li,
 .svc-live .svc-ticket .svc-gap,
-.svc-live .svc-ticket span:not(.svc-status),
 .svc-live .svc-ticket .svc-table-label,
 .svc-live .svc-ticket [data-testid^="ticket-timer"] {
-  background: #f9f9f7;
   color: #30484e !important;
   border-color: rgba(143, 122, 87, 0.38);
+}
+.svc-live .svc-ticket span:not(.svc-status) {
+  color: #30484e !important;
 }
 .svc-live .svc-metrics span,
 .svc-live .desk-count,
@@ -3008,7 +3016,7 @@
 .svc-banner { margin: 0 0 8px; font-size: 13px; color: #30484e; background: transparent; }
 .svc-banner:empty { display: none; }
 .csh-products button { display: grid; gap: 4px; align-content: start; }
-.csh-dish { font-size: 15px; font-weight: 650; color: #1d2c30; }
+.csh-dish { font-size: 15px; font-weight: 650; color: #30484e; white-space: normal; overflow: visible; }
 .csh-price { font-size: 14px; color: #30484e; }
 .csh-ticket { display: flex; flex-direction: column; min-height: 0; }
 .csh-ticket .csh-lines { overflow: auto; }
@@ -3030,4 +3038,46 @@
 @media (max-width: 820px) {
   .mgr-split { grid-template-columns: 1fr; }
   .nac-staff-bar { flex-wrap: wrap; }
+}
+
+.svc-live {
+  --nac-staff-bg: #f9f9f7;
+  --nac-staff-ink: #30484e;
+  background: var(--nac-staff-bg);
+  color: var(--nac-staff-ink);
+}
+.nac-staff-workspaces {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.nac-staff-workspaces button {
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff;
+  color: #30484e;
+  border: 1px solid #d9d3c8;
+}
+.nac-staff-workspaces button[aria-current="page"] {
+  background: #30484e;
+  color: #f9f9f7;
+  border-color: #30484e;
+}
+.nac-staff-signin {
+  max-width: 420px;
+  margin: 24px auto;
+  background: #fff;
+  color: #30484e;
+}
+.svc-live .svc-kds > section {
+  background: #efeae2;
+  color: #30484e;
+}
+.csh-ticket .csh-lines li span:first-child {
+  white-space: normal;
+  overflow: visible;
 }

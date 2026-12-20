@@ -18,6 +18,7 @@ export function applyServicePatch(state, patch) {
   if (patch.reservations) next.reservations = mergeById(state.reservations, patch.reservations);
   if (patch.guests) next.guests = mergeById(state.guests, patch.guests);
   if (patch.tickets) next.tickets = mergeById(state.tickets, patch.tickets);
+  if (patch.bills) next.bills = mergeById(state.bills, patch.bills);
   if (patch.orders) {
     const orders = (state.orders || []).map((order) => ({ ...order, items: [...(order.items || [])] }));
     for (const incoming of patch.orders) {
@@ -83,6 +84,17 @@ export function optimisticServicePatch(action, payload, state) {
     const session = (current.sessions || []).find((row) => row.id === sessionId);
     const orderId = order?.id || `pending-order-${sessionId}`;
     const clientKey = line.clientKey || `pending-${line.itemId || "item"}`;
+    const quantity = line.quantity || 1;
+    const addMajor = Number.isFinite(line.price) ? line.price * quantity : null;
+    const bill = (current.bills || []).find((row) => row.sessionId === sessionId && !row.finalizedAt);
+    const bills = bill && Number.isFinite(addMajor) && Number.isFinite(bill.outstanding)
+      ? [{
+        id: bill.id,
+        sessionId,
+        total: Number.isFinite(bill.total) ? bill.total + addMajor : bill.total,
+        outstanding: bill.outstanding + addMajor,
+      }]
+      : [];
     return {
       sessions: [{ id: sessionId, tableId: session?.tableId, status: "open" }],
       orders: [{
@@ -92,7 +104,7 @@ export function optimisticServicePatch(action, payload, state) {
           id: `sent-${clientKey}`,
           clientKey,
           name: lineName(line),
-          quantity: line.quantity || 1,
+          quantity,
           price: Number.isFinite(line.price) ? line.price : null,
           status: "queued",
           station: "kitchen",
@@ -105,6 +117,7 @@ export function optimisticServicePatch(action, payload, state) {
         station: "kitchen",
         status: "queued",
       }],
+      bills,
     };
   }
   if (action === "sendItems" && Array.isArray(payload)) {

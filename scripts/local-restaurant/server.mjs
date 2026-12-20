@@ -1455,6 +1455,54 @@ async function stationActorRole(client, branchId, fallback) {
   }
 }
 
+async function billSlice(client, sessionId) {
+  if (!sessionId) return [];
+  const bill = (await client.query(
+    `select id, session_id, branch_id, status, finalized_at
+     from restaurant_bills
+     where session_id = $1
+     order by case when finalized_at is null then 0 else 1 end, created_at desc
+     limit 1`,
+    [sessionId],
+  )).rows[0];
+  if (!bill) return [];
+  const lines = (await client.query(
+    `select i.line_minor
+     from restaurant_order_items i
+     join restaurant_orders o on o.id = i.order_id
+     where o.session_id = $1 and i.status <> 'cancelled'`,
+    [sessionId],
+  )).rows;
+  const minors = lines.map((line) => (
+    Number.isInteger(line.line_minor)
+      ? line.line_minor
+      : (/^\d+$/.test(String(line.line_minor ?? "")) ? Number(line.line_minor) : null)
+  ));
+  const known = lines.length === 0 || minors.every((minor) => Number.isInteger(minor));
+  const totalMinor = known ? minors.reduce((sum, minor) => sum + minor, 0) : null;
+  const discountMinor = (await client.query(
+    "select coalesce(sum(amount_minor), 0)::int as minor from restaurant_adjustments where bill_id = $1 and kind = 'discount'",
+    [bill.id],
+  )).rows[0].minor;
+  const paidMinor = (await client.query(
+    "select coalesce(sum(amount_minor), 0)::int as minor from restaurant_payments where bill_id = $1",
+    [bill.id],
+  )).rows[0].minor;
+  const outstandingMinor = totalMinor == null ? null : Math.max(0, totalMinor - discountMinor - paidMinor);
+  return [{
+    id: bill.id,
+    sessionId: bill.session_id,
+    branchId: bill.branch_id,
+    status: bill.status,
+    total: totalMinor == null ? null : totalMinor / 100,
+    totalMinor,
+    outstanding: outstandingMinor == null ? null : outstandingMinor / 100,
+    amountProvenance: known ? "snapshot" : "unavailable",
+    finalizedAt: bill.finalized_at ? new Date(bill.finalized_at).toISOString() : null,
+    paid: bill.status === "paid",
+  }];
+}
+
 async function act(client, email, action, payload, branchId, role, session = null) {
   if (payload && typeof payload === "object" && !Array.isArray(payload)) {
     delete payload.managerPin;
@@ -1920,6 +1968,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
           station,
           status: "queued",
         }] : [],
+        bills: await billSlice(client, sessionId),
       };
       return saved?.ok ? { ...saved, patch: itemPatch } : saved;
     }
@@ -1992,6 +2041,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
           station,
           status: "queued",
         })),
+        bills: await billSlice(client, sessionId),
       },
     };
   }
@@ -2470,7 +2520,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
   if (action === "openBill" || action === "openRound") {
     const sessionId = Array.isArray(payload) ? payload[0] : payload?.sessionId || payload;
     const opened = (await client.query("select id from restaurant_open_billing_round($1)", [sessionId])).rows[0];
-    return { ok: true, billId: opened?.id || null };
+    return { ok: true, billId: opened?.id || null, patch: { bills: await billSlice(client, sessionId) } };
   }
   if (action === "pay") {
     return { ok: false, reason: "payment_not_authorized", paymentCaptured: false };
@@ -2754,7 +2804,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
         "select restaurant_record_adjustment($1, 'discount', $2, $3, $4, null, $5, $6, null)",
         [bill.id, target ? target.id : null, basis, amountMinor, reason, key],
       );
-      return { ok: true, paymentCaptured: false };
+      return { ok: true, paymentCaptured: false, patch: { bills: await billSlice(client, bill.session_id) } };
     }
     if (action === "voidItem") {
       const target = priced.find((line) => line.id === body.itemId);
