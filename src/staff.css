@@ -209,7 +209,7 @@
   }
   .mm .mm-item-card:hover { transform: none; }
   .mm .mm-item-card-img-wrap { width: 60px; height: 60px; margin: 0; grid-column: 1; grid-row: 1; }
-  .mm .mm-item-card-copy { grid-column: 2; grid-row: 1; }
+  .mm .mm-item-card-copy { display: block; grid-column: 2; grid-row: 1; }
   .mm .mm-item-card-copy-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
   .mm .mm-item-card-name { white-space: normal; margin: 0; }
   .mm .mm-item-card-price { margin: 0; }
@@ -220,8 +220,41 @@
 }
 @media (min-width: 769px) and (max-width: 1199px) {
   .admin-shell .admin-sidebar:not(.is-collapsed) { --admin-sidebar-width: 174px; padding-inline: 8px; }
-  .mm .mm-item-card-actions { max-width: 132px; }
+  .mm .mm-item-card-actions { max-width: 176px; }
   .mm .mm-item-action-btn { height: 40px; width: 40px; }
   .mm .mm-item-card { grid-template-columns: 48px minmax(0,1fr) auto; gap: 10px; }
   .mm .mm-item-card-img-wrap { width: 48px; height: 48px; }
 }
+
+/* Keep hidden dishes readable. Visibility is communicated by the badge. */
+.mm .mm-item-card.inactive { opacity: 1; }
+.mm .mm-confirm-overlay { backdrop-filter: none; background: rgb(25 43 48 / 55%); }
+.mm .mm-confirm-dialog {
+  background: #192b30; color: var(--paper); box-sizing: border-box;
+  padding: 20px; max-height: calc(100dvh - 24px - var(--mm-keyboard-inset,0px)); overflow-y: auto;
+}
+.mm .mm-confirm-dialog p,.mm .mm-confirm-dialog .mm-toggle-label { color: var(--paper); }
+.mm .mm-hide-dialog .mm-hide-option { color: var(--paper); min-height: 44px; box-sizing: border-box; }
+.mm .mm-hide-dialog input:not([type=radio]) { font-size: 16px; min-width: 0; }
+.mm .mm-confirm-actions { position: sticky; bottom: 0; background: #192b30; padding-block: 6px; }
+.mm .mm-confirm-actions .mm-btn { min-width: 0; white-space: normal; min-height: 44px; }
+.mm .mm-hide-dialog .mm-btn-primary { color: var(--ink); background: var(--paper); }
+.mm .mm-hide-dialog .mm-btn-secondary { color: var(--paper); background: transparent; }
+
+@media (min-width: 769px) {
+  .mm .mm-item-card .mm-item-drag-handle { left: 12px; top: 50%; transform: translateY(-50%); right: auto; }
+  .mm .mm-item-card:has(.mm-item-drag-handle) { padding-left: 64px; }
+  .mm .mm-item-card .mm-item-card-name { color: var(--paper); }
+  .mm .mm-item-card .mm-item-card-price { color: #e3d3b7; }
+  .mm .mm-item-card .mm-badge { font-size: 12px; }
+  .mm .mm-item-card .mm-item-action-btn { opacity: 1; }
+}
+.admin-shell :is(.nac-settings-card,.nac-branch-battle-card,.big-glass-card,.nac-glass-panel,.rev-kpi-card,.export-center-card) {
+  box-shadow: none; backdrop-filter: none; border-radius: 12px;
+}
+.admin-shell .rev-intel-header { gap: 12px; margin-bottom: 16px; }
+.admin-shell .rev-kpi-grid { grid-template-columns: repeat(auto-fit,minmax(min(146px,100%),1fr)); gap: 8px; margin-bottom: 18px; }
+.admin-shell .rev-kpi-card { padding: 14px; }
+.admin-shell .rev-kpi-card strong { font-size: 22px; }
+.admin-shell .rev-intel-controls { backdrop-filter: none; box-sizing: border-box; }
+.admin-shell .nac-branch-battle-grid { grid-template-columns: repeat(auto-fit,minmax(min(248px,100%),1fr)); }
