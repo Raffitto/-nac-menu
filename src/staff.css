@@ -155,3 +155,73 @@
   .mm .mm-editor .mm-btn-primary { background: var(--ink); color: var(--paper); }
   .mm .mm-editor .mm-btn:disabled { opacity: .5; }
 }
+
+.mm .mm-publishing > summary { display: none; }
+@media (max-width: 768px) {
+  .mm .mm-top-shell { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .mm .mm-publishing { grid-column: 2; grid-row: 1; }
+  .mm .mm-publishing[open] { grid-column: 1 / -1; grid-row: 2; }
+  .mm .mm-publishing > summary { display: list-item; cursor: pointer; padding: 13px 12px; color: var(--ink); font-weight: 600; font-size: 14px; }
+  .mm .mm-branch-row { grid-column: 1; grid-row: 1; min-width: 0; padding: 5px 12px; }
+  .mm .mm-branch-row label,.mm .mm-branch-row select { min-width: 0; max-width: 100%; }
+  .mm .mm-publishing .mm-onboarding-steps { display: block; }
+  .mm .mm-publishing .mm-publish-bar a { color: var(--ink); }
+  .mm .mm-body--menu-sidebar-collapsed .mm-sidebar-mobile-reveal {
+    color: var(--ink); background: white; border: 1px solid var(--rule); min-height: 44px;
+    margin: 0; position: absolute; right: 10px; top: 4px; border-radius: 9px;
+  }
+  .mm .mm-body--menu-sidebar-collapsed { position: relative; }
+  .mm .mm-body--menu-sidebar-collapsed .mm-topbar-row > div:first-child { max-width: calc(100% - 118px); overflow-wrap: anywhere; }
+  .mm .mm-topbar-row { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+  .mm .mm-topbar-row > div:first-child { grid-column: 1 / -1; min-height: 44px; }
+  .mm .mm-touch-select-bar { grid-column: 2; grid-row: 2; }
+  .mm .mm-touch-select-bar.is-active { grid-column: 1 / -1; grid-row: 3; }
+  .mm .mm-tab-bar { grid-column: 1; grid-row: 2; min-width: 0; }
+  .mm .mm-tab-bar svg { display: none; }
+  .mm .mm-topbar { padding: 6px 10px 0; }
+  .mm .mm-placement-block,.mm .mm-toggle-row,.mm .mm-placement-chip,.mm .mm-field-select {
+    color: var(--ink); background: var(--paper); border-color: var(--rule);
+  }
+  .mm .mm-editor :is(.mm-placement-intro,.mm-placement-hint,.mm-toggle-label,.mm-linked-sync-note,.mm-placement-chip span) { color: var(--ink); }
+  .mm .mm-editor [inert] { opacity: .8; }
+}
+
+/* A test warning belongs above the workspaces, never in a sidebar column. */
+.admin-shell > [data-testid="staging-banner"] {
+  margin: 0; padding: 5px 10px; text-align: center; font-size: 12px;
+  line-height: 16px; color: var(--paper); background: var(--ink);
+}
+@media (min-width: 769px) {
+  .admin-shell:has(> [data-testid="staging-banner"]) { padding-top: 30px; box-sizing: border-box; }
+  .admin-shell > [data-testid="staging-banner"] { position: absolute; inset: 0 0 auto; }
+  .admin-shell.admin-shell--menu-page .admin-content { padding: 0; min-width: 0; }
+  .admin-shell--menu-page .mm { background: #192b30; font-family: inherit; }
+  .mm .mm-sidebar:not(.is-collapsed) { --menu-sidebar-width: 208px; }
+  .mm .mm-sidebar,.mm .mm-item-card { backdrop-filter: none; box-shadow: none; }
+  .mm .mm-topbar-row { flex-wrap: wrap; gap: 8px; }
+  .mm .mm-topbar { padding: 12px 16px; }
+  .mm .mm-content { padding-inline: 16px; }
+  .mm .mm-touch-select-bar:not(.is-active) { display: none; }
+  .mm .mm-item-grid { display: flex; flex-direction: column; gap: 6px; }
+  .mm .mm-item-card {
+    display: grid; grid-template-columns: 60px minmax(0,1fr) auto; gap: 14px;
+    padding: 12px; align-items: center; border-radius: 10px;
+  }
+  .mm .mm-item-card:hover { transform: none; }
+  .mm .mm-item-card-img-wrap { width: 60px; height: 60px; margin: 0; grid-column: 1; grid-row: 1; }
+  .mm .mm-item-card-copy { grid-column: 2; grid-row: 1; }
+  .mm .mm-item-card-copy-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
+  .mm .mm-item-card-name { white-space: normal; margin: 0; }
+  .mm .mm-item-card-price { margin: 0; }
+  .mm .mm-item-card-badges { margin: 6px 0 0; }
+  .mm .mm-item-card-actions { grid-column: 3; grid-row: 1; flex-wrap: wrap; max-width: 250px; }
+  .mm .mm-item-card-actions button { color: var(--paper); }
+  .mm .mm-add-item-card { min-height: 60px; }
+}
+@media (min-width: 769px) and (max-width: 1199px) {
+  .admin-shell .admin-sidebar:not(.is-collapsed) { --admin-sidebar-width: 174px; padding-inline: 8px; }
+  .mm .mm-item-card-actions { max-width: 132px; }
+  .mm .mm-item-action-btn { height: 40px; width: 40px; }
+  .mm .mm-item-card { grid-template-columns: 48px minmax(0,1fr) auto; gap: 10px; }
+  .mm .mm-item-card-img-wrap { width: 48px; height: 48px; }
+}

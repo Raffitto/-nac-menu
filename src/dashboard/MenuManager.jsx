@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import {
   getCategories,
+  applyMenuItemVisibility,
 
   addExistingItemsToSection,
   fetchBranchMenuItemRows,
@@ -68,6 +69,8 @@ import {
   getMenuPublishStatus,
   MENU_PUBLISH_STAGES,
 } from "../lib/menuApi";
+import { usesLiveAvailability } from "./menuAvailability";
+import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
 import { listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
 import { setItemAllergens, updateMenuItem } from "../lib/menuApi";
 import { itemPublishBadge } from "../lib/menuPublishDiff";
@@ -330,6 +333,7 @@ function ToggleSwitch({ value, onChange, ariaLabel }) {
 }
 
 function ItemVisibilityModal({
+  live,
   item,
   form,
   setForm,
@@ -354,7 +358,9 @@ function ItemVisibilityModal({
       >
         <h4>Guest menu visibility</h4>
         <p className="mm-hide-dialog-sub">
-          {item?.name_en} — this draft covers all placements in the selected branch. Review and publish changes separately to update the guest menu.
+          {item?.name_en} — {live
+            ? "This updates availability on the guest menu across linked placements. It does not publish other edits."
+            : "This saves a draft for the selected branch. Guests still see the published item."}
         </p>
         <div className="mm-hide-options">
           <label className={`mm-hide-option ${form.mode === "active" ? "selected" : ""}`}>
@@ -424,7 +430,7 @@ function ItemVisibilityModal({
           </button>
           <button className="mm-btn mm-btn-primary" onClick={onConfirm} disabled={loading}>
             {loading ? <Loader2 size={14} className="mm-spin-icon" /> : null}
-            Save visibility draft
+            {live ? "Update live availability" : "Save visibility draft"}
           </button>
         </div>
       </motion.div>
@@ -434,6 +440,11 @@ function ItemVisibilityModal({
 
 export default function MenuManager() {
   const rbac = useRbac();
+  const compact = useMobileIntelligenceLayout();
+  const liveAvailability = usesLiveAvailability(
+    typeof window === "undefined" ? "" : window.location.hostname,
+    process.env.REACT_APP_SUPABASE_URL,
+  );
   const keyboardInset = useKeyboardInset();
   const workspaceStyle = { "--mm-keyboard-inset": `${keyboardInset}px` };
   const readOnlyMenu = !canEditMenuEngineering(rbac.profile);
@@ -854,7 +865,13 @@ export default function MenuManager() {
         const drafts = await listMenuItemDrafts(menuBranch);
         if (!drafts.error && drafts.data.length) {
           const byId = Object.fromEntries(drafts.data.map((row) => [row.item_id, row]));
-          items = items.map((item) => overlayMenuDraft(item, byId[item.id]));
+          items = items.map((item) => {
+            const row = overlayMenuDraft(item, byId[item.id]);
+            // An older price draft must not mask the current availability control.
+            return liveAvailability
+              ? { ...row, active: item.active, hidden_until: item.hidden_until, sold_out: item.sold_out }
+              : row;
+          });
         }
       }
       if (requestId !== menuLoadRequestRef.current) return;
@@ -891,7 +908,7 @@ export default function MenuManager() {
     } finally {
       if (requestId === menuLoadRequestRef.current) setItemsLoading(false);
     }
-  }, [menuBranch]);
+  }, [menuBranch, liveAvailability]);
 
   const loadAddOns = useCallback(async (options = {}) => {
     try {
@@ -1649,6 +1666,16 @@ export default function MenuManager() {
     if (readOnlyMenu) return;
     const newVal = !item.sold_out;
     try {
+      assertMenuBranchAccess(rbac.profile, menuBranch);
+      if (liveAvailability) {
+        assertMenuMutation(await toggleSoldOut(item.id, newVal), "toggleSoldOut");
+        const verified = await fetchMenuItemById(item.id);
+        if (verified.error || verified.data?.sold_out !== newVal) throw new Error("Could not verify availability");
+        await noteDraftChanged();
+        await loadMenuForCategory(selectedCatId);
+        showToast(newVal ? "Marked sold out." : "Marked available.");
+        return;
+      }
       const draftSave = await saveMenuItemDraft({
         itemId: item.id,
         branchId: menuBranch,
@@ -1656,7 +1683,6 @@ export default function MenuManager() {
         allergenIds: item.draftAllergenIds,
       });
       if (draftSave.error) throw draftSave.error;
-      assertMenuMutation({ error: null }, "toggleSoldOut");
       const verifiedDraft = await readMenuItemDraft(item.id);
       if (!verifiedDraft.data || Boolean(verifiedDraft.data.payload?.sold_out) !== newVal) {
         throw new Error("Sold out draft did not persist");
@@ -1672,7 +1698,7 @@ export default function MenuManager() {
       showToast(friendlyActionErrorMessage(e, "Could not update sold out status. Please try again."), "error");
       await loadMenuForCategory(selectedCatId);
     }
-  }, [readOnlyMenu, menuBranch, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  }, [readOnlyMenu, rbac.profile, liveAvailability, menuBranch, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
 
   const openVisibilityModal = useCallback((item) => {
     const untilMs = parseHiddenUntil(item);
@@ -1687,6 +1713,29 @@ export default function MenuManager() {
     });
     setVisibilityTarget(item);
   }, []);
+
+  async function handleLiveAvailability() {
+    if (!liveAvailability || readOnlyMenu || !visibilityTarget || visibilityLoading) return;
+    setVisibilityLoading(true);
+    try {
+      assertMenuBranchAccess(rbac.profile, menuBranch);
+      const patch = resolveVisibilityPatch(visibilityForm);
+      assertMenuMutation(await applyMenuItemVisibility(visibilityTarget.id, patch), "applyMenuItemVisibility");
+      const { data, error } = await fetchMenuItemById(visibilityTarget.id);
+      if (error || !data || data.active !== patch.active || Boolean(data.sold_out) !== patch.sold_out ||
+          (data.hidden_until ? Date.parse(data.hidden_until) : null) !== (patch.hidden_until ? Date.parse(patch.hidden_until) : null)) {
+        throw new Error("Could not verify the availability update. Refresh before trying again.");
+      }
+      setVisibilityTarget(null);
+      await noteDraftChanged();
+      showToast("Availability updated.");
+    } catch (error) {
+      showToast(friendlyActionErrorMessage(error, "Could not update availability."), "error");
+    } finally {
+      setVisibilityLoading(false);
+      await loadMenuForCategory(selectedCatId);
+    }
+  }
 
   const handleSaveVisibility = useCallback(async () => {
     if (!visibilityTarget || readOnlyMenu || visibilityLoading) return;
@@ -2650,6 +2699,8 @@ export default function MenuManager() {
       style={workspaceStyle}
     >
       <div className="mm-top-shell">
+        <details className="mm-publishing" open={!compact || publishBarState === "failed"}>
+          <summary>{publishBarState === "live" ? "Publishing" : "Review changes"}{publishDiff?.counts?.total ? " (" + publishDiff.counts.total + ")" : ""}</summary>
         <MenuPublishStatusBar
           state={publishBarState}
           friendlyError={friendlyPublishError}
@@ -2683,6 +2734,7 @@ export default function MenuManager() {
           </Suspense>
         ) : null}
 
+        </details>
         <div className="mm-branch-row">
           <label style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
             Branch
@@ -2899,7 +2951,7 @@ export default function MenuManager() {
           }
         >
           <ChevronRight size={14} />
-          <span>{selectedCategory?.name_en || "Categories"}</span>
+          <span>Categories</span>
         </button>
       ) : null}
 
@@ -3724,7 +3776,7 @@ export default function MenuManager() {
                 </button>
               </div>
 
-              <div className="mm-editor-body">
+              <div className="mm-editor-body" inert={readOnlyMenu}>
                 {/* Image Upload */}
                 <div className="mm-field">
                   <label className="mm-field-label">Image</label>
@@ -3974,7 +4026,7 @@ export default function MenuManager() {
 
               <div className="mm-editor-footer">
                 <p className="mm-editor-save-note" data-testid="editor-save-note">
-                  Saving keeps a draft. Guests do not see it until you publish.
+                  {readOnlyMenu ? "Read-only menu view" : "Saving keeps a draft. Guests do not see it until you publish."}
                 </p>
                 <div className="mm-editor-footer-actions">
                 <button className="mm-btn mm-btn-secondary" onClick={closeEditor}>
@@ -4036,7 +4088,8 @@ export default function MenuManager() {
             item={visibilityTarget}
             form={visibilityForm}
             setForm={setVisibilityForm}
-            onConfirm={handleSaveVisibility}
+            live={liveAvailability}
+            onConfirm={liveAvailability ? handleLiveAvailability : handleSaveVisibility}
             onCancel={() => setVisibilityTarget(null)}
             loading={visibilityLoading}
           />
