@@ -140,6 +140,9 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
         {remakeMessage && <p role="status">{remakeMessage}</p>}
         <p>Staging test ticket. This is not a guest order.</p>
         <div className="svc-actions svc-kitchen-alerts" aria-label="Kitchen alerts">
+          <details className="kitchen-sound">
+            <summary>Sound · {soundOn && !muted ? "On" : "Off"}</summary>
+            <div>
           <button type="button" onClick={() => { setSoundOn(true); playKitchenChime(volume); }}>Enable ticket sound</button>
           <button type="button" aria-pressed={muted} onClick={() => setMuted((current) => !current)}>{muted ? "Unmute" : "Mute"}</button>
           <label>
@@ -147,6 +150,8 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
             <input aria-label="Kitchen alert volume" type="range" min="0" max="1" step="0.1" value={volume} onChange={(event) => setVolume(Number(event.target.value))} />
           </label>
           <button type="button" onClick={() => playKitchenChime(volume)}>Test sound</button>
+            </div>
+          </details>
           <button type="button" onClick={() => setAcknowledged(rememberTicketIds(storage, KDS_STORAGE.acknowledged, acknowledged, [
             ...tickets.filter((ticket) => ticket.status === "queued").map((ticket) => ticket.id),
             ...queuedLines.map((item) => `line:${item.id}`),

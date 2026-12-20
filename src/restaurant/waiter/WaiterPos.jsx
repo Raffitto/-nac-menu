@@ -1,3 +1,4 @@
+import "../../staff.css";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openSimulatedService } from "../contracts";
 import { loadServiceSnapshot, saveServiceSnapshot } from "../model";

@@ -172,9 +172,8 @@ export default function LiveDay({ state, stockLines, stockFailed = false }) {
           )}
         </section>
       </div>
-      <section className="svc-card eod-sheet" id="eod-report" aria-label="End of day">
-        <p className="svc-kicker">NAC Hospitality</p>
-        <h2>End of day</h2>
+      <details className="svc-card eod-sheet" id="eod-report" aria-label="End of day">
+        <summary>End of day</summary>
         <p>Khobar · {day.today} · Asia/Riyadh · Simulated payments · Staging</p>
         <ul>
           <li>Gross sales: {sar(day.grossMinor)}</li>
@@ -207,9 +206,9 @@ export default function LiveDay({ state, stockLines, stockFailed = false }) {
           </ul>
         )}
         <button type="button" className="svc-primary" onClick={printReport}>Print end of day</button>
-      </section>
-      <section className="svc-card" aria-label="Demo script">
-        <h2>Live demo</h2>
+      </details>
+      <details className="svc-card" aria-label="Demo script">
+        <summary>Live demo</summary>
         <ol>
           <li>Sign in on the PIN pad. Stay on this screen.</li>
           <li>As the waiter, tap a free table, enter covers, and open it. The table shows occupied at once.</li>
@@ -219,7 +218,7 @@ export default function LiveDay({ state, stockLines, stockFailed = false }) {
           <li>Open Manager. Today shows sales, covers, the average check, open tables, kitchen time, top items, and low stock.</li>
           <li>Print the end-of-day report. It is a staging print, not a Foodics close.</li>
         </ol>
-      </section>
+      </details>
     </>
   );
 }

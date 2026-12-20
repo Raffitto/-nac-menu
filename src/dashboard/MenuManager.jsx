@@ -354,7 +354,7 @@ function ItemVisibilityModal({
       >
         <h4>Guest menu visibility</h4>
         <p className="mm-hide-dialog-sub">
-          {item?.name_en} — applies everywhere on the customer menu (Desserts, Evening desserts, etc.).
+          {item?.name_en} — this draft covers all placements in the selected branch. Review and publish changes separately to update the guest menu.
         </p>
         <div className="mm-hide-options">
           <label className={`mm-hide-option ${form.mode === "active" ? "selected" : ""}`}>
@@ -424,7 +424,7 @@ function ItemVisibilityModal({
           </button>
           <button className="mm-btn mm-btn-primary" onClick={onConfirm} disabled={loading}>
             {loading ? <Loader2 size={14} className="mm-spin-icon" /> : null}
-            Save visibility
+            Save visibility draft
           </button>
         </div>
       </motion.div>
@@ -1646,6 +1646,7 @@ export default function MenuManager() {
   ]);
 
   const handleToggleSoldOut = useCallback(async (item) => {
+    if (readOnlyMenu) return;
     const newVal = !item.sold_out;
     try {
       const draftSave = await saveMenuItemDraft({
@@ -1671,7 +1672,7 @@ export default function MenuManager() {
       showToast(friendlyActionErrorMessage(e, "Could not update sold out status. Please try again."), "error");
       await loadMenuForCategory(selectedCatId);
     }
-  }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  }, [readOnlyMenu, menuBranch, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
 
   const openVisibilityModal = useCallback((item) => {
     const untilMs = parseHiddenUntil(item);
@@ -1688,7 +1689,7 @@ export default function MenuManager() {
   }, []);
 
   const handleSaveVisibility = useCallback(async () => {
-    if (!visibilityTarget) return;
+    if (!visibilityTarget || readOnlyMenu || visibilityLoading) return;
     setVisibilityLoading(true);
     try {
       const patch = resolveVisibilityPatch(visibilityForm);
@@ -1717,7 +1718,7 @@ export default function MenuManager() {
     } finally {
       setVisibilityLoading(false);
     }
-  }, [visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, menuBranch]);
+  }, [readOnlyMenu, visibilityLoading, visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, menuBranch]);
 
   const handleDuplicateItem = useCallback(async (item, e) => {
     e.stopPropagation();
@@ -2970,6 +2971,7 @@ export default function MenuManager() {
             </div>
           </div>
 
+        </div>
           {activeTab === "menu" && selectedCatId && (
             <div className="mm-search-bar">
               <div className="mm-search-input-wrap">
@@ -2982,6 +2984,10 @@ export default function MenuManager() {
                   aria-label="Search menu items"
                 />
               </div>
+              <select className="mm-quick-filter" aria-label="Filter items" value={activeFilter}
+                onChange={(event) => setActiveFilter(event.target.value)}>
+                {FILTER_OPTIONS.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+              </select>
               <div className="mm-filter-pills">
                 {FILTER_OPTIONS.map((f) => (
                   <button
@@ -2996,7 +3002,6 @@ export default function MenuManager() {
               </div>
             </div>
           )}
-        </div>
 
         <div className={`mm-content ${commandDockVisible ? "has-command-dock" : ""}`}>
           {error && (
@@ -3302,7 +3307,7 @@ export default function MenuManager() {
                                   <div className="mm-item-card-copy-top">
                                   <div className="mm-item-card-name">{item.name_en}</div>
                                   <div className="mm-item-card-price">
-                                    {item.price || "—"}
+                                    {item.price == null || item.price === "" ? "—" : /^\d+(?:\.\d+)?$/.test(String(item.price).trim()) ? item.price + " SAR" : item.price}
                                   </div>
                                   </div>
 
@@ -3340,6 +3345,7 @@ export default function MenuManager() {
 
                                   <div
                                     className="mm-item-card-actions"
+                                    hidden={readOnlyMenu}
                                     onClick={(e) => e.stopPropagation()}
                                     onPointerDown={isolateInteractivePointer}
                                   >
@@ -3354,6 +3360,7 @@ export default function MenuManager() {
                                     <MenuManagerTooltip label={MENU_TOOLTIPS.visibility}>
                                       <button
                                         className={`mm-item-action-btn ${!guestHidden ? "active-toggle" : ""}`}
+                                        disabled={readOnlyMenu}
                                         onClick={() => openVisibilityModal(item)}
                                         title="Guest menu visibility"
                                         aria-label="Change guest menu visibility"
@@ -3740,7 +3747,7 @@ export default function MenuManager() {
                     ) : (
                       <>
                         <Upload size={24} style={{ color: "rgba(249,249,247,0.3)" }} />
-                        <span className="mm-img-upload-text">Drop image or click to upload</span>
+                        <span className="mm-img-upload-text">Choose a photo</span>
                       </>
                     )}
                     <input
@@ -3749,6 +3756,29 @@ export default function MenuManager() {
                       accept="image/*"
                       style={{ display: "none" }}
                       onChange={handleImageSelect}
+                    />
+                  </div>
+                </div>
+
+                {/* Price & Calories */}
+                <div className="mm-field-row mm-pricing">
+                  <div className="mm-field">
+                    <label className="mm-field-label">Price</label>
+                    <input
+                      className="mm-field-input"
+                      aria-label="Price" inputMode="decimal"
+                      value={editingItem.price}
+                      onChange={(e) => setEditingItem((p) => ({ ...p, price: e.target.value }))}
+                      placeholder="e.g. 52 SAR"
+                    />
+                  </div>
+                  <div className="mm-field">
+                    <label className="mm-field-label">Calories</label>
+                    <input
+                      className="mm-field-input"
+                      value={editingItem.calories}
+                      onChange={(e) => setEditingItem((p) => ({ ...p, calories: e.target.value }))}
+                      placeholder="e.g. 817 or -"
                     />
                   </div>
                 </div>
@@ -3795,28 +3825,6 @@ export default function MenuManager() {
                     onChange={(e) => setEditingItem((p) => ({ ...p, desc_ar: e.target.value }))}
                     placeholder="وصف الطبق…"
                   />
-                </div>
-
-                {/* Price & Calories */}
-                <div className="mm-field-row">
-                  <div className="mm-field">
-                    <label className="mm-field-label">Price</label>
-                    <input
-                      className="mm-field-input"
-                      value={editingItem.price}
-                      onChange={(e) => setEditingItem((p) => ({ ...p, price: e.target.value }))}
-                      placeholder="e.g. 52 SAR"
-                    />
-                  </div>
-                  <div className="mm-field">
-                    <label className="mm-field-label">Calories</label>
-                    <input
-                      className="mm-field-input"
-                      value={editingItem.calories}
-                      onChange={(e) => setEditingItem((p) => ({ ...p, calories: e.target.value }))}
-                      placeholder="e.g. 817 or -"
-                    />
-                  </div>
                 </div>
 
                 {/* Placements */}
@@ -3975,7 +3983,7 @@ export default function MenuManager() {
                 <button
                   className={`mm-btn mm-btn-primary${editorDirty ? " mm-btn-emphasis" : ""}`}
                   onClick={handleSaveItem}
-                  disabled={saving}
+                  disabled={saving || readOnlyMenu}
                   aria-label={editorMode === "create" ? "Save draft item" : "Save draft"}
                   data-testid="save-menu-item-button"
                 >

@@ -1,3 +1,4 @@
+import "../../staff.css";
 import React, { useEffect, useState } from "react";
 import { restaurantApiBase } from "../devApi/endpoint";
 import { LOCAL_DEMO_STAFF } from "../localDemoAccess";

@@ -1,3 +1,4 @@
+import "../../staff.css";
 import React, { useEffect, useRef, useState } from "react";
 import { assertSingleServiceIdentity, openSimulatedService, operationalStatus, performServiceAction, serviceSummary } from "../contracts";
 import { loadServiceSnapshot, saveServiceSnapshot } from "../model";
@@ -857,6 +858,12 @@ export default function ServiceShell({
     );
   }
 
+  const groups = workspaceGroups(workspacesForSession({
+            audience: devSession?.audience || (devSession && demoAccess ? "development" : null),
+            role,
+            mfaVerified: devSession?.mfaVerified === true,
+            tenantId: devSession?.tenantId || null,
+          }));
   return (
     <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-workspace={workspace} data-branch={branchId} data-revision={revision} data-role={role}>
       <header className="svc-header nac-staff-header">
@@ -866,12 +873,14 @@ export default function ServiceShell({
           <p className="nac-staff-role">{ROLES.find((row) => row.id === role)?.label || role}</p>
           <p className="nac-test-mode" data-testid="staging-banner">Test mode</p>
         <nav className="svc-workspace nac-staff-workspaces" aria-label="Restaurant workspace">
-          {workspaceGroups(workspacesForSession({
-            audience: devSession?.audience || (devSession && demoAccess ? "development" : null),
-            role,
-            mfaVerified: devSession?.mfaVerified === true,
-            tenantId: devSession?.tenantId || null,
-          })).map((group) => (
+          <select aria-label="Switch workspace" value={workspace} onChange={(event) => setWorkspace(event.target.value)}>
+            {groups.map((group) => (
+              <optgroup key={group.label} label={group.label === "Production" ? "Kitchen and bar" : group.label}>
+                {group.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          {groups.map((group) => (
             <section key={group.label} aria-label={pinPadHostAllowed(typeof window === "undefined" ? "" : window.location.hostname) && group.label === "Production" ? "Kitchen and bar" : group.label}>
               {group.items.map((item) => (
                 <button

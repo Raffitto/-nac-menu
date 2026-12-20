@@ -1,3 +1,4 @@
+import { applyLocalDiscount } from "./staffDiscount";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import CashierWorkspace from "./CashierWorkspace";
 import { defaultLayoutDocument } from "./layoutDocument";
@@ -8,9 +9,9 @@ function openBill() {
   fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
 }
 
-function renderCashier(bill, items) {
-  sessionStorage.clear();
-  render(
+function renderCashier(bill, items, mount = render) {
+  if (mount === render) sessionStorage.clear();
+  return mount(
     <CashierWorkspace
       restaurant={{
         state: {
@@ -264,4 +265,19 @@ test("a legacy bill identifies the reconstructed amount", () => {
   );
   openBill();
   expect(screen.getByText(RECONSTRUCTED_LIMIT)).toBeInTheDocument();
+});
+
+test("the open cashier ticket updates from 377 to 339.30 SAR on the confirmed percentage patch", () => {
+  const bill = {
+    id: "bill-1", sessionId: "session-1", status: "open", total: 377, totalMinor: 37700,
+    outstanding: 377, amountProvenance: "snapshot", paid: false,
+  };
+  const items = [{ id: "line-1", name: "Test order", price: 377, status: "queued", modifiers: [] }];
+  const { rerender } = renderCashier(bill, items);
+  openBill();
+  const total = screen.getByText("TOTAL 377 SAR");
+  const [next] = applyLocalDiscount([bill], { billId: bill.id, basis: "percent", value: 10 });
+  renderCashier(next, items, rerender);
+  expect(total).toHaveTextContent("TOTAL 339.30 SAR");
+  expect(screen.getByRole("button", { name: "PAY" })).toBeEnabled();
 });

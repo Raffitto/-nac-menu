@@ -100,10 +100,18 @@ export default function ManagerDashboard({
 
   return (
     <div className="mgr-board" data-testid="manager-board">
+      <section className="shift-focus" aria-label="Service priorities">
+        <h2>Needs attention</h2>
+        <ul>
+          <li><strong>{arrivals.length}</strong> Waiting to be seated</li>
+          <li><strong>{unassignedItems.length}</strong> Items without a station</li>
+          <li><strong>{stockFailed ? "Unavailable" : stockLines?.filter((line) => line.low || line.negative).length ?? "…"}</strong> Low or negative stock</li>
+        </ul>
+      </section>
       <LiveDay state={state} stockLines={stockLines} stockFailed={stockFailed} />
-      <section className="svc-card" aria-label="Branch stock">
-        <h2>Branch stock</h2>
-        {stockLines == null && <p>Loading stock.</p>}
+      <details className="svc-card" aria-label="Branch stock">
+        <summary>Branch stock</summary>
+        {stockFailed ? <p>Stock unavailable.</p> : stockLines == null && <p>Loading stock.</p>}
         {stockLines && stockLines.length === 0 && <p>No staging stock is loaded for this branch.</p>}
         {stockLines && stockLines.length > 0 && (
           <ul>
@@ -117,9 +125,9 @@ export default function ManagerDashboard({
             ))}
           </ul>
         )}
-      </section>
-      <section className="svc-card" aria-label="Restaurant overview">
-        <h2>Restaurant overview</h2>
+      </details>
+      <details className="svc-card" aria-label="Restaurant overview">
+        <summary>Restaurant overview</summary>
         <p className="svc-gap">
           Counts come from this branch in the local development database. Payments shown are simulated only.
         </p>
@@ -131,7 +139,7 @@ export default function ManagerDashboard({
             </li>
           ))}
         </ul>
-      </section>
+      </details>
 
       <div className="mgr-grid">
         <section className="svc-card" aria-label="Floor management">
@@ -246,8 +254,8 @@ export default function ManagerDashboard({
         </section>
       </div>
 
-      <section className="svc-card" aria-label="Verified capacity">
-        <h2>Verified capacity</h2>
+      <details className="svc-card" aria-label="Verified capacity">
+        <summary>Verified capacity</summary>
         <VerifiedSeatsForm
           tables={tables}
           role="manager"
@@ -261,9 +269,9 @@ export default function ManagerDashboard({
           }}
         />
         {capacityNotice && <p role="status">{capacityNotice}</p>}
-      </section>
-      <section className="svc-card" aria-label="Guest profiles">
-        <h2>Guest profiles</h2>
+      </details>
+      <details className="svc-card" aria-label="Guest profiles">
+        <summary>Guest profiles</summary>
         <label>
           Guest
           <select aria-label="Guest to edit" value={profileGuestId} onChange={(event) => setProfileGuestId(event.target.value)}>
@@ -279,7 +287,7 @@ export default function ManagerDashboard({
         />
         <MergeGuestsForm guests={state.guests || []} role="manager" intelligence={intelligence} onNotice={setGuestNotice} />
         {guestNotice && <p role="status">{guestNotice}</p>}
-      </section>
+      </details>
       <StationAssignments restaurant={restaurant} orderMenu={orderMenu} dispatch={dispatch} />
     </div>
   );
@@ -362,8 +370,8 @@ function StationAssignments({ restaurant, orderMenu, dispatch }) {
   if (!dispatch) return null;
 
   return (
-      <section className="svc-card" aria-label="Kitchen routing">
-      <h2>Kitchen routing</h2>
+      <details className="svc-card" aria-label="Kitchen routing">
+      <summary>Kitchen routing</summary>
       <p className="svc-gap">A product stays Unassigned until a manager saves a station for this branch. A category name does not choose a station.</p>
       {stations.length === 0 && <p>No preparation station is configured.</p>}
       <ul className="svc-list">
@@ -417,6 +425,6 @@ function StationAssignments({ restaurant, orderMenu, dispatch }) {
           {assignments.map((row) => <li key={`${row.catalogueItemId}:${row.stationId}`}>{row.catalogueItemId} · {row.stationName}</li>)}
         </ul>
       )}
-    </section>
+    </details>
   );
 }

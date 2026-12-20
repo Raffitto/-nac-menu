@@ -57,6 +57,7 @@ import { recordViewPerf } from "../lib/viewPerf";
 import "./styles/admin-dashboard.css";
 import "./styles/platform-os.css";
 import "./styles/settings-view.css";
+import "../staff.css";
 
 const AnalyticsDashboard = lazy(() => import("./AnalyticsDashboard"));
 const IntelligenceHub = lazy(() => import("./views/IntelligenceHub"));
@@ -455,6 +456,9 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
       {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — this build cannot write to production.</p>}
       {isMobileIntelligence ? (
         <nav className="nac-mobile-staff" aria-label="Staff shortcuts">
+          <select aria-label="Go to workspace" value={adminView} onChange={(event) => setAdminView(event.target.value)}>
+            {visibleNav.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
           {canAccessNav("menu") ? (
             <button
               type="button"
@@ -513,7 +517,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
                   key={item.id}
                   type="button"
                   className={`sidebar-item ${isActive ? "active" : ""}`}
-                  whileHover={globalSidebarCollapsed ? undefined : { x: 6 }}
+                  whileHover={globalSidebarCollapsed ? undefined : { x: 1 }}
                   whileTap={{ scale: 0.97 }}
                   onClick={() => setAdminView(item.id)}
                   onMouseEnter={() => {

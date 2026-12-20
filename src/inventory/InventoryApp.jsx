@@ -1,3 +1,4 @@
+import "../staff.css";
 import React, { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 import NacAnalyticsSignIn from "../dashboard/components/NacAnalyticsSignIn";
