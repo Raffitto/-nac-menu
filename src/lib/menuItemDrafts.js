@@ -1,5 +1,10 @@
 import { supabase } from "./supabase";
 import { normalizeBranchId } from "../dashboard/utils/branchIdentity";
+import {
+  isStagingCatalogueMode,
+  stagingCatalogueWriteError,
+  stagingGuestVisibleWriteRefusal,
+} from "./stagingCatalogueGuard";
 
 const DRAFT_FIELDS = ["name_en", "name_ar", "desc_en", "desc_ar", "price", "calories", "image", "sold_out", "active", "hidden_until"];
 
@@ -26,6 +31,18 @@ export async function listMenuItemDrafts(branchId) {
 export async function saveMenuItemDraft({ itemId, branchId, payload, allergenIds }) {
   const branch = normalizeBranchId(branchId);
   if (!itemId || !branch) return { error: new Error("Draft needs an item and a branch.") };
+  const targetError = stagingCatalogueWriteError();
+  if (targetError) return { error: targetError };
+  if (isStagingCatalogueMode()) {
+    const { data: item, error: itemError } = await supabase
+      .from("menu_items")
+      .select("id, active, hidden_until")
+      .eq("id", itemId)
+      .maybeSingle();
+    if (itemError) return { error: itemError };
+    const refusal = stagingGuestVisibleWriteRefusal(item);
+    if (refusal) return { error: new Error(refusal) };
+  }
   const previous = await readMenuItemDraft(itemId);
   const clean = { ...(previous.data?.payload || {}) };
   for (const field of DRAFT_FIELDS) {

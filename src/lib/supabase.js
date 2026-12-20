@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { nacAuthLock } from "./authLock";
 import { fetchWithDeadline } from "./fetchDeadline";
 import { assertHostedFrontendConfig } from "../restaurant/security/stagingTarget";
+import { assertStagingCatalogueTarget } from "./stagingCatalogueGuard";
 
 const frontendConfig = assertHostedFrontendConfig({
   REACT_APP_RESTAURANT_HOSTED: process.env.REACT_APP_RESTAURANT_HOSTED,
@@ -14,7 +15,12 @@ const frontendConfig = assertHostedFrontendConfig({
   REACT_APP_SERVICE_ROLE_KEY: process.env.REACT_APP_SERVICE_ROLE_KEY,
   REACT_APP_SUPABASE_DB_PASSWORD: process.env.REACT_APP_SUPABASE_DB_PASSWORD,
 });
-const url = frontendConfig.ok ? process.env.REACT_APP_SUPABASE_URL : "";
+const catalogueConfig = assertStagingCatalogueTarget({
+  REACT_APP_NAC_STAGING: process.env.REACT_APP_NAC_STAGING,
+  REACT_APP_SUPABASE_URL: process.env.REACT_APP_SUPABASE_URL,
+  hostname: typeof window !== "undefined" ? window.location.hostname : "",
+});
+const url = frontendConfig.ok && catalogueConfig.ok ? process.env.REACT_APP_SUPABASE_URL : "";
 const anonKey = process.env.REACT_APP_SUPABASE_ANON_KEY;
 
 if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
