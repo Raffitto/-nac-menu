@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -28,6 +28,19 @@ import {
   parseSectionDndId,
   sectionDndId,
 } from "../lib/menuManagerOrdering";
+import {
+  classifyTouchRelease,
+  pointerMovedBeyond,
+  TOUCH_SELECT_HOLD_MS,
+} from "./menuInteraction/touchSelectGesture";
+
+function pointFromEvent(event) {
+  const src = event?.nativeEvent || event || {};
+  return {
+    x: Number(src.clientX ?? event?.clientX ?? 0),
+    y: Number(src.clientY ?? event?.clientY ?? 0),
+  };
+}
 
 function collisionDetection(args) {
   const pointerHits = pointerWithin(args);
@@ -53,6 +66,79 @@ export function useMenuManagerDndSensors({ fluid = false } = {}) {
       coordinateGetter: sortableKeyboardCoordinates,
     }),
   );
+}
+
+function useTouchSelectHandlers({
+  enabled,
+  selectionMode,
+  onOpen,
+  onLongPressSelect,
+}) {
+  const startRef = useRef(null);
+  const timerRef = useRef(null);
+  const movedRef = useRef(false);
+  const cancelledRef = useRef(false);
+  const longPressRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  if (!enabled) return null;
+
+  return {
+    onPointerDown: (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (event.target?.closest?.(".mm-item-drag-handle, .mm-item-card-actions, button, a, input")) {
+        cancelledRef.current = true;
+        return;
+      }
+      startRef.current = pointFromEvent(event);
+      movedRef.current = false;
+      cancelledRef.current = false;
+      longPressRef.current = false;
+      clearTimer();
+      timerRef.current = setTimeout(() => {
+        if (movedRef.current || cancelledRef.current) return;
+        longPressRef.current = true;
+        onLongPressSelect?.(event);
+      }, TOUCH_SELECT_HOLD_MS);
+    },
+    onPointerMove: (event) => {
+      if (!startRef.current) return;
+      if (pointerMovedBeyond(startRef.current, pointFromEvent(event))) {
+        movedRef.current = true;
+        clearTimer();
+      }
+    },
+    onPointerUp: (event) => {
+      if (startRef.current && pointerMovedBeyond(startRef.current, pointFromEvent(event))) {
+        movedRef.current = true;
+      }
+      clearTimer();
+    },
+    onPointerCancel: () => {
+      cancelledRef.current = true;
+      clearTimer();
+    },
+    onClick: (event) => {
+      const action = classifyTouchRelease({
+        moved: movedRef.current,
+        cancelled: cancelledRef.current,
+        longPressFired: longPressRef.current,
+      });
+      startRef.current = null;
+      if (action !== "open") return;
+      if (selectionMode) {
+        onLongPressSelect?.(event);
+        return;
+      }
+      onOpen?.();
+    },
+  };
 }
 
 export function SectionFrame({
@@ -90,24 +176,29 @@ export function ItemFrame({
   className = "",
   label = "",
   selected = false,
+  touchSelect = false,
+  selectionMode = false,
   onOpen,
   onSelectClick,
+  onLongPressSelect,
   onContextMenu,
   children,
 }) {
   if (!dndEnabled) {
     return (
-      <div
-        className={`mm-item-card ${className} ${selected ? "is-selected" : ""}`}
-        data-testid={`sortable-item-${itemId}`}
-        onClick={(event) => {
-          if (onSelectClick) onSelectClick(event);
-          else onOpen?.();
-        }}
+      <FilteredItemCard
+        itemId={itemId}
+        className={className}
+        selected={selected}
+        touchSelect={touchSelect}
+        selectionMode={selectionMode}
+        onOpen={onOpen}
+        onSelectClick={onSelectClick}
+        onLongPressSelect={onLongPressSelect}
         onContextMenu={onContextMenu}
       >
         {children}
-      </div>
+      </FilteredItemCard>
     );
   }
   return (
@@ -117,12 +208,51 @@ export function ItemFrame({
       className={className}
       label={label}
       selected={selected}
+      touchSelect={touchSelect}
+      selectionMode={selectionMode}
       onOpen={onOpen}
       onSelectClick={onSelectClick}
+      onLongPressSelect={onLongPressSelect}
       onContextMenu={onContextMenu}
     >
       {children}
     </SortableItemShell>
+  );
+}
+
+function FilteredItemCard({
+  itemId,
+  className = "",
+  selected = false,
+  touchSelect = false,
+  selectionMode = false,
+  onOpen,
+  onSelectClick,
+  onLongPressSelect,
+  onContextMenu,
+  children,
+}) {
+  const touchHandlers = useTouchSelectHandlers({
+    enabled: touchSelect,
+    selectionMode,
+    onOpen,
+    onLongPressSelect,
+  });
+
+  return (
+    <div
+      className={`mm-item-card ${className} ${selected ? "is-selected" : ""}`}
+      data-testid={`sortable-item-${itemId}`}
+      {...(touchHandlers || {
+        onClick: (event) => {
+          if (onSelectClick) onSelectClick(event);
+          else onOpen?.();
+        },
+      })}
+      onContextMenu={onContextMenu}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -190,8 +320,11 @@ function SortableItemShell({
   className = "",
   label = "",
   selected = false,
+  touchSelect = false,
+  selectionMode = false,
   onOpen,
   onSelectClick,
+  onLongPressSelect,
   onContextMenu,
   children,
 }) {
@@ -199,6 +332,7 @@ function SortableItemShell({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -214,6 +348,13 @@ function SortableItemShell({
     zIndex: isDragging ? 30 : undefined,
   };
 
+  const touchHandlers = useTouchSelectHandlers({
+    enabled: touchSelect,
+    selectionMode,
+    onOpen,
+    onLongPressSelect,
+  });
+
   return (
     <div
       ref={setNodeRef}
@@ -221,22 +362,32 @@ function SortableItemShell({
       className={`mm-item-card mm-item-card--sortable ${className} ${isDragging ? "mm-item-card--dragging" : ""} ${selected ? "is-selected" : ""} ${disabled ? "mm-item-card--dnd-disabled" : ""}`}
       data-testid={`sortable-item-${itemId}`}
       aria-selected={selected}
-      {...(disabled ? {} : { ...attributes, ...listeners })}
-      onClick={(event) => {
-        if (isDragging) return;
-        if (onSelectClick) onSelectClick(event);
-        else onOpen?.();
-      }}
-      onDoubleClick={(event) => {
-        event.preventDefault();
-        onOpen?.();
-      }}
+      {...(touchHandlers || {
+        onClick: (event) => {
+          if (isDragging) return;
+          if (onSelectClick) onSelectClick(event);
+          else onOpen?.();
+        },
+        onDoubleClick: (event) => {
+          event.preventDefault();
+          onOpen?.();
+        },
+      })}
       onContextMenu={onContextMenu}
     >
       {!disabled && (
-        <span className="mm-item-drag-hint" aria-hidden="true">
-          <GripVertical size={12} />
-        </span>
+        <button
+          type="button"
+          className="mm-item-drag-handle"
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag to reorder ${label || "item"}`}
+          title="Drag to reorder"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <GripVertical size={14} aria-hidden="true" />
+        </button>
       )}
       {children}
     </div>

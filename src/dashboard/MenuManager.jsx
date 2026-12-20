@@ -512,6 +512,7 @@ export default function MenuManager() {
   const [orderStatus, setOrderStatus] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
+  const [touchSelectMode, setTouchSelectMode] = useState(false);
   const [publishDiffOpen, setPublishDiffOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -2924,6 +2925,30 @@ export default function MenuManager() {
                 )}
               </p>
             </div>
+            <div className="mm-touch-select-bar" data-testid="menu-touch-select-bar">
+              <button
+                type="button"
+                className="mm-btn mm-btn-secondary"
+                data-testid="menu-touch-select"
+                onClick={() => setTouchSelectMode(true)}
+              >
+                Select
+              </button>
+              <span data-testid="menu-touch-select-count" aria-live="polite">
+                {selectionApi.count} selected
+              </span>
+              <button
+                type="button"
+                className="mm-btn mm-btn-secondary"
+                data-testid="menu-touch-select-done"
+                onClick={() => {
+                  selectionApi.clear();
+                  setTouchSelectMode(false);
+                }}
+              >
+                Done
+              </button>
+            </div>
             <div className="mm-tab-bar">
               <button
                 className={`mm-tab ${activeTab === "menu" ? "active" : ""}`}
@@ -3219,12 +3244,31 @@ export default function MenuManager() {
                                   sectionId={section.id}
                                   dndEnabled={dndEnabled}
                                   selected={selectionApi.isSelected(item.id)}
+                                  touchSelect={coarsePointer}
+                                  selectionMode={touchSelectMode || selectionApi.count > 0}
                                   className={guestHidden ? "inactive" : ""}
                                   label={item.name_en || "Menu item"}
                                   onOpen={() => openEditItem(item)}
                                   onSelectClick={(event) => {
                                     event.stopPropagation();
                                     selectionApi.handleItemPointerSelect(event, item.id, filteredSections);
+                                  }}
+                                  onLongPressSelect={() => {
+                                    setTouchSelectMode(true);
+                                    selectionApi.setSelection((prev) => {
+                                      const selectedIds = [...(prev.selectedIds || [])];
+                                      const index = selectedIds.indexOf(item.id);
+                                      if (index >= 0 && (touchSelectMode || selectedIds.length > 0)) {
+                                        selectedIds.splice(index, 1);
+                                      } else if (index < 0) {
+                                        selectedIds.push(item.id);
+                                      }
+                                      return {
+                                        selectedIds,
+                                        anchorId: item.id,
+                                        focusId: item.id,
+                                      };
+                                    });
                                   }}
                                   onContextMenu={(event) => {
                                     event.preventDefault();
@@ -4016,7 +4060,10 @@ export default function MenuManager() {
         soldOutMode={selectionAggregates.soldOutMode}
         soldOutLabel={selectionAggregates.soldOutLabel}
         readOnly={readOnlyMenu}
-        onClear={selectionApi.clear}
+        onClear={() => {
+          selectionApi.clear();
+          setTouchSelectMode(false);
+        }}
         onMove={() => setMoveSheetOpen(true)}
         onVisibilityAction={runPrimaryVisibilityAction}
         onHide={hideSelected}

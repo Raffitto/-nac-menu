@@ -686,21 +686,43 @@
   cursor: grabbing;
 }
 
+.mm-item-card {
+  touch-action: manipulation;
+}
+
+.mm-item-drag-handle,
 .mm-item-drag-hint {
   position: absolute;
   top: 10px;
   right: 10px;
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
+  color: rgba(249,249,247,0.72);
+  background: rgba(0,0,0,0.18);
+  touch-action: none;
+}
+
+.mm-item-drag-hint {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
   color: rgba(249,249,247,0.28);
   background: rgba(0,0,0,0.12);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.15s ease;
+}
+
+.mm-touch-select-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .mm-item-card--sortable:hover .mm-item-drag-hint,
@@ -3479,6 +3501,11 @@
   }
   .mm-item-card-price { color: #30484e; }
   .mm-item-card-img-wrap { height: 168px; background: #f3f0ea; }
+  .mm-item-drag-handle {
+    color: #30484e;
+    background: #f3f0ea;
+  }
+  .mm-touch-select-bar .mm-btn { min-height: 44px; }
   .mm-editor {
     position: fixed;
     inset: 0;
