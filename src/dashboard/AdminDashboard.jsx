@@ -456,10 +456,24 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
       {isMobileIntelligence ? (
         <nav className="nac-mobile-staff" aria-label="Staff shortcuts">
           {canAccessNav("menu") ? (
-            <button type="button" data-testid="mobile-menu-manager" onClick={() => setAdminView("menu")}>Menu Manager</button>
+            <button
+              type="button"
+              data-testid="mobile-menu-manager"
+              aria-current={adminView === "menu" ? "page" : undefined}
+              onClick={() => setAdminView("menu")}
+            >
+              Menu Manager
+            </button>
           ) : null}
           {canAccessNav("intelligence") ? (
-            <button type="button" data-testid="mobile-nac-ai" onClick={() => setAdminView("intelligence")}>NAC AI</button>
+            <button
+              type="button"
+              data-testid="mobile-nac-ai"
+              aria-current={adminView === "intelligence" ? "page" : undefined}
+              onClick={() => setAdminView("intelligence")}
+            >
+              NAC AI
+            </button>
           ) : null}
         </nav>
       ) : null}

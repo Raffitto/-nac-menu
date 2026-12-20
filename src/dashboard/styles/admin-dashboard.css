@@ -1832,3 +1832,8 @@ body {
   color: #30484e;
   font-weight: 650;
 }
+.nac-mobile-staff button[aria-current="page"] {
+  background: #30484e;
+  border-color: #30484e;
+  color: #f9f9f7;
+}

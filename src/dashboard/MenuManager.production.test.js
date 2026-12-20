@@ -132,4 +132,14 @@ describe("MenuManager production layout and loading contract", () => {
     expect(visibilitySave).not.toContain("applyMenuItemVisibility");
     expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-editor-footer/);
   });
+
+  test("iPhone Menu Manager uses one-column cards and keeps Save above the keyboard", () => {
+    expect(componentSource).toContain("useKeyboardInset");
+    expect(componentSource).toContain("--mm-keyboard-inset");
+    expect(componentSource).toContain('data-testid="menu-manager-workspace"');
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-item-grid[\s\S]*grid-template-columns:\s*1fr/);
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-item-card-name[\s\S]*white-space:\s*normal/);
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*--mm-keyboard-inset/);
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*overflow-x:\s*hidden/);
+  });
 });

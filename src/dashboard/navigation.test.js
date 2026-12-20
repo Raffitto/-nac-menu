@@ -202,6 +202,11 @@ describe("NAC OS Menu Manager navigation", () => {
     expect(admin).toContain("assignmentPending");
     expect(admin).toMatch(/if \(rbac\.profile\?\.assignmentPending\) return;/);
     expect(admin).toContain('data-testid="mobile-menu-manager"');
+    expect(admin).toContain('data-testid="mobile-nac-ai"');
+    expect(admin.indexOf('data-testid="mobile-menu-manager"')).toBeLessThan(
+      admin.indexOf('data-testid="mobile-nac-ai"'),
+    );
+    expect(admin).toMatch(/canAccessNav\("menu"\)[\s\S]*mobile-menu-manager/);
     window.history.replaceState({}, "", "/");
   });
 });

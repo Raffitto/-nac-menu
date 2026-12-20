@@ -95,6 +95,7 @@ import {
 import MenuItemPlacementEditor from "./MenuItemPlacementEditor";
 import MenuAddItemModal from "./MenuAddItemModal";
 import MenuPublishStatusBar from "./MenuPublishStatusBar";
+import useKeyboardInset from "./hooks/useKeyboardInset";
 import MenuManagerTooltip from "./MenuManagerTooltip";
 import {
   MenuManagerDndProvider,
@@ -433,6 +434,8 @@ function ItemVisibilityModal({
 
 export default function MenuManager() {
   const rbac = useRbac();
+  const keyboardInset = useKeyboardInset();
+  const workspaceStyle = { "--mm-keyboard-inset": `${keyboardInset}px` };
   const readOnlyMenu = !canEditMenuEngineering(rbac.profile);
   const menuBranchOptions = useMemo(
     () =>
@@ -2606,7 +2609,7 @@ export default function MenuManager() {
 
   if (loading) {
     return (
-      <div className="mm">
+      <div className="mm" data-testid="menu-manager-workspace" style={workspaceStyle}>
         <div className="mm-bg-glow" />
         <div className="mm-sidebar">
           <div className="mm-sidebar-header">
@@ -2639,7 +2642,11 @@ export default function MenuManager() {
   }
 
   return (
-    <div className={`mm ${commandDockVisible ? "has-command-dock" : ""} ${previewOpen ? "has-publish-preview" : ""}`}>
+    <div
+      className={`mm ${commandDockVisible ? "has-command-dock" : ""} ${previewOpen ? "has-publish-preview" : ""}`}
+      data-testid="menu-manager-workspace"
+      style={workspaceStyle}
+    >
       <div className="mm-top-shell">
         <MenuPublishStatusBar
           state={publishBarState}
@@ -2900,7 +2907,7 @@ export default function MenuManager() {
           <div className="mm-topbar-row">
             <div>
               <h2 className="mm-topbar-title">
-                {selectedCategory ? selectedCategory.name_en : "Menu"}
+                {selectedCategory ? selectedCategory.name_en : "Menu Manager"}
               </h2>
               <p className="mm-topbar-subtitle">
                 {selectedCategory
