@@ -359,14 +359,17 @@ export default function ServiceShell({
         }
         const financial = action === "recordSimulatedPayment" || action === "settleSimulatedCheck" || action === "pay" || action === "recordRefund";
         const confirmed = result?.ok === true;
-        if (result?.ok === true && action === "discountBill" && payload?.billId && !result?.patch?.bills && !result?.state) {
-          setRestaurant((prev) => ({
-            ...prev,
-            state: {
-              ...prev.state,
-              bills: applyLocalDiscount(prev.state.bills, payload),
-            },
-          }));
+        if (result?.ok === true && action === "discountBill" && payload?.billId && !result?.state) {
+          const patched = (result?.patch?.bills || []).find((row) => row.id === payload.billId);
+          if (!result?.patch?.bills || !Number.isFinite(patched?.outstanding)) {
+            setRestaurant((prev) => ({
+              ...prev,
+              state: {
+                ...prev.state,
+                bills: applyLocalDiscount(prev.state.bills, payload),
+              },
+            }));
+          }
         }
         if (result?.ok === true && action === "voidItem" && payload?.itemId) {
           setRestaurant((prev) => {

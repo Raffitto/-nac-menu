@@ -40,6 +40,23 @@ test("addItem and discountBill return a bill patch so the cashier does not wait 
   expect(server).toContain("action === \"discountBill\"");
 });
 
+test("cashier addItem stays revision-safe and every write returns the post-write revision", () => {
+  expect(server).toMatch(/body\.action === "addItem"/);
+  expect(server).toContain("return { ...acted, revision };");
+  expect(server).not.toContain("return current == null ? acted : { ...acted, revision: current };");
+});
+
+test("kitchen controls stay compact so New Accepted Preparing and Ready remain above the fold", () => {
+  expect(css).toMatch(/\.svc-live \.svc-kitchen \.svc-actions[\s\S]{0,180}display:\s*flex/);
+  expect(css).toMatch(/\.svc-live \.svc-kitchen \.svc-stations[\s\S]{0,180}display:\s*flex/);
+  expect(css).toMatch(/\.svc-live \.svc-kitchen > \.svc-card[\s\S]{0,220}padding:\s*8px/);
+});
+
+test("cashier floor Menu panel stacks above table cards", () => {
+  expect(css).toMatch(/\.svc-header\.nac-staff-header[\s\S]{0,120}z-index:\s*50/);
+  expect(css).toMatch(/\.nac-staff-menu-body[\s\S]{0,80}z-index:\s*60/);
+});
+
 test("kitchen renders each line field as its own block", () => {
   render(
     <KitchenWorkspace

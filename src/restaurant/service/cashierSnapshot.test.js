@@ -230,6 +230,20 @@ test("a sent product opens a bill when the check has no total", async () => {
   await waitFor(() => expect(dispatch.mock.calls.map((call) => call[0])).toEqual(["addItem", "openBill"]));
 });
 
+test("a fresh 10 percent discount shows the outstanding total on the ticket and receipt", () => {
+  renderCashier(
+    { id: "bill-1", sessionId: "session-1", status: "open", total: 45, totalMinor: 4500, outstanding: 40.5, amountProvenance: "snapshot", paid: false },
+    [
+      { id: "line-1", name: "Olives", price: 16, status: "queued", modifiers: [] },
+      { id: "line-2", name: "Beetroot Hummus & Feta", price: 29, status: "queued", modifiers: [] },
+    ],
+  );
+  openBill();
+  expect(screen.getByText(/TOTAL 40.50 SAR/)).toBeInTheDocument();
+  expect(document.getElementById("csh-receipt").textContent).toMatch(/Total 40.50 SAR/);
+  expect(document.getElementById("csh-receipt").textContent).not.toMatch(/Total 45 SAR/);
+});
+
 test("an unpriced check does not show a zero balance", () => {
   renderCashier(
     { id: "bill-1", sessionId: "session-1", status: "open", total: null, outstanding: null, amountProvenance: "unavailable", paid: false },

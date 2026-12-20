@@ -110,4 +110,19 @@ describe("stagingCatalogueGuard", () => {
     expect(stagingPublishRefusal(stagingEnv)).toMatch(/publish/i);
     expect(stagingPublishRefusal({})).toBeNull();
   });
+
+  test("a CLI preview host cannot write the live guest catalogue", () => {
+    expect(
+      assertStagingCatalogueTarget({
+        hostname: "6b28046c3ad63cbf09291c79--nac-os.netlify.app",
+        REACT_APP_SUPABASE_URL: `https://${PRODUCTION_PROJECT_REF}.supabase.co`,
+      }),
+    ).toEqual({ ok: false, reason: "production_database" });
+    expect(
+      applyStagingDraftItemWrite(
+        { name_en: "Staging hidden plate", active: true },
+        { hostname: "6b28046c3ad63cbf09291c79--nac-os.netlify.app" },
+      ).active,
+    ).toBe(false);
+  });
 });

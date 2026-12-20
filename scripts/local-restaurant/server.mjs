@@ -3803,6 +3803,7 @@ export async function handleNodeRequest(req, res) {
           || body.action === "setKitchenStatus"
           || body.action === "markServed"
           || body.action === "sendItems"
+          || body.action === "addItem"
           || body.action === "stockBoard"
           || body.action === "discountBill"
           || body.action === "voidItem"
@@ -3820,7 +3821,11 @@ export async function handleNodeRequest(req, res) {
         }
         const acted = await act(client, session.email, body.action, body.payload, session.branchId, session.role, session);
         if (!actionNeedsFullSnapshot(body.action) && acted?.ok !== false) {
-          return current == null ? acted : { ...acted, revision: current };
+          const revision = (await client.query(
+            "select count(*)::int as revision from restaurant_audit_events where branch_id = $1",
+            [session.branchId],
+          )).rows[0].revision;
+          return { ...acted, revision };
         }
         const next = await snapshot(client, session.branchId);
         return { ...next, ...acted, state: next.state, revision: next.revision };

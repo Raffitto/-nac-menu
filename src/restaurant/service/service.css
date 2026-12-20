@@ -3001,7 +3001,7 @@
 .nac-staff-menu-body {
   position: absolute;
   right: 0;
-  z-index: 20;
+  z-index: 60;
   display: grid;
   gap: 10px;
   width: min(360px, 92vw);
@@ -3012,7 +3012,8 @@
   background: #fff;
   box-shadow: 0 8px 24px rgba(48, 72, 78, 0.08);
 }
-.svc-live .svc-header.nac-staff-header { display: block; }
+.svc-live .svc-header.nac-staff-header { display: block; position: relative; z-index: 50; }
+.nac-staff-menu-body { z-index: 60; }
 .svc-banner { margin: 0 0 8px; font-size: 13px; color: #30484e; background: transparent; }
 .svc-banner:empty { display: none; }
 .csh-products button { display: grid; gap: 4px; align-content: start; }
@@ -3080,4 +3081,43 @@
 .csh-ticket .csh-lines li span:first-child {
   white-space: normal;
   overflow: visible;
+}
+.svc-live .svc-kitchen {
+  gap: 8px;
+  padding: 8px;
+}
+.svc-live .svc-kitchen > .svc-card {
+  padding: 8px 10px;
+}
+.svc-live .svc-kitchen h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+.svc-live .svc-kitchen .svc-stations,
+.svc-live .svc-kitchen .svc-actions,
+.svc-live .svc-kitchen .svc-kitchen-alerts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.svc-live .svc-kitchen .svc-stations button,
+.svc-live .svc-kitchen .svc-actions button,
+.svc-live .svc-kitchen > .svc-card > button {
+  width: auto;
+  min-height: 36px;
+  padding: 6px 10px;
+}
+.svc-live .svc-kitchen .svc-kitchen-alerts label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.svc-live .svc-kitchen .svc-kitchen-alerts input[type="range"] {
+  width: 96px;
+}
+.svc-live .svc-kitchen > .svc-card > p {
+  margin: 4px 0;
+  font-size: 13px;
 }

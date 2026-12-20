@@ -139,7 +139,7 @@ export default function KitchenWorkspace({ restaurant, dispatch, currentTime, on
         {ready && <button type="button" onClick={() => onRole("waiter")}>Continue to waiter</button>}
         {remakeMessage && <p role="status">{remakeMessage}</p>}
         <p>Staging test ticket. This is not a guest order.</p>
-        <div className="svc-actions" aria-label="Kitchen alerts">
+        <div className="svc-actions svc-kitchen-alerts" aria-label="Kitchen alerts">
           <button type="button" onClick={() => { setSoundOn(true); playKitchenChime(volume); }}>Enable ticket sound</button>
           <button type="button" aria-pressed={muted} onClick={() => setMuted((current) => !current)}>{muted ? "Unmute" : "Mute"}</button>
           <label>

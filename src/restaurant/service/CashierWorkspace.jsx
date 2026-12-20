@@ -128,7 +128,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const bill = rounds.find((row) => !row.finalizedAt) || rounds[rounds.length - 1] || null;
   const paid = bill ? paidToward(state.payments, bill.id) : 0;
   const totalKnown = Number.isFinite(bill?.total);
-  const dueMajor = state.developmentDatabase && Number.isFinite(bill?.outstanding)
+  const dueMajor = Number.isFinite(bill?.outstanding)
     ? bill.outstanding
     : (totalKnown ? Math.max(0, bill.total - paid) : null);
   const dueMinor = Number.isFinite(dueMajor) ? Math.round(dueMajor * 100) : 0;
@@ -671,7 +671,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
         </div>
       )}
       <pre id="csh-receipt" className="csh-receipt">
-        {`NAC\nDevelopment/test receipt. No payment was captured.\n${selected ? tableGroupLabel(state, selected.tableId) : ""}\n${order ? order.id : ""}\n${(order?.items || []).map((item) => `${item.quantity || 1} ${item.name} ${money(item.price)}`).join("\n")}\nTotal ${money(Number.isFinite(bill?.total) ? bill.total : dueMajor)}\n${allocations.map((row) => `${row.label} ${minorToAmount(row.amountMinor)} SAR`).join("\n")}`}
+        {`NAC\nDevelopment/test receipt. No payment was captured.\n${selected ? tableGroupLabel(state, selected.tableId) : ""}\n${order ? order.id : ""}\n${(order?.items || []).map((item) => `${item.quantity || 1} ${item.name} ${money(item.price)}`).join("\n")}\nTotal ${totalLabel || money(dueMajor)}\n${allocations.map((row) => `${row.label} ${minorToAmount(row.amountMinor)} SAR`).join("\n")}`}
       </pre>
     </div>
   );
