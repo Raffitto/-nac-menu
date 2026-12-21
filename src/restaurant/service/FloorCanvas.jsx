@@ -229,8 +229,8 @@ export default function FloorCanvas({
         <div
           className={showGrid ? "kh-world kh-grid" : "kh-world"}
           data-scale={view.scale}
-          data-detail={view.scale >= 0.45 ? "1" : "0"}
-          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+          data-detail={view.scale >= 0.72 ? "1" : "0"}
+          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, "--kh-scale": String(view.scale) }}
           onPointerDown={(event) => {
             if (!drawMode || !onPlanPoint || event.target !== event.currentTarget) return;
             const rect = event.currentTarget.getBoundingClientRect();

@@ -15,6 +15,8 @@ export default function PinPad({
   busy = false,
   onRegister,
   confirmLabel = "",
+  appearance = "light",
+  onToggleAppearance = null,
 }) {
   const [digits, setDigits] = useState("");
 
@@ -38,9 +40,14 @@ export default function PinPad({
   }
 
   return (
-    <section className={`nac-pin${shake ? " is-shake" : ""}`} aria-label="Staff PIN">
+    <section className={`nac-pin${shake ? " is-shake" : ""}`} aria-label="Staff PIN" data-appearance={appearance}>
       <img className="nac-pin-mark" src="/nac-logo.svg" alt="NAC" />
       <h1>{title}</h1>
+      {onToggleAppearance ? (
+        <button type="button" className="nac-pin-appearance" aria-pressed={appearance === "dark"} onClick={onToggleAppearance}>
+          {appearance === "dark" ? "Light" : "Dark"}
+        </button>
+      ) : null}
       <div className="nac-pin-dots" aria-label={`${digits.length} of ${PIN_LENGTH} digits`}>
         {Array.from({ length: PIN_LENGTH }, (_, index) => (
           <span key={index} className={index < digits.length ? "is-on" : ""} />

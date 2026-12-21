@@ -151,6 +151,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const [courses, setCourses] = useState(COURSE_PRESETS);
   const [coverTable, setCoverTable] = useState(null);
   const [covers, setCovers] = useState("2");
+  const [phonePane, setPhonePane] = useState("floor");
 
   const selected = state.tables.find((table) => table.id === selectedId)
     || state.tables.find((table) => table.label === selectedLabel && !table.removed)
@@ -634,6 +635,12 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             ? "Categories → product → modifiers → ticket. Send when the round is ready."
             : "Tap a free table, enter covers, and open the order. Reception can still seat a guest."}
         </p>
+        {!posOpen && (
+          <div className="desk-phone-switch" role="tablist" aria-label="Waiter panes">
+            <button type="button" role="tab" aria-selected={phonePane === "floor"} onClick={() => setPhonePane("floor")}>Floor plan</button>
+            <button type="button" role="tab" aria-selected={phonePane === "list"} onClick={() => setPhonePane("list")}>Table list</button>
+          </div>
+        )}
         <div className="desk-tools">
           {posOpen && <button type="button" onClick={leavePos}>Tables</button>}
           {session && <button type="button" onClick={() => onRole("kitchen")}>Continue to kitchen</button>}
@@ -644,7 +651,7 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
       </header>
 
       {!posOpen && (
-        <div className="desk-body">
+        <div className="desk-body" data-phone-pane={phonePane}>
           <aside className="desk-list" aria-label="Tables in service">
             <section>
               <button type="button" className="desk-group" aria-expanded="true">

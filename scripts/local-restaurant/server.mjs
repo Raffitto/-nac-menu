@@ -2478,7 +2478,28 @@ async function act(client, email, action, payload, branchId, role, session = nul
     return { ok: true };
   }
   if (action === "setTableHold") {
-    await client.query("select restaurant_set_table_hold($1, $2)", [payload[0], payload[1]]);
+    const tableId = payload[0];
+    const hold = payload[1];
+    if (hold) {
+      const blocked = (await client.query(
+        `select t.id from restaurant_tables t
+         where t.id = $1 and t.branch_id = $2 and (
+           exists (select 1 from restaurant_sessions s where s.table_id = t.id and s.status = 'open')
+           or exists (
+             select 1 from restaurant_session_tables st
+             join restaurant_sessions s on s.id = st.session_id
+             where st.table_id = t.id and s.branch_id = t.branch_id and s.status = 'open'
+           )
+           or exists (
+             select 1 from restaurant_reservations r
+             where r.table_id = t.id and r.status in ('booked', 'arrived', 'seated')
+           )
+         )`,
+        [tableId, grant.branch_id],
+      )).rows[0];
+      if (blocked) throw new Error("active_service_protected");
+    }
+    await client.query("select restaurant_set_table_hold($1, $2)", [tableId, hold]);
     return { ok: true };
   }
   if (action === "saveLayout") {

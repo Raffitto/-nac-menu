@@ -35,6 +35,12 @@ import { flushWaiterQueue, paymentMustNotQueue, queueInterruptedOrder } from "..
 import "./service.css";
 
 const PIN_DEVICE_KEY = "nac-pin-device";
+const FLOOR_APPEARANCE_KEY = "nac-floor-appearance";
+
+function readFloorAppearance() {
+  if (typeof localStorage === "undefined") return "light";
+  return localStorage.getItem(FLOOR_APPEARANCE_KEY) === "dark" ? "dark" : "light";
+}
 
 function staffPinPadOn() {
   if (typeof window === "undefined") return false;
@@ -142,6 +148,7 @@ export default function ServiceShell({
   const [devPassword, setDevPassword] = useState("");
   const [devSession, setDevSession] = useState(null);
   const pinPadOn = staffPinPadOn();
+  const [appearance, setAppearance] = useState(readFloorAppearance);
   const [pinLocked, setPinLocked] = useState(() => {
     if (!staffPinPadOn() || !devToken()) return staffPinPadOn();
     return idleLocked(readPinActivity(), Date.now());
@@ -176,6 +183,14 @@ export default function ServiceShell({
     setPinMessage("");
     setPinShake(false);
     if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(PIN_ACTIVITY_KEY);
+  }
+
+  function toggleAppearance() {
+    setAppearance((current) => {
+      const next = current === "dark" ? "light" : "dark";
+      try { localStorage.setItem(FLOOR_APPEARANCE_KEY, next); } catch { /* Appearance still switches for this visit. */ }
+      return next;
+    });
   }
 
   useEffect(() => {
@@ -559,7 +574,9 @@ export default function ServiceShell({
         const data = await devState(force ? undefined : revisionRef.current || undefined);
         if (stop) return;
         if (serviceGeneration.current !== generation || pending) {
-          if (force) resync();
+          // A discarded full read must be fetched again. A later poll that asks
+          // "unchanged since revision X" would otherwise keep the stale screen.
+          resync();
           return;
         }
         failedRead = data?.reason === "service_unavailable";
@@ -883,6 +900,8 @@ export default function ServiceShell({
         shake={pinShake}
         branchLabel={pinBranch}
         syncing={pinSyncing}
+        appearance={appearance}
+        onToggleAppearance={toggleAppearance}
       />
     );
   }
@@ -894,13 +913,19 @@ export default function ServiceShell({
             tenantId: devSession?.tenantId || null,
           }));
   return (
-    <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-workspace={workspace} data-branch={branchId} data-revision={revision} data-role={role}>
+    <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-workspace={workspace} data-branch={branchId} data-revision={revision} data-role={role} data-appearance={appearance}>
       <header className="svc-header nac-staff-header">
         <div className="nac-staff-bar">
           <img className="svc-logo" src="/nac-logo.svg" alt="NAC" />
           <h1 className="nac-staff-branch">{branch ? branch.label : "Branch unavailable"}</h1>
           <p className="nac-staff-role">{ROLES.find((row) => row.id === role)?.label || role}</p>
           <p className="nac-test-mode" data-testid="staging-banner">Test mode</p>
+          <button type="button" className="nac-staff-appearance" aria-pressed={appearance === "dark"} onClick={toggleAppearance}>
+            {appearance === "dark" ? "Light" : "Dark"}
+          </button>
+          {pinPadOn && (
+            <button type="button" className="nac-staff-exit" onClick={lockPinPad}>Exit</button>
+          )}
         <nav className="svc-workspace nac-staff-workspaces" aria-label="Restaurant workspace">
           <select aria-label="Switch workspace" value={workspace} onChange={(event) => setWorkspace(event.target.value)}>
             {groups.map((group) => (
