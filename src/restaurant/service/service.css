@@ -4128,3 +4128,35 @@
     min-width: max-content;
   }
 }
+
+/* On a phone the guest panel covers the desk. It must not share a row with the booking list. */
+@media (max-width: 700px) {
+  .svc.svc-live .desk:has(> .desk-drawer) {
+    display: flex;
+    flex-direction: column;
+  }
+  .svc.svc-live .desk > .desk-top,
+  .svc.svc-live .desk > .desk-phone-switch {
+    flex: 0 0 auto;
+  }
+  .svc.svc-live .desk > .desk-drawer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 88px;
+    bottom: 0;
+    z-index: 60;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border-radius: 22px 22px 0 0;
+    overflow: auto;
+  }
+}
+.svc.svc-live[data-appearance="dark"] .desk-drawer {
+  background: #1b2428;
+  color: #f3efe6;
+  border-color: rgba(212, 189, 146, 0.45);
+}
