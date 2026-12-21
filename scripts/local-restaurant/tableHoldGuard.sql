@@ -1,9 +1,12 @@
--- Repo-only guard for restaurant_set_table_hold.
+-- Repo-only replacement for restaurant_set_table_hold.
 -- Not applied to staging or production by this change.
--- The original function lives outside this repository. This file records the
--- intended check: a hold may not be set on a table with its own open session,
--- a joined open session, or a booked, arrived, or seated reservation.
--- Clearing a hold stays allowed.
+-- The original function body is not in this repository. This file replaces that
+-- function in source only, so a later reviewed apply would refuse a hold on a
+-- table with its own open session, a joined open session, or a booked, arrived,
+-- or seated reservation. Clearing a hold stays allowed.
+-- Until this SQL is applied, the live database function itself stays unguarded.
+-- The local server path in server.mjs checks the same conditions before calling
+-- restaurant_set_table_hold.
 
 create or replace function public.restaurant_assert_table_hold_allowed(p_table_id text, p_hold text)
 returns void
@@ -34,5 +37,26 @@ begin
   ) then
     raise exception 'active_service_protected';
   end if;
+end;
+$function$;
+
+create or replace function public.restaurant_set_table_hold(p_table_id text, p_hold text)
+returns text
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  seat public.restaurant_tables;
+begin
+  perform public.restaurant_assert_table_hold_allowed(p_table_id, p_hold);
+  update public.restaurant_tables
+    set hold = nullif(p_hold, '')
+    where id = p_table_id
+    returning * into seat;
+  if not found then
+    raise exception 'table_not_found';
+  end if;
+  return seat.id;
 end;
 $function$;

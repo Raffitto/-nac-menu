@@ -130,7 +130,7 @@ export default function HostWorkspace({
   const [listWidth, setListWidth] = useState(30);
   const [wide, setWide] = useState(() => (
     typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(min-width: 901px)").matches
+      ? window.matchMedia("(min-width: 701px)").matches
       : false
   ));
   const [floorView, setFloorView] = useState("floor");
@@ -151,7 +151,7 @@ export default function HostWorkspace({
   }, [intelligence, state.branchId]);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return undefined;
-    const query = window.matchMedia("(min-width: 901px)");
+    const query = window.matchMedia("(min-width: 701px)");
     const apply = () => setWide(query.matches);
     apply();
     query.addEventListener?.("change", apply);
@@ -945,7 +945,7 @@ export default function HostWorkspace({
         <button type="button" role="tab" aria-selected={phonePane === "floor"} onClick={() => setPhonePane("floor")}>Floor plan</button>
         <button type="button" role="tab" aria-selected={phonePane === "list"} onClick={() => setPhonePane("list")}>Booking list</button>
       </div>
-      <div className="desk-body" data-phone-pane={phonePane} style={wide ? { gridTemplateColumns: `minmax(260px, ${listWidth}%) 8px minmax(0, 1fr)` } : undefined}>
+      <div className="desk-body" data-phone-pane={phonePane} style={wide ? { gridTemplateColumns: `minmax(280px, ${Math.max(listWidth, 34)}%) 8px minmax(0, 1fr)` } : undefined}>
         <aside className="desk-list" aria-label="Reservations">
           {GROUPS.map(([id, label, match]) => {
             const rows = visibleReservations.filter(match);

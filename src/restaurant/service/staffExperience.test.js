@@ -54,8 +54,56 @@ test("table holds refuse reserved and joined tables in the server path and the r
   expect(server).toContain('if (action === "setTableHold")');
   expect(server).toContain("restaurant_session_tables");
   expect(server).toContain("r.status in ('booked', 'arrived', 'seated')");
+  expect(holdSql).toContain("create or replace function public.restaurant_set_table_hold");
   expect(holdSql).toContain("restaurant_assert_table_hold_allowed");
+  expect(holdSql).toContain("live database function itself stays unguarded");
   expect(holdSql).toContain("Not applied to staging or production");
+});
+
+test("Exit returns a PIN-pad session to the login pad", async () => {
+  window.__NAC_PIN_PAD_TEST__ = true;
+  sessionStorage.setItem("nac-dev-restaurant-token", "fixture");
+  sessionStorage.setItem("nac-pin-activity", String(Date.now()));
+  localStorage.setItem("nac-pin-device", "fixture-device");
+  render(<ServiceShell databaseMode />);
+  fireEvent.click(screen.getByRole("button", { name: "Exit" }));
+  expect(await screen.findByRole("heading", { name: "Enter your login PIN" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Exit" })).not.toBeInTheDocument();
+  delete window.__NAC_PIN_PAD_TEST__;
+  sessionStorage.clear();
+});
+
+test("an occupied table uses the occupied status colour", () => {
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.appendChild(style);
+  const layout = defaultLayoutDocument().layouts[0];
+  render(
+    <div className="svc svc-live">
+      <div className="desk">
+        <ServiceFloor
+          state={{
+            branchId: "khobar",
+            tables: layout.tables.map((table) => ({
+              id: table.id,
+              label: table.label,
+              status: table.label === "12" ? "occupied" : "open",
+              active: true,
+            })),
+            sessions: [],
+            reservations: [],
+            guests: [],
+          }}
+          layout={layout}
+          onSelect={() => {}}
+        />
+      </div>
+    </div>,
+  );
+  const occupied = screen.getByRole("button", { name: /Table 12\. Occupied/i });
+  expect(occupied).toHaveAttribute("data-status", "occupied");
+  expect(getComputedStyle(occupied).backgroundColor).toBe("rgb(31, 122, 77)");
+  style.remove();
 });
 
 test("occupied tables render with occupied status on the shared floor", () => {

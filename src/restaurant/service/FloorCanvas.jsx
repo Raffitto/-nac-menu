@@ -229,7 +229,7 @@ export default function FloorCanvas({
         <div
           className={showGrid ? "kh-world kh-grid" : "kh-world"}
           data-scale={view.scale}
-          data-detail={view.scale >= 0.72 ? "1" : "0"}
+          data-detail={view.scale >= 0.45 ? "1" : "0"}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, "--kh-scale": String(view.scale) }}
           onPointerDown={(event) => {
             if (!drawMode || !onPlanPoint || event.target !== event.currentTarget) return;
@@ -316,6 +316,7 @@ export default function FloorCanvas({
               state={state}
               table={table}
               target={targets.get(tableKey(table)) || null}
+              hitSize={hitSizeFor(table, targets, view.scale)}
               pressed={selectedLabel === table.label}
               onSelect={onSelect}
               onMove={onMove}
@@ -524,7 +525,21 @@ function seatText(service) {
   return `${service.minSeats} to ${service.maxSeats} seats`;
 }
 
-function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize }) {
+function hitSizeFor(table, targets, scale) {
+  const target = targets.get(tableKey(table));
+  if (!target) return null;
+  let nearest = Infinity;
+  targets.forEach((other, key) => {
+    if (key === tableKey(table)) return;
+    nearest = Math.min(nearest, Math.hypot(other.x - target.x, other.y - target.y));
+  });
+  const footprint = tableFootprint(table);
+  const wanted = 44 / Math.max(Number(scale) || 0.2, 0.2);
+  const cap = Number.isFinite(nearest) ? Math.max(footprint.w, footprint.h, nearest - 2) : wanted;
+  return Math.round(Math.min(wanted, cap));
+}
+
+function MapTable({ state, table, target, hitSize, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize }) {
   const drag = useRef(null);
   const service = state.tables.find((row) => row.id === table.id)
     || state.tables.find((row) => row.label === table.label && !String(table.id || "").startsWith("layout-"))
@@ -621,7 +636,7 @@ function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked
         combinedWith ? `Combined with ${combinedWith}` : null,
         picked && combinePick ? "Selected" : null,
       ].filter(Boolean).join(". ")}
-      style={{ left: target ? `${(target.x / WORLD_WIDTH) * 100}%` : `${table.x}%`, top: target ? `${(target.y / WORLD_HEIGHT) * 100}%` : `${table.y}%`, width: `${footprint.w}px`, height: `${footprint.h}px`, minHeight: `${footprint.h}px`, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)` }}
+      style={{ left: target ? `${(target.x / WORLD_WIDTH) * 100}%` : `${table.x}%`, top: target ? `${(target.y / WORLD_HEIGHT) * 100}%` : `${table.y}%`, width: `${footprint.w}px`, height: `${footprint.h}px`, minHeight: `${footprint.h}px`, transform: `translate(-50%, -50%) rotate(${Number(table.rotation) || 0}deg)`, "--kh-hit": hitSize ? `${hitSize}px` : undefined }}
       onClick={(event) => onSelect(table.label, event)}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}

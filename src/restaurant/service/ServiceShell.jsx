@@ -44,6 +44,7 @@ function readFloorAppearance() {
 
 function staffPinPadOn() {
   if (typeof window === "undefined") return false;
+  if (typeof window !== "undefined" && window.__NAC_PIN_PAD_TEST__ === true) return true;
   if (process.env.NODE_ENV === "test") return false;
   return pinPadHostAllowed(window.location.hostname);
 }
