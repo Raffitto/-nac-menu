@@ -763,14 +763,18 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             </dl>
 
             <div className="desk-drawer-actions">
-              <button
-                type="button"
-                className="svc-primary"
-                disabled={!canOpen}
-                onClick={() => dispatch("openSession", selected.id, "Dining session open. One kitchen ticket was created.")}
-              >
-                {session ? "Dining session is open" : "Open dining session"}
-              </button>
+              {session ? (
+                <p className="desk-quiet pos-session-note">Dining session is open</p>
+              ) : (
+                <button
+                  type="button"
+                  className="svc-primary"
+                  disabled={!canOpen}
+                  onClick={() => dispatch("openSession", selected.id, "Dining session open. One kitchen ticket was created.")}
+                >
+                  Open dining session
+                </button>
+              )}
               <button type="button" onClick={() => onRole("host")}>Back to host</button>
             </div>
 

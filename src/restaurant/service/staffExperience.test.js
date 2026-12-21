@@ -89,6 +89,10 @@ test("dark guest tiles stay dark and seated details hide arrival actions", () =>
   expect(host).not.toContain("Capacity is unverified. No seat count is assumed.");
   expect(host).toContain('selectedReservation.status === "booked"');
   expect(host).toContain('selectedReservation.status === "seated"');
+  expect(host).not.toContain("Save reservation change");
+  expect(css).toMatch(/\.desk-drawer-head \{[\s\S]*?display:\s*flex/);
+  expect(css).toMatch(/@media \(max-width: 700px\) \{[\s\S]*?\.svc\.svc-live \.pos-body \{[\s\S]*?overflow-y:\s*auto/);
+  expect(css).toMatch(/@media \(max-width: 700px\) \{[\s\S]*?\.svc\.svc-live \.pos-ticket,[\s\S]*?overflow:\s*visible/);
 });
 
 test("phone guest details open as a full-width panel", () => {

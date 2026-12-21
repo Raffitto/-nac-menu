@@ -17,29 +17,55 @@ const SOURCE_LABEL = {
   concierge: "Concierge",
 };
 
-export function StayDetailsEditor({ reservation, onSaveDuration, onSaveSource }) {
+export function StayDetailsEditor({ reservation, onSaveDuration, onSaveSource, onSaveReservation }) {
   const [minutes, setMinutes] = useState("");
   const [source, setSource] = useState(reservation?.source || "");
+  const [party, setParty] = useState(String(reservation?.partySize || ""));
+  const [date, setDate] = useState(reservation?.date || "");
+  const [time, setTime] = useState(reservation?.time || "");
   useEffect(() => {
     setMinutes("");
     setSource(reservation?.source || "");
-  }, [reservation?.id, reservation?.source]);
+    setParty(String(reservation?.partySize || ""));
+    setDate(reservation?.date || "");
+    setTime(reservation?.time || "");
+  }, [reservation?.id, reservation?.source, reservation?.partySize, reservation?.date, reservation?.time]);
   if (!reservation) return null;
-  const canEditDuration = ["booked", "arrived"].includes(reservation.status);
+  const canEditStay = ["booked", "arrived"].includes(reservation.status);
   const sourceDecision = reservationSourceDraft(source);
   const sourceChanged = sourceDecision.ok && source !== (reservation.source || "");
-  const canSave = (canEditDuration && minutes.trim() !== "") || sourceChanged;
+  const stayChanged = canEditStay && (
+    Number(party) !== reservation.partySize
+    || (date || "") !== (reservation.date || "")
+    || (time || "") !== (reservation.time || "")
+  );
+  const canSave = (canEditStay && minutes.trim() !== "") || sourceChanged || stayChanged;
   return (
     <form className="desk-edit" aria-label="Reservation details" onSubmit={(event) => {
       event.preventDefault();
-      if (canEditDuration && minutes.trim() !== "") onSaveDuration(minutes);
+      if (stayChanged) onSaveReservation?.({ partySize: Number(party), date: date || null, time: time || null });
+      if (canEditStay && minutes.trim() !== "") onSaveDuration(minutes);
       if (sourceChanged) onSaveSource(sourceDecision.source);
     }}>
-      {canEditDuration && (
-        <label>
-          Duration in minutes
-          <input aria-label="Duration in minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
-        </label>
+      {canEditStay && (
+        <div className="desk-edit-stay">
+          <label>
+            Party size
+            <input aria-label="Party size" name="party" type="number" min="1" max="99" value={party} onChange={(event) => setParty(event.target.value)} />
+          </label>
+          <label>
+            Date
+            <input aria-label="Reservation date" name="date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          </label>
+          <label>
+            Time
+            <input aria-label="Reservation time" name="time" value={time} onChange={(event) => setTime(event.target.value)} />
+          </label>
+          <label>
+            Duration
+            <input aria-label="Duration in minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+          </label>
+        </div>
       )}
       <label>
         Source

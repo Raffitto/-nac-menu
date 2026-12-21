@@ -1458,10 +1458,10 @@ export default function HostWorkspace({
           {selectedReservation && (
             <>
               <dl className="desk-facts">
-                <div><dt>Time</dt><dd>{selectedView?.time || "Time not recorded"}</dd></div>
-                <div><dt>Duration</dt><dd>{Number.isInteger(selectedView?.durationMinutes) ? `${selectedView.durationMinutes} min` : "Not recorded"}</dd></div>
-                <div><dt>Date</dt><dd>{selectedReservation.date || serviceDate}</dd></div>
-                <div><dt>Covers</dt><dd>{selectedReservation.partySize}</dd></div>
+                {!["booked", "arrived"].includes(selectedReservation.status) && <div><dt>Time</dt><dd>{selectedView?.time || "Time not recorded"}</dd></div>}
+                {!["booked", "arrived"].includes(selectedReservation.status) && <div><dt>Duration</dt><dd>{Number.isInteger(selectedView?.durationMinutes) ? `${selectedView.durationMinutes} min` : "Not recorded"}</dd></div>}
+                {!["booked", "arrived"].includes(selectedReservation.status) && <div><dt>Date</dt><dd>{selectedReservation.date || serviceDate}</dd></div>}
+                {!["booked", "arrived"].includes(selectedReservation.status) && <div><dt>Covers</dt><dd>{selectedReservation.partySize}</dd></div>}
                 <div><dt>Table</dt><dd>{assignedTable(state, selectedReservation) ? assignedTable(state, selectedReservation).label : "No table"}</dd></div>
                 <div><dt>Area</dt><dd>{assignedTable(state, selectedReservation)?.floorId || areaName || "Area follows the table"}</dd></div>
                 <div><dt>Status</dt><dd>{statusLabel(selectedReservation.status)}</dd></div>
@@ -1498,25 +1498,14 @@ export default function HostWorkspace({
                   reservation={selectedView}
                   onSaveDuration={(minutes) => saveDuration(selectedReservation, minutes)}
                   onSaveSource={(source) => saveSource(selectedReservation, source)}
+                  onSaveReservation={(change) => dispatch("updateReservation", {
+                    id: selectedReservation.id,
+                    partySize: change.partySize,
+                    date: change.date,
+                    time: change.time,
+                  }, "Reservation updated.")}
                 />
               </div>
-              {["booked", "arrived"].includes(selectedReservation.status) && (
-                <form className="desk-drawer-actions" onSubmit={(event) => {
-                  event.preventDefault();
-                  const data = new FormData(event.currentTarget);
-                  dispatch("updateReservation", {
-                    id: selectedReservation.id,
-                    partySize: Number(data.get("party")),
-                    date: String(data.get("date") || "") || null,
-                    time: String(data.get("time") || "") || null,
-                  }, "Reservation updated.");
-                }}>
-                  <label>Party size<input name="party" type="number" min="1" max="99" defaultValue={selectedReservation.partySize} /></label>
-                  <label>Date<input name="date" type="date" defaultValue={selectedReservation.date || ""} /></label>
-                  <label>Time<input name="time" defaultValue={selectedReservation.time || ""} /></label>
-                  <button type="submit">Save reservation change</button>
-                </form>
-              )}
               {seating?.ok && ["booked", "arrived"].includes(selectedReservation.status) && (
                 <section aria-label="Suggested tables">
                   <h3>Suggested tables</h3>

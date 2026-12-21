@@ -67,11 +67,11 @@ test("an unverified Khobar table does not invent a seat count", () => {
   render(<ServiceShell />);
   book("Layla", "3");
   selectTable12();
-  expect(screen.getAllByText(/capacity is unverified/i).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/seat count is not verified/i).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Mark arrived" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Cancel reservation" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Mark no-show" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Save reservation change" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Save details" })).toBeDisabled();
 });
 
 test("the waiting list stays on the screen until it is booked", () => {
@@ -161,7 +161,8 @@ test("a delayed ticket is marked from the screen clock", async () => {
 test("host, waiter, kitchen, and cashier share one simulated service", async () => {
   render(<ServiceShell />);
   openLayla();
-  expect(screen.getByRole("button", { name: "Dining session is open" })).toBeDisabled();
+  expect(screen.getByText("Dining session is open")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Dining session is open" })).not.toBeInTheDocument();
   expect(screen.getByTestId("service-summary")).toHaveTextContent("open sessions 1");
 
   await punchItem("French Toast", { modifiers: [/Extra honey/], note: "No nuts" });

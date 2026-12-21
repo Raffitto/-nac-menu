@@ -4163,6 +4163,74 @@
 .desk-quiet { margin: 6px 0; color: #8f7a57; font-size: 13px; }
 .desk-edit-group { display: grid; gap: 8px; margin: 8px 0 12px; }
 .desk-edit { display: grid; gap: 6px; }
+.desk-edit-stay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.desk-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.desk-drawer-head h2 { margin: 0; }
+.desk-drawer-head .desk-icon {
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+}
+.pos-session-note {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px;
+}
+.svc.svc-live .desk-floors {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.svc.svc-live .desk-floors::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+@media (max-width: 700px) {
+  .svc.svc-live .desk-waiter-pos {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .svc.svc-live .pos-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .svc.svc-live .pos-ticket,
+  .svc.svc-live .pos-menu {
+    flex: 0 0 auto;
+    height: auto;
+    overflow: visible;
+    max-height: none;
+    min-height: 0;
+  }
+}
+@media (min-width: 701px) and (max-width: 980px) {
+  .svc.svc-live .desk-floors {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .svc.svc-live .desk-floors button {
+    flex: 0 0 auto;
+    min-width: max-content;
+  }
+  .svc.svc-live .floor-plan .kh-viewport {
+    min-height: 280px;
+  }
+}
 .svc.svc-live[data-appearance="dark"] .desk-facts div,
 .svc.svc-live[data-appearance="dark"] .desk-card-note {
   background: rgba(36, 50, 56, 0.92);
