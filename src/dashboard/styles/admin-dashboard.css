@@ -173,8 +173,33 @@ body {
 }
 
 .admin-shell--restaurant-workspace .desk-body {
-  grid-template-columns: minmax(280px, 340px) 8px minmax(0, 1fr);
   overflow: auto;
+}
+
+@media (min-width: 801px) {
+  .admin-shell--restaurant-workspace .desk-body {
+    grid-template-columns: minmax(280px, 340px) 8px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 800px) {
+  .admin-shell--restaurant-workspace,
+  .admin-shell--restaurant-workspace .admin-content,
+  .admin-shell--restaurant-workspace .admin-restaurant-pane,
+  .admin-shell--restaurant-workspace .svc:has(.desk),
+  .admin-shell--restaurant-workspace .desk {
+    height: auto;
+    min-height: 100dvh;
+    overflow: auto;
+  }
+  .admin-shell--restaurant-workspace .desk-body {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+  .admin-shell--restaurant-workspace .desk-floor .kh-viewport {
+    min-height: 280px;
+    height: min(62vh, 520px);
+  }
 }
 
 .admin-shell--restaurant-workspace .desk-floor > .kh-floor-wrap {

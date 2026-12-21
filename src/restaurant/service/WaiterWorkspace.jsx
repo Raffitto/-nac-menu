@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import ServiceFloor from "./ServiceFloor";
 import { activeLayout } from "./layoutDocument";
-import { hostTables } from "./floorLayout";
 import {
   guestName,
   money,
@@ -172,21 +171,6 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
     ? null
     : (sentTotal || 0) + draftTotal;
 
-  const floorTables = (khobar && layout
-    ? hostTables(layout, state)
-    : state.tables.map((table) => ({
-      id: table.id,
-      label: table.label,
-      shape: table.shape || "square",
-      x: table.x || 50,
-      y: table.y || 50,
-      w: table.w,
-      h: table.h,
-      zone: table.floorId,
-      active: table.active !== false,
-      removed: Boolean(table.removed),
-    }))).filter((table) => table.active !== false && !table.removed);
-
   const occupied = state.tables.filter((table) => ["assigned", "occupied", "combined"].includes(table.status) && !table.removed);
   const freeTables = state.tables.filter((table) => table.status === "open" && table.active !== false && !table.removed);
   const openTables = state.tables.filter((table) => table.status === "open" && !table.removed && table.active !== false);
@@ -212,13 +196,13 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
   const configPrice = Number.isFinite(unitPrice) ? unitPrice * Math.max(1, config.quantity) : null;
 
   useEffect(() => {
-    if (selectedId || selectedLabel) return;
+    if (state.developmentDatabase || selectedId || selectedLabel) return;
     const first = occupied[0] || null;
     if (!first) return;
     setSelectedId(first.id);
     setSelectedLabel(first.label);
     setView("pos");
-  }, [occupied, openTables, selectedId, selectedLabel, state.tables]);
+  }, [occupied, openTables, selectedId, selectedLabel, state.tables, state.developmentDatabase]);
 
   // Category/search/config state must survive restaurant sync + clock re-renders.
   // buildOrderMenu() rebuilds menu.lines every parent paint; never reset shelf from that.
@@ -718,11 +702,10 @@ export default function WaiterWorkspace({ restaurant, dispatch, report, screen, 
             </section>
           </aside>
           <section className="desk-floor" aria-label="Restaurant floor">
-            {khobar || floorTables.length ? (
+            {khobar || state.tables.some((table) => table.active !== false && !table.removed) ? (
               <ServiceFloor
                 state={state}
                 layout={layout}
-                tables={layout ? null : floorTables}
                 selectedLabel={selectedLabel || selected?.label || null}
                 onSelect={chooseTable}
               />

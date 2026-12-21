@@ -137,6 +137,10 @@ export function devDemoLogin(email, role) {
   return request("/demo-session", { email, role });
 }
 
+export function devRealtimeConfig() {
+  return request("/service/realtime");
+}
+
 export function devState(revision) {
   const query = Number.isInteger(revision) ? `?revision=${revision}` : "";
   return request(`/state${query}`);

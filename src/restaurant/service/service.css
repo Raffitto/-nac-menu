@@ -1136,18 +1136,18 @@
 .kh-tethers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .kh-tethers line { stroke: rgba(215, 196, 163, 0.85); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .kh-tethers circle { fill: #d7c4a3; stroke: #161c22; stroke-width: 1; }
-.desk .kh-legend {
+.floor-board .kh-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   margin: 0;
   padding: 6px 10px;
-  color: #9aabbb;
-  font-size: 11px;
-  background: #161c22;
-  border-top: 1px solid #26313b;
+  color: #30484e;
+  font-size: 12px;
+  background: #f9f9f7;
+  border-top: 1px solid #d4bd92;
 }
-.desk .kh-legend span[data-legend]::before {
+.floor-board .kh-legend span[data-legend]::before {
   content: "";
   display: inline-block;
   width: 10px;
@@ -1156,11 +1156,11 @@
   border-radius: 2px;
   vertical-align: -1px;
 }
-.desk .kh-legend span[data-legend="open"]::before { background: #4a5d73; }
-.desk .kh-legend span[data-legend="assigned"]::before { background: #c47d12; }
-.desk .kh-legend span[data-legend="occupied"]::before { background: #1f7a4d; }
-.desk .kh-legend span[data-legend="combined"]::before { background: #6b3fa0; }
-.desk .kh-legend span[data-legend="blocked"]::before { background: #8a2418; }
+.floor-board .kh-legend span[data-legend="open"]::before { background: white; border: 1px solid #d4bd92; }
+.floor-board .kh-legend span[data-legend="assigned"]::before { background: #d4bd92; }
+.floor-board .kh-legend span[data-legend="occupied"]::before { background: #1f7a4d; }
+.floor-board .kh-legend span[data-legend="combined"]::before { background: #6b3fa0; }
+.floor-board .kh-legend span[data-legend="blocked"]::before { background: #8a2418; }
 .desk-tools .desk-edit-floor {
   min-height: 40px;
   font-weight: 700;
@@ -1343,13 +1343,72 @@
   .svc:has(.desk) { height: auto; min-height: 100dvh; overflow: visible; }
   .svc:has(.desk) .desk { flex: 0 0 auto; height: auto; }
   .desk { height: auto; }
-  .desk-top, .desk-body, .desk-waiter .desk-body { grid-template-columns: 1fr; }
+  .desk-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+  }
+  .desk-search,
+  .desk-search input { width: 100%; }
+  .desk-date { justify-content: space-between; width: 100%; }
+  .desk-tools { justify-content: flex-start; width: 100%; }
+  .desk-shifts { width: 100%; }
+  .desk-shifts button { flex: 1 1 0; }
+  .desk-tools .svc-primary,
+  .desk-tools .desk-ghost-btn,
+  .desk-tools .desk-edit-floor { flex: 1 1 calc(50% - 6px); min-height: 44px; }
+  .desk-top, .desk-body, .desk-waiter .desk-body { grid-template-columns: minmax(0, 1fr); }
   .desk-body { overflow: visible; }
   .desk-resize { display: none; }
-  .desk-list { max-height: 360px; border-right: 0; border-bottom: 1px solid #26313b; }
+  .desk-list { max-height: none; border-right: 0; border-bottom: 1px solid #26313b; }
   .desk-floor { overflow: visible; }
+  .desk-overview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px;
+  }
+  .desk-overview span {
+    min-width: 0;
+    white-space: normal;
+  }
+  .desk-list .desk-row {
+    grid-template-columns: 3.25rem minmax(0, 1fr) 1.5rem 2.25rem auto;
+    grid-template-areas:
+      "time name party table status"
+      "time source source source status";
+    column-gap: 8px;
+    row-gap: 2px;
+    min-height: 52px;
+    align-items: center;
+    padding: 8px 10px;
+  }
+  .desk-list .desk-row .desk-time { grid-area: time; }
+  .desk-list .desk-row strong {
+    grid-area: name;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    font-size: 16px;
+  }
+  .desk-list .desk-row .desk-party { grid-area: party; }
+  .desk-list .desk-row .desk-source {
+    grid-area: source;
+    white-space: nowrap;
+    color: #5f767b;
+    font-size: 13px;
+  }
+  .desk-list .desk-row .desk-table { grid-area: table; }
+  .desk-list .desk-row .desk-pill { grid-area: status; }
+  .floor-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px;
+  }
+  .floor-card { min-width: 0; width: 100%; }
+  .floor-card span { max-width: 100%; overflow-wrap: anywhere; }
   .desk-floor .kh-floor-wrap { flex: 0 0 auto; }
-  .desk-floor .kh-viewport { flex: 0 0 auto; height: 68vh; max-height: 640px; min-height: 280px; }
+  .desk-floor .kh-viewport { flex: 0 0 auto; height: min(62vh, 520px); max-height: 640px; min-height: 280px; }
   .desk-tools, .desk-date { justify-content: flex-start; }
 }
 
@@ -3120,4 +3179,28 @@
 .svc-live .svc-kitchen > .svc-card > p {
   margin: 4px 0;
   font-size: 13px;
+}
+
+
+/* All service desks share the same fitted canvas and section controls. */
+.svc-live .csh > .desk-floor { flex: 1; min-height: 0; }
+.floor-plan.floor-board { flex: 1; min-height: 320px; min-width: 0; overflow: auto; }
+.floor-plan .floor-summary { padding: 6px 12px; font-size: 13px; }
+.floor-plan .kh-zones polygon { fill: #d4bd9226; stroke: #d4bd92; stroke-width: .16; }
+.floor-plan .kh-zones text { fill: #30484e; font-size: 1.55px; }
+.svc.svc-live .floor-plan .kh-viewport { min-height: 220px; }
+.svc.svc-live .floor-plan .kh-table { padding: 0; min-width: 0; box-sizing: border-box; }
+.svc.svc-live .floor-plan .kh-num { font-size: 20px; font-weight: 700; line-height: 1; }
+.svc.svc-live .floor-plan .kh-table:is([data-status="assigned"], [data-status="reserved"], [data-status="open"][data-phase="reserved"]) { background: #d4bd92; color: #30484e; }
+.svc.svc-live .floor-plan .kh-table[data-status="combined"] { background: #6b3fa0; color: white; }
+.svc.svc-live .floor-plan .kh-table[data-status="blocked"] { background: #8a2418; color: white; }
+.floor-plan .kh-table:is([aria-pressed="true"], :focus-visible) { outline: 4px solid #8f7a57; outline-offset: 2px; }
+.floor-board .kh-legend span[data-legend="arrived"]::before { background: #1d4e89; }
+.floor-board .kh-legend span[data-legend="cleaning"]::before { background: #c56a12; }
+.floor-plan .floor-tabs { flex-shrink: 0; }
+@media (max-width: 800px) {
+  .desk-floor .floor-plan.floor-board { flex: 0 0 auto; overflow: visible; }
+  .desk-floor .floor-plan .kh-floor-wrap { flex: 0 0 auto; }
+  .desk-floor .floor-plan .kh-viewport { flex: none; height: min(62vh, 520px); }
+  .floor-plan .floor-tabs { position: static; }
 }

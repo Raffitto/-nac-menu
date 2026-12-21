@@ -16,7 +16,6 @@ import {
 } from "./cashierDesk";
 import ServiceFloor from "./ServiceFloor";
 import { activeLayout } from "./layoutDocument";
-import { hostTables } from "./floorLayout";
 import {
   discountExplanation,
   guestName,
@@ -100,7 +99,6 @@ const TOOLS = {
 export default function CashierWorkspace({ restaurant, dispatch, managerAct, screen, setScreen, role, menu = [], reload, layoutDoc }) {
   const state = restaurant.state;
   const layout = layoutDoc ? activeLayout(layoutDoc) : null;
-  const floorTables = layout ? hostTables(layout, state) : null;
   const [view, setView] = useState("floor");
   const [selectedId, setSelectedId] = useState(null);
   const [channelId, setChannelId] = useState(null);
@@ -497,7 +495,6 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
           <ServiceFloor
             state={state}
             layout={layout}
-            tables={layout ? null : floorTables}
             onSelect={(label) => {
               const table = (state.tables || []).find((row) => String(row.label) === String(label) && row.active !== false && !row.removed);
               const session = table && openSessions.find((row) => row.tableId === table.id || (row.combinedTableIds || []).includes(table.id) || row.id === table.sessionId);

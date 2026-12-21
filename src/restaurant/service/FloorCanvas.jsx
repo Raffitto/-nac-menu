@@ -17,6 +17,7 @@ export function capturePointer(target, pointerId) {
 export default function FloorCanvas({
   state,
   tables,
+  visibleLabels = null,
   areas = [],
   onMoveArea,
   selectedLabel,
@@ -46,49 +47,45 @@ export default function FloorCanvas({
   const [marquee, setMarquee] = useState(null);
   const drag = useRef(null);
   const viewportRef = useRef(null);
+  const pointers = useRef(new Map());
+  const pinch = useRef(null);
+  const pinched = useRef(new Set());
 
   function fitFloor() {
     const node = viewportRef.current;
-    if (!node) {
-      setView({ x: 0, y: 0, scale: 1 });
-      return;
-    }
-    const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
+    if (!node || node.clientWidth < 40 || node.clientHeight < 40) return;
+    const scale = clampZoom(Math.min(node.clientWidth / WORLD_WIDTH, node.clientHeight / WORLD_HEIGHT) * 0.96);
     setView({
-      x: Math.max(4, (node.clientWidth - 760 * scale) / 2),
-      y: Math.max(4, (node.clientHeight - 980 * scale) / 2),
+      x: (node.clientWidth - WORLD_WIDTH * scale) / 2,
+      y: (node.clientHeight - WORLD_HEIGHT * scale) / 2,
       scale,
     });
   }
 
   useEffect(() => {
-    if (!initialFit) return undefined;
-    const node = viewportRef.current;
-    if (!node) return undefined;
-    function apply() {
-      if (node.clientWidth < 40 || node.clientHeight < 40) return;
-      const scale = clampZoom(Math.min(node.clientWidth / 760, node.clientHeight / 980) * 0.96);
-      setView({
-        x: Math.max(4, (node.clientWidth - 760 * scale) / 2),
-        y: Math.max(4, (node.clientHeight - 980 * scale) / 2),
-        scale,
-      });
-    }
-    apply();
+    if (!initialFit || !viewportRef.current) return undefined;
+    fitFloor();
     if (typeof ResizeObserver !== "function") return undefined;
-    const observer = new ResizeObserver(apply);
-    observer.observe(node);
+    const observer = new ResizeObserver(fitFloor);
+    observer.observe(viewportRef.current);
     return () => observer.disconnect();
   }, [initialFit]);
-  const source = tables?.length ? tables : placedTables({});
+  const source = tables ?? placedTables({});
   const placed = source.filter((table) => showInactive || (table.active !== false && !table.removed));
   const placedSignature = placed.map((table) => `${tableKey(table)}@${table.x},${table.y},${table.w},${table.h},${table.rotation}`).join("|");
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature captures every field the separation reads
   const targets = useMemo(() => separateTableTargets(placed), [placedSignature]);
-  const tethered = placed.filter((table) => targets.get(tableKey(table))?.displaced);
+  const visible = visibleLabels ? placed.filter((row) => visibleLabels.has(String(row.label))) : placed;
+  const tethered = visible.filter((table) => targets.get(tableKey(table))?.displaced);
 
   function zoom(direction) {
-    setView((current) => ({ ...current, scale: clampZoom(direction === "in" ? current.scale * 1.2 : current.scale / 1.2) }));
+    const x = viewportRef.current.clientWidth / 2;
+    const y = viewportRef.current.clientHeight / 2;
+    setView((current) => {
+      const scale = clampZoom(direction === "in" ? current.scale * 1.2 : current.scale / 1.2);
+      const ratio = scale / current.scale;
+      return { scale, x: x - (x - current.x) * ratio, y: y - (y - current.y) * ratio };
+    });
   }
 
   function worldPoint(event) {
@@ -99,6 +96,52 @@ export default function FloorCanvas({
       x: ((event.clientX - rect.left) / rect.width) * 100,
       y: ((event.clientY - rect.top) / rect.height) * 100,
     };
+  }
+
+  function gesture() {
+    const [a, b] = pointers.current.values();
+    const rect = viewportRef.current.getBoundingClientRect();
+    return {
+      x: (a.x + b.x) / 2 - rect.left,
+      y: (a.y + b.y) / 2 - rect.top,
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+    };
+  }
+
+  function trackPointer(event) {
+    if (!pointers.current.size) pinched.current.clear();
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size >= 2) {
+      for (const id of pointers.current.keys()) pinched.current.add(id);
+      pinch.current = { ...gesture(), view };
+      drag.current = null;
+      setMarquee(null);
+      event.stopPropagation();
+      capturePointer(event.currentTarget, event.pointerId);
+    }
+  }
+
+  function trackMove(event) {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (!pinched.current.has(event.pointerId)) return;
+    event.stopPropagation();
+    const start = pinch.current;
+    if (!start || !start.distance || pointers.current.size !== 2) return;
+    const next = gesture();
+    const scale = clampZoom(start.view.scale * next.distance / start.distance);
+    const ratio = scale / start.view.scale;
+    setView({
+      scale,
+      x: next.x - (start.x - start.view.x) * ratio,
+      y: next.y - (start.y - start.view.y) * ratio,
+    });
+  }
+
+  function releasePointer(event) {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pinched.current.has(event.pointerId)) event.stopPropagation();
   }
 
   function backgroundDown(event) {
@@ -171,9 +214,17 @@ export default function FloorCanvas({
         className="kh-viewport"
         role="application"
         aria-label="Floor canvas"
+        onPointerDownCapture={trackPointer}
+        onPointerMoveCapture={trackMove}
+        onClickCapture={(event) => {
+          if (event.detail && pinched.current.size) event.stopPropagation();
+        }}
+        onPointerUpCapture={releasePointer}
+        onPointerCancelCapture={releasePointer}
         onPointerDown={backgroundDown}
         onPointerMove={backgroundMove}
         onPointerUp={backgroundUp}
+        onPointerCancel={() => { drag.current = null; setMarquee(null); }}
       >
         <div
           className={showGrid ? "kh-world kh-grid" : "kh-world"}
@@ -198,14 +249,17 @@ export default function FloorCanvas({
                 onZones={onZones}
               />
             ) : (
-              <svg className="kh-zones" viewBox="0 0 100 100" aria-hidden="true">
+              <svg className="kh-zones" preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
                 {zones.map((zone) => (
-                  <polygon key={zone.id} points={zone.points.map((point) => `${point.x},${point.y}`).join(" ")} />
+                  <g key={zone.id} data-zone={zone.id}>
+                    <polygon points={zone.points.map((point) => `${point.x},${point.y}`).join(" ")} />
+                    {zone.points.length > 0 && <text x={zone.points[0].x + 1} y={zone.points[0].y + 2}>{zone.name}</text>}
+                  </g>
                 ))}
               </svg>
             )
           ) : (
-            <svg className="kh-zones" viewBox="0 0 100 100" aria-hidden="true">
+            <svg className="kh-zones" preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
               {KHOBAR_ZONES.map((zone) => (
                 <polygon key={zone.id} points={zone.points} />
               ))}
@@ -230,7 +284,7 @@ export default function FloorCanvas({
             />
           )}
           {outline?.points?.length > 0 && (
-            <svg className="kh-outline" viewBox="0 0 100 100" aria-hidden="true">
+            <svg className="kh-outline" preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
               <polyline
                 points={outline.points.map((point) => `${point.x},${point.y}`).join(" ")}
                 fill={outline.closed ? "rgba(47, 107, 79, 0.16)" : "none"}
@@ -256,7 +310,7 @@ export default function FloorCanvas({
               })}
             </svg>
           )}
-          {placed.map((table) => (
+          {visible.map((table) => (
             <MapTable
               key={table.id || table.label}
               state={state}
@@ -419,8 +473,8 @@ function AreaBox({ area, onMove }) {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId || !onMove) return;
     const parent = event.currentTarget.offsetParent;
-    const width = parent?.clientWidth || 1;
-    const height = parent?.clientHeight || 1;
+    const width = parent?.getBoundingClientRect().width || parent?.clientWidth || 1;
+    const height = parent?.getBoundingClientRect().height || parent?.clientHeight || 1;
     const dx = ((event.clientX - active.x) / width) * 100;
     const dy = ((event.clientY - active.y) / height) * 100;
     if (Math.abs(dx) + Math.abs(dy) < 0.8) return;
@@ -480,7 +534,7 @@ function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked
   const phase = service ? floorPhase(service, state.reservations || []) : "";
   const session = service?.sessionId ? (state.sessions || []).find((row) => row.id === service.sessionId) : null;
   const elapsed = seatedElapsed(session?.seatedAt);
-  const status = service ? tableStatusLabel(service.status) : "Map only";
+  const status = service ? (service.status === "open" ? "Available" : tableStatusLabel(service.status)) : "Map only";
   const linkedLabels = service?.sessionId
     ? state.tables
       .filter((row) => row.sessionId === service.sessionId && row.id !== service.id && !row.removed)
@@ -512,8 +566,8 @@ function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const parent = event.currentTarget.offsetParent;
-    const width = parent?.clientWidth || 1;
-    const height = parent?.clientHeight || 1;
+    const width = parent?.getBoundingClientRect().width || parent?.clientWidth || 1;
+    const height = parent?.getBoundingClientRect().height || parent?.clientHeight || 1;
     const dx = ((event.clientX - active.x) / width) * 100;
     const dy = ((event.clientY - active.y) / height) * 100;
     if (Math.abs(dx) + Math.abs(dy) < 0.8) return;
@@ -526,8 +580,8 @@ function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked
     if (active?.pointerId === event.pointerId) {
       if (active.moved && onMove) {
         const parent = event.currentTarget.offsetParent;
-        const width = parent?.clientWidth || 1;
-        const height = parent?.clientHeight || 1;
+        const width = parent?.getBoundingClientRect().width || parent?.clientWidth || 1;
+        const height = parent?.getBoundingClientRect().height || parent?.clientHeight || 1;
         const dx = ((event.clientX - active.x) / width) * 100;
         const dy = ((event.clientY - active.y) / height) * 100;
         commit({ x: active.pos.x + dx, y: active.pos.y + dy }, true);
@@ -551,6 +605,7 @@ function MapTable({ state, table, target, pressed, onSelect, onMove, hot, picked
       data-status={service ? service.status : "map"}
       data-phase={phase || undefined}
       data-label={table.label}
+      data-zone={table.zone}
       data-x={table.x}
       data-y={table.y}
       data-displaced={target?.displaced ? "true" : undefined}

@@ -34,7 +34,7 @@ import { planEligibleKitchenConsumption, resolveConsumptionSource } from "../../
 import { coveredBalance, departureDecision } from "../../src/restaurant/service/departure.js";
 import { isLoopbackHost, isPrivateLanHost, localDemoAccountByEmail, localDemoSessionAllowed } from "../../src/restaurant/localDemoAccess.js";
 import { devFixtureAllowed } from "../../src/restaurant/security/devFixture.js";
-import { broadcastServiceHttp } from "../../src/restaurant/devApi/serviceBroadcast.js";
+import { broadcastServiceHttp, serviceChangePatch } from "../../src/restaurant/devApi/serviceBroadcast.js";
 import { grantRoleForService, serviceActionAllowed } from "../../src/restaurant/security/servicePermissions.js";
 import { LOCAL_MANAGEMENT_ISSUER, MANAGEMENT_AUDIENCE, signManagementJwt, verifyManagementJwt } from "../../src/restaurant/security/identityBridge.js";
 import { serviceGrantIssuer, serviceGrantSecret, verifyServiceGrant } from "../../src/restaurant/security/serviceGrant.js";
@@ -2485,31 +2485,30 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const allowed = (await client.query("select public.restaurant_can($1, 'layout_write') as ok", [grant.branch_id])).rows[0].ok;
     if (!allowed) throw new Error("role_forbidden");
     const layouts = Array.isArray(payload.document?.layouts) ? payload.document.layouts : [];
-    if (layouts.length) {
-      const kept = new Set();
-      layouts.forEach((layout) => {
-        (layout.tables || []).forEach((table) => {
-          if (table?.id && table.active !== false && !table.removed) kept.add(String(table.id));
-        });
-      });
-      const busy = (await client.query(
-        `select t.id, t.label from restaurant_tables t
-         where t.branch_id = $1 and (
-           exists (select 1 from restaurant_sessions s where s.table_id = t.id and s.status = 'open')
-           or exists (
-             select 1 from restaurant_reservations r
-             where r.table_id = t.id and r.status in ('booked', 'arrived', 'seated')
-           )
-         )`,
-        [grant.branch_id],
-      )).rows;
-      const placed = layouts.flatMap((layout) => layout.tables || []);
-      if (busy.some((row) => {
-        if (!kept.has(row.id)) return true;
-        const next = placed.find((table) => String(table.id) === String(row.id));
-        return next && String(next.label) !== String(row.label);
-      })) throw new Error("active_service_protected");
-    }
+    const active = layouts.find((row) => row.id === payload.document.activeId) || layouts[0];
+    if (!Array.isArray(active?.tables)) throw new Error("layout_required");
+    // A table in a different saved version does not protect the active ticket.
+    const placed = active.tables.filter((table) => table?.id && table.active !== false && !table.removed);
+    const busy = (await client.query(
+      `select t.id, t.label from restaurant_tables t
+       where t.branch_id = $1 and (
+         exists (select 1 from restaurant_sessions s where s.table_id = t.id and s.status = 'open')
+         or exists (
+           select 1 from restaurant_session_tables st
+           join restaurant_sessions s on s.id = st.session_id
+           where st.table_id = t.id and s.branch_id = t.branch_id and s.status = 'open'
+         )
+         or exists (
+           select 1 from restaurant_reservations r
+           where r.table_id = t.id and r.status in ('booked', 'arrived', 'seated')
+         )
+       )`,
+      [grant.branch_id],
+    )).rows;
+    if (busy.some((row) => {
+      const next = placed.find((table) => String(table.id) === String(row.id));
+      return !next || String(next.label) !== String(row.label);
+    })) throw new Error("active_service_protected");
     const saved = (await client.query(
       "select id, revision from restaurant_save_layout($1, $2, $3::jsonb)",
       [grant.branch_id, payload.name || "Draft", JSON.stringify(payload.document || {})],
@@ -3859,8 +3858,10 @@ export async function handleNodeRequest(req, res) {
           return { ok: true };
         }, { notify: false }).catch(() => {}));
       }
-      if (result?.ok !== false && result?.patch && result?.timing?.broadcastMs == null) {
-        await broadcastServicePatch(session.branchId, result.patch);
+      if (result?.ok && result?.timing?.broadcastMs == null) {
+        // After commit, invalidate only. Keep floor documents off the public topic.
+        const patch = serviceChangePatch(body.action, result.patch);
+        if (patch) await broadcastServicePatch(session.branchId, patch);
       }
       if (result?.timing) {
         result.timing.authMs = authMs;

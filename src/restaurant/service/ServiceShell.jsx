@@ -14,7 +14,7 @@ import {
   mappedReasonText,
   reasonText,
 } from "./serviceShared";
-import { loadLayoutDocument, saveLayoutDocument } from "./layoutDocument";
+import { defaultLayoutDocument, loadLayoutDocument } from "./layoutDocument";
 import LayoutEditor from "./LayoutEditor";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPinPadLogin, devPinSync, devPinBind, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
@@ -157,10 +157,16 @@ export default function ServiceShell({
   const revisionRef = useRef(0);
   const serviceBusy = useRef(0);
   const holdSyncUntil = useRef(0);
-  const realtimeLanded = useRef(0);
+  const serviceGeneration = useRef(0);
   const optimisticStamp = useRef(null);
   const layoutStorage = developmentStorage(storage);
-  const [layoutDoc, setLayoutDoc] = useState(() => loadLayoutDocument(layoutStorage));
+  const [localLayout, setLocalLayout] = useState(() => databaseMode ? defaultLayoutDocument() : loadLayoutDocument(layoutStorage));
+  // Snapshots are branch scoped and newest first. An ids-only seed uses the
+  // canonical Khobar plan, never a draft left on this device.
+  const layoutDoc = databaseMode
+    ? (restaurant.state.layouts || []).find((row) => row.status === "published" && row.document?.layouts?.length)?.document
+      || (restaurant.state.branchId === "khobar" ? localLayout : null)
+    : localLayout;
 
   function lockPinPad() {
     setDevToken("");
@@ -250,6 +256,7 @@ export default function ServiceShell({
 
   function dispatch(action, payload, success) {
     if (databaseMode) {
+      serviceGeneration.current += 1;
       serviceBusy.current += 1;
       pinActivity.current = Date.now();
       writePinActivity(pinActivity.current);
@@ -526,14 +533,38 @@ export default function ServiceShell({
   useEffect(() => {
     if (!databaseMode || !devSession) return undefined;
     let stop = false;
+    let pending = false;
+    let failedRead = false;
+    let retry;
+    // Coalesce duplicate broadcasts, but retain a trailing read if a save lands
+    // during an earlier request or while a ticket write is still in flight.
+    function resync() {
+      if (stop) return;
+      pending = true;
+      clearTimeout(retry);
+      retry = setTimeout(async () => {
+        if (stop) return;
+        await sync.request(true);
+        if (pending) resync();
+      }, failedRead ? 4000 : serviceBusy.current ? 200 : 80);
+    }
     const sync = createRestaurantSync({
       isHidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
       pull: async () => {
-        if (serviceBusy.current > 0 || Date.now() < holdSyncUntil.current) return;
+        if (stop || serviceBusy.current > 0 || (!pending && Date.now() < holdSyncUntil.current)) return;
+        const force = pending;
+        pending = false;
+        const generation = serviceGeneration.current;
         const started = Date.now();
-        const data = await devState(revisionRef.current || undefined);
-        if (stop || realtimeLanded.current > started) return;
-        if (data?.reason === "service_unavailable") {
+        const data = await devState(force ? undefined : revisionRef.current || undefined);
+        if (stop) return;
+        if (serviceGeneration.current !== generation || pending) {
+          if (force) resync();
+          return;
+        }
+        failedRead = data?.reason === "service_unavailable";
+        if (failedRead) {
+          if (force) resync();
           setBanner("The restaurant service did not respond. Shown figures were not changed.");
           return;
         }
@@ -563,20 +594,24 @@ export default function ServiceShell({
     });
     sync.request(true);
     const timer = setInterval(() => sync.request(false), restaurantSyncIntervalMs(role));
-    const stopListen = devListen(() => sync.request(true));
+    const stopListen = devListen(resync);
     const stopRealtime = subscribeServiceRealtime((patch) => {
-      realtimeLanded.current = Date.now();
+      if (patch.floorChanged) {
+        resync();
+        if (Object.keys(patch).length === 1) return;
+      }
+      serviceGeneration.current += 1;
       holdSyncUntil.current = Date.now() + 12000;
       if (typeof document !== "undefined") {
-        document.documentElement.dataset.realtimePatchAt = String(realtimeLanded.current);
+        document.documentElement.dataset.realtimePatchAt = String(Date.now());
       }
       setRestaurant((prev) => ({ ...prev, state: applyServicePatch(prev.state, patch) }));
-    });
+    }, { branchId, onSubscribed: resync });
     function onVisible() {
-      if (document.visibilityState === "visible") sync.request(true);
+      if (document.visibilityState === "visible") resync();
     }
     function onOnline() {
-      sync.request(true);
+      resync();
     }
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
@@ -584,18 +619,12 @@ export default function ServiceShell({
       stop = true;
       clearInterval(timer);
       stopListen();
+      clearTimeout(retry);
       stopRealtime();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
     };
-  }, [databaseMode, devSession, role]);
-
-  useEffect(() => {
-    if (!databaseMode || editing) return undefined;
-    const published = (restaurant.state.layouts || []).find((row) => row.status === "published" && row.document?.layouts);
-    if (published?.document) setLayoutDoc(published.document);
-    return undefined;
-  }, [databaseMode, editing, restaurant.state.layouts]);
+  }, [databaseMode, devSession, role, branchId]);
 
   function switchBranch(next) {
     const nextMenu = menuForBranch ? menuForBranch(next) : menu;
@@ -1133,12 +1162,9 @@ export default function ServiceShell({
             databaseMode={databaseMode}
             onOperate={dispatch}
             onSaved={(document) => {
-              saveLayoutDocument(layoutStorage, document);
-              setLayoutDoc(document);
-              if (databaseMode) {
-                const active = (document.layouts || []).find((row) => row.id === document.activeId) || document.layouts?.[0];
-                dispatch("saveLayout", { name: active?.name || "Draft", document });
-              }
+              if (!databaseMode) return setLocalLayout(document);
+              const active = document.layouts.find((row) => row.id === document.activeId) || document.layouts[0];
+              return dispatch("saveLayout", { name: active?.name || "Draft", document });
             }}
             onClose={() => setEditing(false)}
           />

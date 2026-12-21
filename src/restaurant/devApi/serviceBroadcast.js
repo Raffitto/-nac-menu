@@ -2,6 +2,17 @@
 export const SERVICE_REALTIME_TOPIC = "nac-khobar-service";
 export const SERVICE_REALTIME_EVENT = "service";
 
+// Actions with their own immediate table patches still use the fast write path.
+const FLOOR_CHANGES = new Set([
+  "saveLayout", "setTableHold", "markLeft", "assignTable", "combineTables",
+  "transferTable", "closeTable", "openSession", "seatWaitlist", "bookWaitlist",
+  "reserve", "updateReservation", "markArrived", "cancelReservation", "markNoShow",
+]);
+
+export function serviceChangePatch(action, patch) {
+  return FLOOR_CHANGES.has(action) ? { ...patch, floorChanged: true } : patch;
+}
+
 export function serviceBroadcastRequest(url, apiKey, branchId, patch) {
   const base = String(url || "").replace(/\/$/, "");
   return {

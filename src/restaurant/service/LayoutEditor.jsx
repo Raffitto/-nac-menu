@@ -20,6 +20,8 @@ import {
   restoreLayoutVersion,
   DEFAULT_SHIFTS,
   saveLayoutDocument,
+  loadLayoutDocument,
+  LAYOUT_STORAGE_KEY,
   serviceLock,
   snapValue,
   stageHistory,
@@ -232,10 +234,46 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
     });
   }
 
-  function save() {
-    saveLayoutDocument(layoutStorage, document);
-    onSaved(document);
-    setNotice("Layout saved in development storage.");
+  const [saving, setSaving] = useState(false);
+  const [hasDraft, setHasDraft] = useState(() => databaseMode && Boolean(layoutStorage?.getItem(LAYOUT_STORAGE_KEY)));
+
+  async function changeHold() {
+    setSaving(true);
+    try {
+      const next = serviceRow.status === "cleaning" ? null : "cleaning";
+      const result = await onOperate("setTableHold", [serviceRow.id, next]);
+      setNotice(result?.ok ? "Table status saved for this branch." : "Table status was not changed.");
+    } catch {
+      setNotice("Table status could not be confirmed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function save(next, published = false) {
+    if (databaseMode) {
+      setSaving(true);
+      try {
+        const result = await onSaved(next);
+        if (!result?.ok) {
+          setNotice("Floor not saved. Check your access and the latest table state.");
+          return false;
+        }
+      } catch {
+        setNotice("Save could not be confirmed. Check your connection.");
+        return false;
+      } finally {
+        setSaving(false);
+      }
+      if (published) apply({ ok: true, document: next });
+      setNotice(published ? "Published version saved. Occupied tables stay in service." : "Layout saved for this branch.");
+    } else {
+      saveLayoutDocument(layoutStorage, next);
+      onSaved(next);
+      if (published) apply({ ok: true, document: next });
+      setNotice(published ? "Published version saved in this browser only. It is not a production database." : "Layout saved in development storage.");
+    }
+    return true;
   }
 
   function loadReference(file) {
@@ -303,7 +341,19 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
         </details>
         <button type="button" onClick={() => setHistory(undoHistory)} disabled={!history.past.length}>Undo</button>
         <button type="button" onClick={() => setHistory(redoHistory)} disabled={!history.future.length}>Redo</button>
-        <button type="button" onClick={save}>Save draft</button>
+        <button type="button" disabled={saving || !layoutStorage} onClick={() => {
+          try {
+            saveLayoutDocument(layoutStorage, document);
+            setHasDraft(true);
+            setNotice("Draft saved on this device only.");
+          } catch {
+            setNotice("Draft could not be saved on this device.");
+          }
+        }}>Save draft</button>
+        {databaseMode && hasDraft && <button type="button" disabled={saving} onClick={() => {
+          apply({ ok: true, document: loadLayoutDocument(layoutStorage) });
+        }}>Load local draft</button>}
+        {databaseMode && <button type="button" disabled={saving} onClick={() => save(document)}>Save layout</button>}
       </header>
       <details className="le-more">
         <summary>Layout settings</summary>
@@ -329,22 +379,17 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
         ))}
         <button type="button" disabled={!selected} onClick={() => selected && apply(duplicateTable(document, layout.id, selected.id))}>Duplicate table</button>
         <button type="button" onClick={() => apply(addStructure(document, layout.id, "entrance"))}>Add entrance</button>
-        <button type="button" onClick={() => {
+        <button type="button" disabled={saving} onClick={async () => {
           const published = publishLayout(document, layout.id);
           if (!published.ok) {
             setNotice(published.reason.replaceAll("_", " "));
             return;
           }
-          apply(published);
-          saveLayoutDocument(layoutStorage, published.document);
-          onSaved(published.document);
-          setNotice(databaseMode
-            ? "Published version saved in the local development database. Occupied tables stay in service."
-            : "Published version saved in this browser only. It is not a production database.");
+          await save(published.document, true);
         }}>Publish version</button>
         <button type="button" aria-pressed={grid} onClick={() => setGrid((value) => !value)}>Grid</button>
         <button type="button" aria-pressed={snap} onClick={() => setSnap((value) => !value)}>Snap</button>
-        <button type="button" onClick={save}>Save layout</button>
+        {!databaseMode && <button type="button" disabled={saving} onClick={() => save(document)}>Save layout</button>}
         <button type="button" onClick={() => { setHistory(createHistory(initialDocument)); setNotice(""); }}>Cancel</button>
         <button type="button" onClick={() => setHistory(createHistory(defaultLayoutDocument()))}>Restore default</button>
         <button type="button" onClick={onClose}>Close editor</button>
@@ -497,6 +542,11 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
           {selected && (
             <form onSubmit={(event) => event.preventDefault()}>
               <p>Table {selected.label}</p>
+              {databaseMode && serviceRow?.active && !lock && ["open", "cleaning"].includes(serviceRow.status) && (
+                <button type="button" disabled={saving} onClick={changeHold}>
+                  {serviceRow.status === "cleaning" ? "Finish cleaning" : "Mark for cleaning"}
+                </button>
+              )}
               <label>
                 Table number
                 <input value={selected.label} disabled={Boolean(lock) || Boolean(serviceRow)} onChange={(event) => patch({ label: event.target.value })} />

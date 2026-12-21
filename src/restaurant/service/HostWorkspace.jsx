@@ -128,7 +128,11 @@ export default function HostWorkspace({
     }
   });
   const [listWidth, setListWidth] = useState(30);
-  const [wide, setWide] = useState(true);
+  const [wide, setWide] = useState(() => (
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(min-width: 801px)").matches
+      : false
+  ));
   const [floorView, setFloorView] = useState("floor");
   const [board, setBoard] = useState(null);
   const [adjustments, setAdjustments] = useState({});
@@ -1170,15 +1174,6 @@ export default function HostWorkspace({
           ) : (
             <p>This branch uses its own service tables. The Khobar floor stays on Khobar.</p>
           )}
-          <p className="kh-legend" aria-label="Table status legend">
-            <span data-legend="open">Available</span>
-            <span data-legend="assigned">Reserved</span>
-            <span data-legend="occupied">Occupied</span>
-            <span data-legend="combined">Combined</span>
-            <span data-legend="arrived">Arrived</span>
-            <span data-legend="cleaning">Cleaning</span>
-            <span data-legend="blocked">Unavailable</span>
-          </p>
           {liveCovers.parties > 0 && <p className="svc-sr">{liveCovers.covers} covers seated</p>}
         </section>
       </div>
@@ -1561,7 +1556,7 @@ export default function HostWorkspace({
           {drag.over ? `Onto ${drag.over}` : "Drag to a table"} · {drag.kind === "move" ? `Move ${drag.from}` : "Seat guest"}
         </div>
       )}
-      {khobar && state.tables.some((table) => !KHOBAR_TABLES.some((row) => row.label === table.label)) && (
+      {khobar && state.tables.some((table) => !(layout?.tables || KHOBAR_TABLES).some((row) => row.label === table.label)) && (
         <p className="svc-sr">A service table is outside the photographed floor.</p>
       )}
     </div>
