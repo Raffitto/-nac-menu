@@ -66,12 +66,15 @@ test("the demo notice and staff header do not shrink under the floor layout", ()
   expect(css).toMatch(/\.svc\.svc-live \.svc-banner \{[\s\S]*?line-height:\s*1\.35/);
 });
 
-test("short 1024-wide desks keep one compact zone row so the floor can stay fitted", () => {
+test("short 1024-wide desks keep one zone row and 44px floor controls", () => {
   expect(css).toMatch(/@media \(min-width: 981px\) and \(max-height: 820px\) \{[\s\S]*?\.floor-plan \.floor-tabs \{[\s\S]*?flex-wrap:\s*nowrap/);
+  expect(css).toMatch(/@media \(min-width: 981px\) and \(max-height: 820px\) \{[\s\S]*?min-height:\s*44px/);
+  expect(css).not.toMatch(/@media \(min-width: 981px\) and \(max-height: 820px\) \{[\s\S]*?min-height:\s*36px/);
 });
 
-test("dark staff screens use the gold NAC mark and tablet source text stays on one line", () => {
+test("dark staff screens use the gold NAC mark and tablet source text stays beside the name", () => {
   expect(shell).toContain('appearance === "dark" ? "/nac-logo-on-teal.svg" : "/nac-logo.svg"');
+  expect(css).toMatch(/"time name source status"/);
   expect(css).toMatch(/\.desk-list \.desk-row \.desk-source \{[\s\S]*?white-space:\s*nowrap/);
 });
 
