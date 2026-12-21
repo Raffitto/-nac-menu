@@ -550,7 +550,7 @@ function placeGuestLabels(world) {
   const labels = [...world.querySelectorAll(".kh-guest")];
   const tables = [...world.querySelectorAll(".kh-table")];
   const zones = [...world.querySelectorAll(".kh-zones text")];
-  const places = ["below", "above", "left", "right", "below-right", "below-left", "above-right", "above-left"];
+  const places = ["below", "above", "left", "right", "right-low", "left-low", "below-right", "below-left", "above-right", "above-left"];
   labels.forEach((label) => {
     label.dataset.collide = "";
     label.dataset.place = "below";

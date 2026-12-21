@@ -1,5 +1,6 @@
 import "../../staff.css";
 import React, { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { assertSingleServiceIdentity, openSimulatedService, operationalStatus, performServiceAction, serviceSummary } from "../contracts";
 import { loadServiceSnapshot, saveServiceSnapshot } from "../model";
 import CashierWorkspace from "./CashierWorkspace";
@@ -15,6 +16,7 @@ import {
   reasonText,
 } from "./serviceShared";
 import { defaultLayoutDocument, loadLayoutDocument } from "./layoutDocument";
+import DrawnCheck, { confirmationDrawn } from "./DrawnCheck";
 import LayoutEditor from "./LayoutEditor";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { devAct, devJson, devListen, devLogin, devDemoLogin, devPinLogin, devPinPadLogin, devPinSync, devPinBind, devManagerAct, devState, devToken, setDevToken, setRestaurantBranch } from "../devApi/client";
@@ -186,12 +188,24 @@ export default function ServiceShell({
     if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(PIN_ACTIVITY_KEY);
   }
 
-  function toggleAppearance() {
-    setAppearance((current) => {
-      const next = current === "dark" ? "light" : "dark";
-      try { localStorage.setItem(FLOOR_APPEARANCE_KEY, next); } catch { /* Appearance still switches for this visit. */ }
-      return next;
-    });
+  function toggleAppearance(event) {
+    const apply = () => {
+      setAppearance((current) => {
+        const next = current === "dark" ? "light" : "dark";
+        try { localStorage.setItem(FLOOR_APPEARANCE_KEY, next); } catch { /* Appearance still switches for this visit. */ }
+        return next;
+      });
+    };
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (!reduce && typeof document.startViewTransition === "function") {
+      const x = event?.clientX ?? 0;
+      const y = event?.clientY ?? 0;
+      document.documentElement.style.setProperty("--theme-x", `${x}px`);
+      document.documentElement.style.setProperty("--theme-y", `${y}px`);
+      document.startViewTransition(() => flushSync(apply));
+      return;
+    }
+    apply();
   }
 
   useEffect(() => {
@@ -1090,7 +1104,7 @@ export default function ServiceShell({
         </div>
         {nacStagingEnabled() && <p className="svc-sr">{STAGING_LABEL} — simulated orders and payments only. No guest is notified.</p>}
       </header>
-      <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner">{demoMode ? demoBannerPrefix() : ""}{banner}</p>
+      <p className={`svc-banner${demoMode ? " svc-banner-demo" : ""}`} role="status" data-testid="service-banner"><DrawnCheck show={confirmationDrawn(banner)} />{demoMode ? demoBannerPrefix() : ""}{banner}</p>
       {databaseMode && !devSession && hostedAuth ? (
         <form className="svc-card nac-staff-signin" onSubmit={async (event) => {
           event.preventDefault();

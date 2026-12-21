@@ -15,6 +15,7 @@ import {
   toMinor,
 } from "./cashierDesk";
 import ServiceFloor from "./ServiceFloor";
+import { fuzzyMatch } from "./fuzzyMatch";
 import { activeLayout } from "./layoutDocument";
 import {
   discountExplanation,
@@ -140,7 +141,7 @@ export default function CashierWorkspace({ restaurant, dispatch, managerAct, scr
   const products = dedupeOrderableLines(catalogue.filter((row) => {
     const name = `${row.name || ""} ${row.categoryName || ""}`.toLowerCase();
     if (category !== "All" && (row.categoryName || "Menu") !== category) return false;
-    return !query || name.includes(query.toLowerCase());
+    return !query || fuzzyMatch(name, query);
   })).slice(0, 24);
 
   useEffect(() => {

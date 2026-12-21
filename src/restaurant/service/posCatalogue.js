@@ -1,3 +1,5 @@
+import { fuzzyMatch } from "./fuzzyMatch";
+
 function identityKey(line) {
   const name = String(line?.name || "").trim().toLowerCase().replace(/\s+/g, " ");
   const price = line?.price == null || !Number.isFinite(Number(line.price)) ? "unpriced" : Number(line.price).toFixed(2);
@@ -60,7 +62,7 @@ export function presentLines(lines = [], { categoryId = "", sectionName = "", qu
     if (categoryId && String(line.categoryId || line.categoryName || "menu") !== categoryId) return false;
     if (sectionName && String(line.sectionName || "") !== sectionName) return false;
     if (!q) return true;
-    return String(line.name || "").toLowerCase().includes(q);
+    return fuzzyMatch(line.name, q);
   });
   if (dedupe !== false) rows = dedupeOrderableLines(rows);
   const direction = sort === "za" ? -1 : 1;

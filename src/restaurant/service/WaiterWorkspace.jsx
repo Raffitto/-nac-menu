@@ -13,6 +13,7 @@ import {
   ticketForOrder,
 } from "./serviceShared";
 import { presentLines, sectionGroups } from "./posCatalogue";
+import DrawnCheck, { confirmationDrawn } from "./DrawnCheck";
 import { serviceCourse } from "./khobarStationRoute";
 import { stageOpenCheck, stagePreviousVisit } from "../pro/phase5";
 

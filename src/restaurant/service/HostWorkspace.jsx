@@ -4,6 +4,8 @@ import ReceptionTimeline from "./ReceptionTimeline";
 import ReceptionPace from "./ReceptionPace";
 import { currentSeatedCovers, guestHistory } from "../platformContract";
 import { serviceDateValue as dateValue, shiftServiceDate } from "./floorLayout";
+import { fuzzyMatch } from "./fuzzyMatch";
+import DrawnCheck, { confirmationDrawn } from "./DrawnCheck";
 import { DEFAULT_SHIFTS, activeLayout } from "./layoutDocument";
 import { floorPhase, recommendTables, recommendTableCombos } from "./seatingAdvice";
 import { planDurationEdit, planTimeDrop, servicePeriodDraft } from "../pro/phase5Reservations";
@@ -141,6 +143,16 @@ export default function HostWorkspace({
   const [priorityOverrides, setPriorityOverrides] = useState({});
   const [createdPeriods, setCreatedPeriods] = useState([]);
   const [deskNotice, setDeskNotice] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const tabSwitchRef = useRef(null);
+  useEffect(() => {
+    const root = tabSwitchRef.current;
+    const ink = root?.querySelector(".desk-tab-ink");
+    const selected = root?.querySelector('[aria-selected="true"]');
+    if (!ink || !selected) return;
+    ink.style.width = `${selected.offsetWidth}px`;
+    ink.style.transform = `translateX(${selected.offsetLeft}px)`;
+  }, [phonePane, floorView]);
   useEffect(() => {
     let cancelled = false;
     intelligence({ action: "reservationBoard" }).then((result) => {
@@ -616,7 +628,8 @@ export default function HostWorkspace({
     setPartySize("2");
     setLargeParty("");
     setDraftDate(serviceDate);
-    setTime(shift?.start || "19:30");
+    setTime(nextDraftTime(currentTime, shift));
+    setFieldErrors({});
     resetCard();
   }
 
@@ -976,7 +989,8 @@ export default function HostWorkspace({
           )}
         </div>
       </header>
-      <div className="desk-phone-switch" role="tablist" aria-label="Reception panes">
+      <div className="desk-phone-switch" role="tablist" aria-label="Reception panes" ref={tabSwitchRef}>
+        <span className="desk-tab-ink" aria-hidden="true" />
         <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "floor"} onClick={() => { setPhonePane("floor"); setFloorView("floor"); }}>Floor plan</button>
         <button type="button" role="tab" aria-selected={phonePane === "list"} onClick={() => setPhonePane("list")}>Booking list</button>
         <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "timeline"} onClick={() => { setPhonePane("floor"); setFloorView("timeline"); }}>Timeline</button>
@@ -1002,7 +1016,7 @@ export default function HostWorkspace({
                   <span className="desk-count">{rows.length}</span>
                   <span className="desk-covers">{id === "seated" && !rows.length ? "None seated" : covers == null ? "Covers unavailable" : `${covers} covers`}</span>
                 </button>
-                {open && (
+                <div className="desk-group-body" data-open={open ? "1" : "0"}>
                   <ul>
                     {rows.map((reservation) => {
                       const table = state.tables.find((row) => row.id === reservation.tableId);
@@ -1040,7 +1054,7 @@ export default function HostWorkspace({
                       );
                     })}
                   </ul>
-                )}
+                </div>
               </section>
             );
           })}
@@ -1190,7 +1204,7 @@ export default function HostWorkspace({
                 <button type="button" aria-pressed={floorView === "timeline"} onClick={() => setFloorView("timeline")}>Timeline</button>
                 <button type="button" aria-pressed={floorView === "pacing"} onClick={() => setFloorView("pacing")}>Pacing</button>
               </div>
-              {deskNotice && <p role="status">{deskNotice}</p>}
+              {deskNotice && <p role="status"><DrawnCheck show={confirmationDrawn(deskNotice)} />{deskNotice}</p>}
               {floorView === "timeline" ? (
                 <ReceptionTimeline state={state} reservations={visibleReservations} shift={shift} onMoveTime={moveReservationTime} />
               ) : floorView === "pacing" ? (
@@ -1313,7 +1327,8 @@ export default function HostWorkspace({
               )}
               <label>
                 First name
-                <input aria-label="Guest name" value={name} onChange={(event) => setName(event.target.value)} autoComplete="given-name" placeholder="First name" />
+                <input aria-label="Guest name" value={name} onChange={(event) => setName(event.target.value)} onBlur={() => setFieldErrors((prev) => ({ ...prev, name: name.trim() ? "" : "Enter a first name." }))} autoComplete="given-name" placeholder="First name" />
+                {fieldErrors.name && <span className="desk-field-error">{fieldErrors.name}</span>}
               </label>
               <label>
                 Last name
@@ -1388,7 +1403,8 @@ export default function HostWorkspace({
                   </div>
                   <label>
                     Other time
-                    <input aria-label="Reservation time override" value={time} onChange={(event) => setTime(event.target.value)} placeholder="HH:MM" />
+                    <input aria-label="Reservation time override" value={time} onChange={(event) => setTime(event.target.value)} onBlur={() => setFieldErrors((prev) => ({ ...prev, time: /^\d{2}:\d{2}$/.test(time) ? "" : "Enter a time as HH:MM." }))} placeholder="HH:MM" />
+                    {fieldErrors.time && <span className="desk-field-error">{fieldErrors.time}</span>}
                   </label>
                   <label>
                     Phone
@@ -1689,9 +1705,15 @@ function matchesShift(reservation, shift) {
   return reservation.time >= shift.start && reservation.time <= shift.end;
 }
 
+function nextDraftTime(currentTime, shift) {
+  const current = formatServiceTime(new Date(currentTime));
+  const slots = serviceSlots().filter((slot) => !shift?.start || (slot >= shift.start && slot <= shift.end));
+  return slots.find((slot) => slot >= current) || slots[0] || shift?.start || "19:30";
+}
+
 function matchesQuery(state, reservation, query) {
   if (!query) return true;
-  return guestName(state, reservation.guestId).toLowerCase().includes(query);
+  return fuzzyMatch(guestName(state, reservation.guestId), query);
 }
 
 function assignedTable(state, reservation) {
