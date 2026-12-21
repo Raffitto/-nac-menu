@@ -1,4 +1,4 @@
-export function rectsOverlap(a, b, pad = 1) {
+export function rectsOverlap(a, b, pad = 0) {
   if (!a || !b) return false;
   return a.left < b.right - pad
     && a.right > b.left + pad
@@ -31,5 +31,7 @@ export function guestLabelHits(rect, ownTable, tables, keptLabels, obstacles = [
   const hitsTable = tables.some((table) => table !== ownTable && rectsOverlap(rect, table.getBoundingClientRect()));
   const hitsLabel = keptLabels.some((label) => rectsOverlap(rect, label.getBoundingClientRect()));
   const hitsObstacle = obstacles.some((obstacle) => rectsOverlap(rect, obstacle.getBoundingClientRect()));
-  return hitsTable || hitsLabel || hitsObstacle;
+  const floor = ownTable?.closest?.(".kh-viewport")?.getBoundingClientRect();
+  const offFloor = Boolean(floor) && (rect.left < floor.left + 1 || rect.right > floor.right - 1);
+  return hitsTable || hitsLabel || hitsObstacle || offFloor;
 }

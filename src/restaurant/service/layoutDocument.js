@@ -3,9 +3,9 @@
  * Seat counts, occupancy, and dining sessions stay on createRestaurant.
  */
 import { serviceTableId } from "../layouts/branchLayouts";
-import { KHOBAR_TABLES } from "../layouts/khobarFloor";
+import { KHOBAR_TABLES, KHOBAR_ZONES } from "../layouts/khobarFloor";
 
-export const LAYOUT_STORAGE_KEY = "nac-khobar-layouts:v2-sevenrooms";
+export const LAYOUT_STORAGE_KEY = "nac-khobar-layouts:v3-sevenrooms";
 
 /** View windows for the host desk. They do not create a booking cap. */
 export const DEFAULT_SHIFTS = Object.freeze([
@@ -65,14 +65,16 @@ export function defaultLayoutDocument() {
         period: "all",
         tables: KHOBAR_TABLES.map(tableFromReference),
         walls: [
-          { id: "wall-outdoor-top", x1: 4, y1: 18, x2: 96, y2: 16 },
-          { id: "wall-indoor", x1: 2, y1: 42, x2: 58, y2: 42 },
+          { id: "wall-outdoor-top", x1: 3, y1: 12, x2: 50, y2: 21 },
+          { id: "wall-outdoor-top-right", x1: 50, y1: 21, x2: 97, y2: 12 },
+          { id: "wall-indoor", x1: 3, y1: 41, x2: 64, y2: 41 },
         ],
         elements: [
-          { id: "el-wait", kind: "structure", label: "Waiting area", x: 3, y: 24, w: 26, h: 14 },
-          { id: "el-bar", kind: "structure", label: "Bar", x: 38, y: 68, w: 20, h: 14 },
-          { id: "el-kitchen", kind: "structure", label: "Kitchen", x: 3, y: 88, w: 30, h: 9 },
+          { id: "el-wait", kind: "structure", label: "Waiting area", x: 3, y: 24, w: 24, h: 15 },
+          { id: "el-bar", kind: "structure", label: "Bar", x: 30, y: 66, w: 28, h: 13 },
+          { id: "el-kitchen", kind: "structure", label: "Kitchen", x: 3, y: 86, w: 31, h: 12 },
         ],
+        zones: KHOBAR_ZONES.map((zone) => ({ ...zone })),
         combinations: [],
         shifts: DEFAULT_SHIFTS.map((shift) => ({ ...shift })),
       },

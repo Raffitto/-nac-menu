@@ -7,78 +7,82 @@
  * table-number match with that export.
  */
 export const KHOBAR_ZONES = Object.freeze([
-  // Top crescent Outdoor (tables 50–60)
-  { id: "outdoor-top", name: "Outdoor", points: "4,2 96,2 98,14 72,20 50,18 28,20 2,14" },
-  // Central Outdoor (30s / 40s / 47–49)
-  { id: "outdoor-mid", name: "Outdoor", points: "32,22 98,18 98,78 70,82 48,70 32,58" },
-  { id: "waiting", name: "Waiting area", points: "2,22 30,22 30,40 2,40" },
-  { id: "indoor", name: "Indoor", points: "2,42 58,42 58,86 2,86" },
-  { id: "bar", name: "Bar", points: "38,68 58,68 58,82 38,82" },
-  { id: "kitchen", name: "Kitchen", points: "2,88 34,88 34,98 2,98" },
+  // Top Outdoor chevron, dipping toward table 55.
+  { id: "outdoor-top", name: "Outdoor", points: "3,3 97,3 97,12 58,16 50,21 42,16 3,12" },
+  { id: "waiting", name: "Waiting area", points: "3,24 27,24 27,39 3,39" },
+  { id: "outdoor-mid", name: "Outdoor", points: "29,24 76,24 76,46 64,50 46,46 29,40" },
+  { id: "indoor", name: "Indoor", points: "3,41 64,41 64,83 3,83" },
+  { id: "bar", name: "Bar", points: "30,66 58,66 58,79 30,79" },
+  { id: "kitchen", name: "Kitchen", points: "3,86 34,86 34,98 3,98" },
+  { id: "outdoor-right", name: "Outdoor", points: "79,24 97,24 97,94 79,94" },
 ]);
 
 export const KHOBAR_TABLES = Object.freeze([
-  // Top Outdoor crescent — left to right (SevenRooms 50–60)
-  { label: "50", zone: "outdoor", shape: "round", x: 10, y: 8 },
-  { label: "51", zone: "outdoor", shape: "round", x: 18, y: 6 },
-  { label: "52", zone: "outdoor", shape: "round", x: 27, y: 7 },
-  { label: "53", zone: "outdoor", shape: "round", x: 36, y: 10 },
-  { label: "54", zone: "outdoor", shape: "round", x: 45, y: 13 },
-  { label: "55", zone: "outdoor", shape: "round", x: 54, y: 14 },
-  { label: "56", zone: "outdoor", shape: "round", x: 63, y: 13 },
-  { label: "57", zone: "outdoor", shape: "round", x: 72, y: 11 },
-  { label: "58", zone: "outdoor", shape: "round", x: 81, y: 9 },
-  { label: "59", zone: "outdoor", shape: "round", x: 89, y: 7 },
-  { label: "60", zone: "outdoor", shape: "round", x: 96, y: 8 },
+  // Top Outdoor chevron, left to right. Rounded squares.
+  { label: "50", zone: "outdoor", shape: "square", x: 8, y: 8 },
+  { label: "51", zone: "outdoor", shape: "square", x: 16, y: 7 },
+  { label: "52", zone: "outdoor", shape: "square", x: 24, y: 8 },
+  { label: "53", zone: "outdoor", shape: "square", x: 33, y: 11 },
+  { label: "54", zone: "outdoor", shape: "square", x: 41, y: 14 },
+  { label: "55", zone: "outdoor", shape: "square", x: 50, y: 17 },
+  { label: "56", zone: "outdoor", shape: "square", x: 59, y: 14 },
+  { label: "57", zone: "outdoor", shape: "square", x: 67, y: 11 },
+  { label: "58", zone: "outdoor", shape: "square", x: 76, y: 8 },
+  { label: "59", zone: "outdoor", shape: "square", x: 84, y: 7 },
+  { label: "60", zone: "outdoor", shape: "square", x: 92, y: 8 },
 
-  // Central Outdoor — upper cluster
-  { label: "35", zone: "outdoor", shape: "round", x: 40, y: 28 },
-  { label: "34", zone: "outdoor", shape: "square", x: 48, y: 27, rotation: 45 },
-  { label: "33", zone: "outdoor", shape: "round", x: 56, y: 26 },
-  { label: "32", zone: "outdoor", shape: "square", x: 66, y: 24, rotation: 45 },
-  { label: "40", zone: "outdoor", shape: "square", x: 76, y: 24, rotation: 45 },
-  { label: "41", zone: "outdoor", shape: "round", x: 86, y: 26 },
+  // Middle Outdoor
+  { label: "30", zone: "outdoor", shape: "round", x: 36, y: 28 },
+  { label: "31", zone: "outdoor", shape: "round", x: 44, y: 30 },
+  { label: "32", zone: "outdoor", shape: "square", x: 58, y: 28, rotation: 45 },
+  { label: "40", zone: "outdoor", shape: "square", x: 68, y: 26, rotation: 45 },
+  { label: "35", zone: "outdoor", shape: "round", x: 36, y: 37 },
+  { label: "34", zone: "outdoor", shape: "square", x: 46, y: 37, rotation: 45 },
+  { label: "33", zone: "outdoor", shape: "round", x: 56, y: 37 },
+  { label: "41", zone: "outdoor", shape: "round", x: 70, y: 35 },
 
-  // Central Outdoor — lower / mid cluster
-  { label: "30", zone: "outdoor", shape: "round", x: 42, y: 38 },
-  { label: "31", zone: "outdoor", shape: "round", x: 50, y: 37 },
-  { label: "42", zone: "outdoor", shape: "square", x: 90, y: 40 },
-  { label: "49", zone: "outdoor", shape: "booth", x: 82, y: 48, w: 3.4, h: 7.2 },
-  { label: "48", zone: "outdoor", shape: "booth", x: 82, y: 62, w: 3.4, h: 7.2 },
-  { label: "43", zone: "outdoor", shape: "square", x: 92, y: 58 },
-  { label: "47", zone: "outdoor", shape: "square", x: 88, y: 74 },
-  { label: "44", zone: "outdoor", shape: "square", x: 74, y: 78 },
-  { label: "45", zone: "outdoor", shape: "square", x: 64, y: 80 },
+  // Indoor, left wall and nearby rounds
+  { label: "15", zone: "indoor", shape: "round", x: 12, y: 46 },
+  { label: "14", zone: "indoor", shape: "square", x: 8, y: 53, w: 3.6, h: 3.6 },
+  { label: "12", zone: "indoor", shape: "square", x: 8, y: 62, w: 3.6, h: 3.6 },
+  { label: "11", zone: "indoor", shape: "square", x: 8, y: 71, w: 3.6, h: 3.6 },
+  { label: "10", zone: "indoor", shape: "square", x: 8, y: 80, w: 3.6, h: 3.6 },
+  { label: "16", zone: "indoor", shape: "round", x: 19, y: 57 },
+  { label: "17", zone: "indoor", shape: "round", x: 19, y: 71 },
+  { label: "19", zone: "indoor", shape: "round", x: 29, y: 56 },
+  { label: "18", zone: "indoor", shape: "round", x: 29, y: 71 },
 
-  // Indoor — left dining room
-  { label: "15", zone: "indoor", shape: "round", x: 12, y: 48 },
-  { label: "14", zone: "indoor", shape: "round", x: 10, y: 56 },
-  { label: "16", zone: "indoor", shape: "round", x: 22, y: 56 },
-  { label: "19", zone: "indoor", shape: "round", x: 34, y: 50 },
-  { label: "12", zone: "indoor", shape: "square", x: 10, y: 64 },
-  { label: "18", zone: "indoor", shape: "round", x: 22, y: 64 },
-  { label: "11", zone: "indoor", shape: "square", x: 10, y: 72 },
-  { label: "17", zone: "indoor", shape: "round", x: 22, y: 72 },
-  { label: "10", zone: "indoor", shape: "square", x: 10, y: 80 },
-  { label: "20", zone: "indoor", shape: "square", x: 36, y: 54 },
-  { label: "21", zone: "indoor", shape: "square", x: 44, y: 54 },
-  { label: "22", zone: "indoor", shape: "square", x: 52, y: 54 },
-  { label: "23", zone: "indoor", shape: "square", x: 36, y: 62 },
-  { label: "24", zone: "indoor", shape: "square", x: 44, y: 62 },
-  { label: "25", zone: "indoor", shape: "square", x: 52, y: 62 },
-  { label: "26", zone: "indoor", shape: "square", x: 36, y: 72 },
-  { label: "27", zone: "indoor", shape: "square", x: 44, y: 72 },
-  { label: "28", zone: "indoor", shape: "square", x: 52, y: 72 },
+  // Centre row
+  { label: "20", zone: "indoor", shape: "square", x: 38, y: 50 },
+  { label: "21", zone: "indoor", shape: "square", x: 45, y: 50 },
+  { label: "22", zone: "indoor", shape: "square", x: 52, y: 50 },
+  { label: "23", zone: "indoor", shape: "square", x: 59, y: 50 },
+  { label: "24", zone: "indoor", shape: "round", x: 67, y: 50 },
 
-  // Bar stools / high tops beside the bar
-  { label: "105", zone: "bar", shape: "square", x: 42, y: 70 },
-  { label: "104", zone: "bar", shape: "square", x: 48, y: 70 },
-  { label: "103", zone: "bar", shape: "square", x: 54, y: 70 },
-  { label: "102", zone: "bar", shape: "square", x: 42, y: 76 },
-  { label: "101", zone: "bar", shape: "square", x: 50, y: 76 },
+  // Bar stools in one row above the Bar
+  { label: "102", zone: "bar", shape: "round", x: 34, y: 62, w: 3.2, h: 3.2 },
+  { label: "101", zone: "bar", shape: "round", x: 39.5, y: 62, w: 3.2, h: 3.2 },
+  { label: "103", zone: "bar", shape: "round", x: 45, y: 62, w: 3.2, h: 3.2 },
+  { label: "104", zone: "bar", shape: "round", x: 50.5, y: 62, w: 3.2, h: 3.2 },
+  { label: "105", zone: "bar", shape: "round", x: 56, y: 62, w: 3.2, h: 3.2 },
+
+  // Right of the Bar
+  { label: "25", zone: "indoor", shape: "round", x: 66, y: 61 },
+  { label: "26", zone: "indoor", shape: "square", x: 66, y: 69 },
+  { label: "27", zone: "indoor", shape: "square", x: 66, y: 76 },
+  { label: "28", zone: "indoor", shape: "round", x: 66, y: 86 },
+
+  // Right strip
+  { label: "49", zone: "outdoor", shape: "booth", x: 84, y: 36, w: 3.2, h: 8 },
+  { label: "42", zone: "outdoor", shape: "round", x: 93, y: 36 },
+  { label: "48", zone: "outdoor", shape: "booth", x: 84, y: 52, w: 3.2, h: 8 },
+  { label: "43", zone: "outdoor", shape: "round", x: 93, y: 52 },
+  { label: "47", zone: "outdoor", shape: "booth", x: 84, y: 68, w: 3.2, h: 8 },
+  { label: "44", zone: "outdoor", shape: "round", x: 93, y: 68 },
+  { label: "45", zone: "outdoor", shape: "square", x: 84, y: 84 },
 ]);
 
-export const FLOOR_STORAGE_KEY = "nac-khobar-floor:v2-sevenrooms";
+export const FLOOR_STORAGE_KEY = "nac-khobar-floor:v3-sevenrooms";
 
 /** Exact table-number matches from the 29 Nov 2026 SevenRooms capacity export. */
 export const KHOBAR_VERIFIED_CAPACITY = Object.freeze({

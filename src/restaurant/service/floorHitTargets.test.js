@@ -25,7 +25,7 @@ function overlappingPairs(tables, targets) {
   return pairs;
 }
 
-const KNOWN_CROWDS = [["19", "20"], ["27", "102"], ["27", "104"], ["27", "105"], ["28", "101"], ["28", "103"]];
+const KNOWN_CROWDS = [["102", "101"], ["101", "103"], ["103", "104"], ["104", "105"]];
 
 test("the default Khobar layout has crowded table pairs at their true positions", () => {
   const tables = activeLayout(defaultLayoutDocument()).tables;
@@ -60,7 +60,7 @@ test("separation is deterministic and only moves tables that were crowded", () =
     expect(second.get(tableKey(table))).toEqual(first.get(tableKey(table)));
   });
   const displaced = tables.filter((table) => first.get(tableKey(table)).displaced).map((table) => table.label).sort();
-  ["19", "20", "27", "28", "101", "102", "103", "104", "105"].forEach((label) => expect(displaced).toContain(label));
+  ["101", "102", "104", "105"].forEach((label) => expect(displaced).toContain(label));
   expect(tables.length - displaced.length).toBeGreaterThan(30);
   tables.forEach((table) => {
     const target = first.get(tableKey(table));

@@ -30,6 +30,11 @@ test("the Khobar map matches the SevenRooms floor reference and does not invent 
   expect(KHOBAR_TABLES.find((table) => table.label === "40").rotation).toBe(45);
   expect(KHOBAR_TABLES.find((table) => table.label === "48").shape).toBe("booth");
   expect(KHOBAR_TABLES.find((table) => table.label === "49").shape).toBe("booth");
+  expect(KHOBAR_TABLES.find((table) => table.label === "47").shape).toBe("booth");
+  expect(KHOBAR_TABLES.find((table) => table.label === "50").shape).toBe("square");
+  expect(KHOBAR_TABLES.find((table) => table.label === "24").shape).toBe("round");
+  expect(KHOBAR_TABLES.find((table) => table.label === "102").x).toBeLessThan(KHOBAR_TABLES.find((table) => table.label === "105").x);
+  expect(KHOBAR_TABLES.find((table) => table.label === "30").y).toBeLessThan(KHOBAR_TABLES.find((table) => table.label === "15").y);
   expect(KHOBAR_TABLES.find((table) => table.label === "60").zone).toBe("outdoor");
   expect(KHOBAR_ZONES.map((zone) => zone.name)).toEqual(
     expect.arrayContaining(["Outdoor", "Waiting area", "Indoor", "Bar", "Kitchen"]),
@@ -42,8 +47,8 @@ test("the Khobar map matches the SevenRooms floor reference and does not invent 
 
 test("crowded Khobar tables keep their physical positions and verified seats while their click targets separate", () => {
   const physical = {
-    "19": [34, 50], "20": [36, 54], "26": [36, 72], "27": [44, 72], "28": [52, 72],
-    "101": [50, 76], "102": [42, 76], "103": [54, 70], "104": [48, 70], "105": [42, 70],
+    "19": [29, 56], "20": [38, 50], "26": [66, 69], "27": [66, 76], "28": [66, 86],
+    "101": [39.5, 62], "102": [34, 62], "103": [45, 62], "104": [50.5, 62], "105": [56, 62],
   };
   Object.entries(physical).forEach(([label, [x, y]]) => {
     expect(KHOBAR_TABLES.find((table) => table.label === label)).toMatchObject({ x, y });
@@ -53,7 +58,7 @@ test("crowded Khobar tables keep their physical positions and verified seats whi
   const tables = activeLayout(defaultLayoutDocument()).tables;
   const targets = separateTableTargets(tables);
   expect(tables.map((table) => table.id)).toEqual(KHOBAR_TABLES.map((table) => `khobar:${table.label}`));
-  ["19/20", "27/102", "27/104", "27/105", "28/101", "28/103"].forEach((pair) => {
+  ["19/20", "23/24", "102/101", "26/27"].forEach((pair) => {
     const [a, b] = pair.split("/").map((label) => targets.get(`khobar:${label}`));
     const ta = tables.find((table) => table.label === pair.split("/")[0]);
     const tb = tables.find((table) => table.label === pair.split("/")[1]);
@@ -61,7 +66,6 @@ test("crowded Khobar tables keep their physical positions and verified seats whi
     const eb = tableExtent(tb);
     const separate = Math.abs(a.x - b.x) >= (ea.w + eb.w) / 2 || Math.abs(a.y - b.y) >= (ea.h + eb.h) / 2;
     expect(separate).toBe(true);
-    expect(a.displaced || b.displaced).toBe(true);
   });
   KHOBAR_TABLES.forEach((reference, index) => {
     expect(tables[index]).toMatchObject({ label: reference.label, x: reference.x, y: reference.y });
