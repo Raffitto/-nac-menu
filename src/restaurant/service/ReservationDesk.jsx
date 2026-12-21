@@ -17,39 +17,30 @@ const SOURCE_LABEL = {
   concierge: "Concierge",
 };
 
-export function DurationEditor({ reservation, onSave }) {
+export function StayDetailsEditor({ reservation, onSaveDuration, onSaveSource }) {
   const [minutes, setMinutes] = useState("");
-  if (!reservation || !["booked", "arrived"].includes(reservation.status)) {
-    return <p>Seated and completed parties stay on their saved time.</p>;
-  }
-  const recorded = Number.isInteger(reservation.durationMinutes) ? reservation.durationMinutes : null;
-  return (
-    <form aria-label="Reservation duration" onSubmit={(event) => {
-      event.preventDefault();
-      onSave(minutes);
-    }}>
-      <p>{recorded == null ? "Duration is not recorded. A blank duration is not 90 minutes." : `Saved duration ${recorded} minutes.`}</p>
-      <label>
-        Duration in minutes
-        <input aria-label="Duration in minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
-      </label>
-      <button type="submit">Save duration</button>
-    </form>
-  );
-}
-
-export function SourceEditor({ reservation, onSave }) {
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(reservation?.source || "");
+  useEffect(() => {
+    setMinutes("");
+    setSource(reservation?.source || "");
+  }, [reservation?.id, reservation?.source]);
   if (!reservation) return null;
-  const decision = reservationSourceDraft(source);
+  const canEditDuration = ["booked", "arrived"].includes(reservation.status);
+  const sourceDecision = reservationSourceDraft(source);
+  const sourceChanged = sourceDecision.ok && source !== (reservation.source || "");
+  const canSave = (canEditDuration && minutes.trim() !== "") || sourceChanged;
   return (
-    <form aria-label="Reservation source" onSubmit={(event) => {
+    <form className="desk-edit" aria-label="Reservation details" onSubmit={(event) => {
       event.preventDefault();
-      if (!decision.ok) return;
-      onSave(decision.source);
-      setSource("");
+      if (canEditDuration && minutes.trim() !== "") onSaveDuration(minutes);
+      if (sourceChanged) onSaveSource(sourceDecision.source);
     }}>
-      <p>{reservation.source ? `Source ${SOURCE_LABEL[reservation.source] || reservation.source}.` : "Reservation source is not recorded."}</p>
+      {canEditDuration && (
+        <label>
+          Duration in minutes
+          <input aria-label="Duration in minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+        </label>
+      )}
       <label>
         Source
         <select aria-label="Reservation source choice" value={source} onChange={(event) => setSource(event.target.value)}>
@@ -57,7 +48,7 @@ export function SourceEditor({ reservation, onSave }) {
           {RESERVATION_SOURCES.map((item) => <option key={item} value={item}>{SOURCE_LABEL[item]}</option>)}
         </select>
       </label>
-      <button type="submit" disabled={!decision.ok}>Save source</button>
+      <button type="submit" disabled={!canSave}>Save details</button>
     </form>
   );
 }

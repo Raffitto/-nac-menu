@@ -6,16 +6,14 @@ import { currentSeatedCovers, guestHistory } from "../platformContract";
 import { serviceDateValue as dateValue, shiftServiceDate } from "./floorLayout";
 import { DEFAULT_SHIFTS, activeLayout } from "./layoutDocument";
 import { floorPhase, recommendTables, recommendTableCombos } from "./seatingAdvice";
-import { waitRange } from "../pro/operations";
 import { planDurationEdit, planTimeDrop, servicePeriodDraft } from "../pro/phase5Reservations";
 import { devIntelligence } from "../devApi/client";
 import { canBookParty, combinedSeatsFit, slotInventory } from "./bookingInventory";
 import { KHOBAR_TABLES } from "../layouts/khobarFloor";
 import {
-  DurationEditor,
+  StayDetailsEditor,
   GuestProfileEditor,
   MergeGuestsForm,
-  SourceEditor,
   WaitlistPriorityControl,
 } from "./ReservationDesk";
 import {
@@ -1462,7 +1460,6 @@ export default function HostWorkspace({
               <dl className="desk-facts">
                 <div><dt>Time</dt><dd>{selectedView?.time || "Time not recorded"}</dd></div>
                 <div><dt>Duration</dt><dd>{Number.isInteger(selectedView?.durationMinutes) ? `${selectedView.durationMinutes} min` : "Not recorded"}</dd></div>
-                <div><dt>Source</dt><dd>{selectedView?.source || "Not recorded"}</dd></div>
                 <div><dt>Date</dt><dd>{selectedReservation.date || serviceDate}</dd></div>
                 <div><dt>Covers</dt><dd>{selectedReservation.partySize}</dd></div>
                 <div><dt>Table</dt><dd>{assignedTable(state, selectedReservation) ? assignedTable(state, selectedReservation).label : "No table"}</dd></div>
@@ -1481,10 +1478,7 @@ export default function HostWorkspace({
               <p className="svc-sr">Party of {selectedReservation.partySize} · {statusLabel(selectedReservation.status)}</p>
               <p className="svc-sr">{assignedTable(state, selectedReservation) ? `Table ${assignedTable(state, selectedReservation).label}` : "No table"}</p>
               {mapService && selectedReservation && mapService.capacity === "unverified" && ["booked", "arrived"].includes(selectedReservation.status) && (
-                <p>Capacity is unverified. No seat count is assumed.</p>
-              )}
-              {mapService && selectedReservation && mapService.capacity === "operational" && ["booked", "arrived"].includes(selectedReservation.status) && (
-                <p>Operational covers on table {mapService.label}: {mapService.maxSeats}. Not a surveyed seat audit.</p>
+                <p className="desk-quiet">Seat count is not verified.</p>
               )}
               {tooBig && (
                 <p>
@@ -1499,8 +1493,13 @@ export default function HostWorkspace({
                   {seatFit.fits ? " · fits this party" : " · still short of this party"}
                 </p>
               )}
-              <DurationEditor reservation={selectedView} onSave={(minutes) => saveDuration(selectedReservation, minutes)} />
-              <SourceEditor reservation={selectedView} onSave={(source) => saveSource(selectedReservation, source)} />
+              <div className="desk-edit-group">
+                <StayDetailsEditor
+                  reservation={selectedView}
+                  onSaveDuration={(minutes) => saveDuration(selectedReservation, minutes)}
+                  onSaveSource={(source) => saveSource(selectedReservation, source)}
+                />
+              </div>
               {["booked", "arrived"].includes(selectedReservation.status) && (
                 <form className="desk-drawer-actions" onSubmit={(event) => {
                   event.preventDefault();
@@ -1518,11 +1517,11 @@ export default function HostWorkspace({
                   <button type="submit">Save reservation change</button>
                 </form>
               )}
-              {seating?.ok && (
+              {seating?.ok && ["booked", "arrived"].includes(selectedReservation.status) && (
                 <section aria-label="Suggested tables">
                   <h3>Suggested tables</h3>
                   {seating.recommendations.length === 0 && !combos?.combos?.length && (
-                    <p>No open table fits this party alone. Use Multi-table seat, or capacity is unverified.</p>
+                    <p className="desk-quiet">No single open table is suggested for this party.</p>
                   )}
                   {seating.recommendations.slice(0, 3).map((row) => (
                     <button key={row.tableId} type="button" onClick={() => chooseTable(row.label)}>
@@ -1548,8 +1547,7 @@ export default function HostWorkspace({
                       {row.because}
                     </button>
                   ))}
-                  {seating.skippedUnverified > 0 && <p>{seating.skippedUnverified} open tables have unverified capacity and are not recommended.</p>}
-                  <p>Estimated wait is not calculated. Turnover samples recorded: {waitRange([]).samples}. Five completed turns are required.</p>
+                  {seating.skippedUnverified > 0 && <p className="desk-quiet">Some open tables have no verified seat count.</p>}
                 </section>
               )}
               {walkCard && (
@@ -1563,26 +1561,41 @@ export default function HostWorkspace({
                 </div>
               )}
               {["booked", "arrived", "seated"].includes(selectedReservation.status) && <div className="desk-drawer-actions">
-                <button type="button" disabled={selectedReservation.status !== "booked"} onClick={() => dispatch("markArrived", selectedReservation.id, "Guest arrived. Choose a table to seat them.")}>Mark arrived</button>
-                <button
-                  type="button"
-                  className={(seatPrompt && seatPrompt.reservationId === selectedReservation.id) || seatPickIds.length ? "svc-primary desk-seat-here" : undefined}
-                  disabled={!canSeat}
-                  onClick={() => (seatPrompt || seatPickIds.length ? confirmSeatHere() : seatOn(mapService))}
-                >
-                  {seatTargets.length > 1
-                    ? `Seat on ${seatTargets.map((row) => row.label).join(" + ")}`
-                    : seatPrompt && seatPrompt.reservationId === selectedReservation.id
-                      ? `Confirm table ${seatPrompt.label}`
-                      : "Seat this party"}
-                </button>
-                {!multiMode && <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={beginMultiSeat}>Multi-table seat</button>}
-                <button type="button" disabled={!seatedSession || multiMode} onClick={move}>Move table</button>
-                {!multiMode && <button type="button" disabled={!seatedSession} onClick={beginCombine}>Combine tables</button>}
-                <button type="button" disabled={selectedReservation.status !== "seated"} onClick={markLeft}>Left</button>
-                <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={() => dispatch("cancelReservation", selectedReservation.id, "Reservation cancelled.")}>Cancel reservation</button>
-                <button type="button" disabled={!["booked", "arrived"].includes(selectedReservation.status)} onClick={() => dispatch("markNoShow", selectedReservation.id, "Reservation marked as a no-show.")}>Mark no-show</button>
-                <button type="button" disabled>Change covers</button>
+                {selectedReservation.status === "booked" && (
+                  <button type="button" onClick={() => dispatch("markArrived", selectedReservation.id, "Guest arrived. Choose a table to seat them.")}>Mark arrived</button>
+                )}
+                {["booked", "arrived"].includes(selectedReservation.status) && (
+                  <button
+                    type="button"
+                    className={(seatPrompt && seatPrompt.reservationId === selectedReservation.id) || seatPickIds.length ? "svc-primary desk-seat-here" : undefined}
+                    disabled={!canSeat}
+                    onClick={() => (seatPrompt || seatPickIds.length ? confirmSeatHere() : seatOn(mapService))}
+                  >
+                    {seatTargets.length > 1
+                      ? `Seat on ${seatTargets.map((row) => row.label).join(" + ")}`
+                      : seatPrompt && seatPrompt.reservationId === selectedReservation.id
+                        ? `Confirm table ${seatPrompt.label}`
+                        : "Seat this party"}
+                  </button>
+                )}
+                {!multiMode && ["booked", "arrived"].includes(selectedReservation.status) && (
+                  <button type="button" onClick={beginMultiSeat}>Multi-table seat</button>
+                )}
+                {selectedReservation.status === "seated" && (
+                  <button type="button" disabled={!seatedSession || multiMode} onClick={move}>Move table</button>
+                )}
+                {!multiMode && selectedReservation.status === "seated" && (
+                  <button type="button" disabled={!seatedSession} onClick={beginCombine}>Combine tables</button>
+                )}
+                {selectedReservation.status === "seated" && (
+                  <button type="button" onClick={markLeft}>Left</button>
+                )}
+                {["booked", "arrived"].includes(selectedReservation.status) && (
+                  <button type="button" onClick={() => dispatch("cancelReservation", selectedReservation.id, "Reservation cancelled.")}>Cancel reservation</button>
+                )}
+                {["booked", "arrived"].includes(selectedReservation.status) && (
+                  <button type="button" onClick={() => dispatch("markNoShow", selectedReservation.id, "Reservation marked as a no-show.")}>Mark no-show</button>
+                )}
               </div>}
             </>
           )}

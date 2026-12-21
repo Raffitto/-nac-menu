@@ -78,6 +78,19 @@ test("a waiter can open a walk-in on a free table", () => {
   expect(canPerform("waiter", "cancelReservation")).toBe(false);
 });
 
+test("dark guest tiles stay dark and seated details hide arrival actions", () => {
+  expect(css).toMatch(/data-appearance="dark"\] \.desk-facts div[\s\S]*?background:\s*rgba\(36, 50, 56/);
+  expect(css).toMatch(/data-appearance="dark"\] \.pos-ticket[\s\S]*?background:\s*#1b2428/);
+  const desk = fs.readFileSync(path.resolve("src/restaurant/service/ReservationDesk.jsx"), "utf8");
+  const host = fs.readFileSync(path.resolve("src/restaurant/service/HostWorkspace.jsx"), "utf8");
+  expect(desk).not.toContain("Seated and completed parties stay on their saved time.");
+  expect(desk).not.toContain("Duration is not recorded. A blank duration is not 90 minutes.");
+  expect(desk).not.toContain("Reservation source is not recorded.");
+  expect(host).not.toContain("Capacity is unverified. No seat count is assumed.");
+  expect(host).toContain('selectedReservation.status === "booked"');
+  expect(host).toContain('selectedReservation.status === "seated"');
+});
+
 test("phone guest details open as a full-width panel", () => {
   expect(css).toMatch(/@media \(max-width: 700px\) \{\s*\.svc\.svc-live \.desk:has\(> \.desk-drawer\) \{\s*display:\s*flex;/);
   expect(css).toMatch(/\.svc\.svc-live \.desk > \.desk-drawer \{[\s\S]*?width:\s*100%/);

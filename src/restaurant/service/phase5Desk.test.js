@@ -130,11 +130,11 @@ test("the host timeline drops a saved duration, refuses a conflict, and leaves t
   fireEvent.click(screen.getByRole("button", { name: /Hana · 2 · Booked/ }));
   expect(await screen.findByDisplayValue("sesame")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Duration in minutes"), { target: { value: "60" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save duration" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save details" }));
   expect(await screen.findByText("Duration saved.")).toBeInTheDocument();
   expect(intelligence.mock.calls.map((call) => call[0]).some((body) => body.action === "saveReservationDuration" && body.durationMinutes === 60)).toBe(true);
   fireEvent.change(screen.getByLabelText("Reservation source choice"), { target: { value: "phone" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save source" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save details" }));
   expect(await screen.findByText("Reservation source saved.")).toBeInTheDocument();
   expect(intelligence.mock.calls.map((call) => call[0]).some((body) => body.action === "setReservationSource" && body.source === "phone")).toBe(true);
 
