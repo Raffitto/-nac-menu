@@ -44,8 +44,8 @@ function readFloorAppearance() {
 
 function staffPinPadOn() {
   if (typeof window === "undefined") return false;
-  if (typeof window !== "undefined" && window.__NAC_PIN_PAD_TEST__ === true) return true;
-  if (process.env.NODE_ENV === "test") return false;
+  // Jest can open the pad with this flag. A browser build ignores it.
+  if (process.env.NODE_ENV === "test") return window.__NAC_PIN_PAD_TEST__ === true;
   return pinPadHostAllowed(window.location.hostname);
 }
 

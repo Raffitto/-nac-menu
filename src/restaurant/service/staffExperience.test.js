@@ -54,10 +54,21 @@ test("table holds refuse reserved and joined tables in the server path and the r
   expect(server).toContain('if (action === "setTableHold")');
   expect(server).toContain("restaurant_session_tables");
   expect(server).toContain("r.status in ('booked', 'arrived', 'seated')");
-  expect(holdSql).toContain("create or replace function public.restaurant_set_table_hold");
-  expect(holdSql).toContain("restaurant_assert_table_hold_allowed");
+  expect(holdSql).not.toContain("create or replace function public.restaurant_set_table_hold");
+  expect(holdSql).toContain("could not be confirmed");
+  expect(holdSql).toContain("not safe to apply");
   expect(holdSql).toContain("live database function itself stays unguarded");
   expect(holdSql).toContain("Not applied to staging or production");
+});
+
+test("the demo notice and staff header do not shrink under the floor layout", () => {
+  expect(css).toMatch(/\.svc\.svc-live \.svc-header,\s*\.svc\.svc-live \.svc-banner \{[\s\S]*?flex:\s*0 0 auto/);
+  expect(css).toMatch(/\.svc\.svc-live \.svc-banner \{[\s\S]*?line-height:\s*1\.35/);
+});
+
+test("the PIN pad test flag cannot turn the pad on outside Jest", () => {
+  expect(shell).toContain('if (process.env.NODE_ENV === "test") return window.__NAC_PIN_PAD_TEST__ === true;');
+  expect(shell).not.toContain("window.__NAC_PIN_PAD_TEST__ === true) return true");
 });
 
 test("Exit returns a PIN-pad session to the login pad", async () => {

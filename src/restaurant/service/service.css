@@ -3583,6 +3583,24 @@
   min-width: 8.5rem;
   max-width: 250px;
 }
+.svc.svc-live .svc-header,
+.svc.svc-live .svc-banner {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: min-content;
+  max-height: none;
+  overflow: visible;
+}
+.svc.svc-live .svc-header {
+  min-height: 44px;
+}
+.svc.svc-live .nac-staff-bar {
+  flex-shrink: 0;
+}
+.svc.svc-live .svc-banner {
+  line-height: 1.35;
+  padding: 6px 12px;
+}
 .svc.svc-live:has(.desk) {
   height: 100dvh;
   max-height: 100dvh;
