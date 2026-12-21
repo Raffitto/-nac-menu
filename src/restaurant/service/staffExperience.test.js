@@ -114,7 +114,7 @@ test("tapping a free table offers a waiting guest or a walk-in", () => {
 
 test("dark staff screens use the gold NAC mark and tablet source text stays beside the name", () => {
   expect(shell).toContain('appearance === "dark" ? "/nac-logo-on-teal.svg" : "/nac-logo.svg"');
-  expect(css).toMatch(/"time name source status"/);
+  expect(css).toMatch(/"time name party table status"/);
   expect(css).toMatch(/\.desk-list \.desk-row \.desk-source \{[\s\S]*?white-space:\s*nowrap/);
 });
 

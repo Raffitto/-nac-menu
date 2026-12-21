@@ -979,10 +979,12 @@ export default function HostWorkspace({
         </div>
       </header>
       <div className="desk-phone-switch" role="tablist" aria-label="Reception panes">
-        <button type="button" role="tab" aria-selected={phonePane === "floor"} onClick={() => setPhonePane("floor")}>Floor plan</button>
+        <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "floor"} onClick={() => { setPhonePane("floor"); setFloorView("floor"); }}>Floor plan</button>
         <button type="button" role="tab" aria-selected={phonePane === "list"} onClick={() => setPhonePane("list")}>Booking list</button>
+        <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "timeline"} onClick={() => { setPhonePane("floor"); setFloorView("timeline"); }}>Timeline</button>
+        <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "pacing"} onClick={() => { setPhonePane("floor"); setFloorView("pacing"); }}>Pacing</button>
+        <button type="button" className="desk-add" aria-label="Add guest" onClick={() => setAddMenu(true)}>+</button>
       </div>
-      <button type="button" className="desk-add" aria-label="Add guest" onClick={() => setAddMenu(true)}>+</button>
       <div className="desk-body" data-phone-pane={phonePane} style={wide ? { gridTemplateColumns: `minmax(280px, ${Math.max(listWidth, 34)}%) 8px minmax(0, 1fr)` } : undefined}>
         <aside className="desk-list" aria-label="Reservations">
           {GROUPS.map(([id, label, match]) => {
