@@ -78,6 +78,12 @@ test("a waiter can open a walk-in on a free table", () => {
   expect(canPerform("waiter", "cancelReservation")).toBe(false);
 });
 
+test("the opening floor fit keeps every table inside the canvas", () => {
+  expect(canvas).not.toMatch(/0\.78/);
+  expect(canvas).not.toMatch(/heightScale \* 1\.85/);
+  expect(canvas).toMatch(/Math\.min\(widthScale, heightScale\) \* 0\.99/);
+});
+
 test("reception can add a guest from the plus control and the floor has no zoom buttons", () => {
   render(<ServiceShell />);
   expect(screen.getByRole("button", { name: "Add guest" })).toBeInTheDocument();
@@ -116,6 +122,8 @@ test("dark staff screens use the gold NAC mark and tablet source text stays besi
   expect(shell).toContain('appearance === "dark" ? "/nac-logo-on-teal.svg" : "/nac-logo.svg"');
   expect(css).toMatch(/"time name party table status"/);
   expect(css).toMatch(/\.desk-list \.desk-row \.desk-source \{[\s\S]*?white-space:\s*nowrap/);
+  expect(css).toMatch(/\.desk-source \{[^}]*text-overflow:\s*clip/);
+  expect(css).not.toMatch(/\.desk-source \{[^}]*text-overflow:\s*ellipsis/);
 });
 
 test("the PIN pad test flag cannot turn the pad on outside Jest", () => {

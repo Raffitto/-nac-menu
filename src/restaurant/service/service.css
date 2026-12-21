@@ -967,11 +967,11 @@
 }
 .desk-list .desk-row {
   display: grid;
-  grid-template-columns: 3.4rem minmax(4.2rem, 1fr) 1.7rem minmax(6.8rem, 8.2rem) 1.8rem auto;
+  grid-template-columns: 3.4rem minmax(3.2rem, 1fr) 1.7rem max-content 1.8rem auto;
   column-gap: 8px;
   align-items: center;
 }
-.desk-source { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-source { white-space: nowrap; overflow: visible; text-overflow: clip; }
 .desk-party, .desk-table { min-width: 1.4rem; }
 .desk-list ul button[aria-pressed="true"] { background: #1d3348; box-shadow: inset 3px 0 0 #3f94e6; }
 .desk-time, .desk-party, .desk-table { color: #b7c6d4; font-variant-numeric: tabular-nums; }
@@ -1395,7 +1395,7 @@
   .svc, .pos { max-width: 100%; overflow-x: clip; }
 }
 @media (max-width: 700px) {
-  .svc-live { height: auto; max-height: none; overflow: auto; }
+  .svc-live { height: auto; max-height: none; overflow-x: hidden; overflow-y: auto; }
   .svc-live .svc-header { flex-wrap: wrap; }
   .svc:has(.desk) { height: auto; min-height: 100dvh; overflow: visible; }
   .svc:has(.desk) .desk { flex: 0 0 auto; height: auto; }
@@ -3717,7 +3717,7 @@
     grid-template-columns: minmax(320px, 42%) 8px minmax(0, 1fr) !important;
   }
   .desk-waiter .desk-body {
-    grid-template-columns: minmax(240px, 34%) minmax(0, 1fr);
+    grid-template-columns: minmax(240px, 34%) minmax(0, 1fr) !important;
   }
   .desk-list .desk-row {
     grid-template-columns: 3.25rem minmax(3.5rem, 1fr) 1.6rem 1.8rem auto;
@@ -3733,8 +3733,8 @@
   .desk-list .desk-row .desk-source {
     grid-area: source;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow: visible;
+    text-overflow: clip;
     font-size: 13px;
   }
   .desk-list .desk-row .desk-party { grid-area: party; }
@@ -3950,5 +3950,159 @@
     margin: 0 auto 8px;
     border-radius: 999px;
     background: rgba(143, 122, 87, 0.7);
+  }
+}
+
+/* Fitted floor, unclipped phone controls, and Fit floor beside the zone row. */
+.svc.svc-live,
+.svc.svc-live main,
+.svc.svc-live .csh {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.svc.svc-live .floor-plan.floor-board {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  align-items: stretch;
+}
+.svc.svc-live .floor-plan .floor-summary {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.svc.svc-live .floor-plan .kh-floor-wrap {
+  display: contents;
+}
+.svc.svc-live .floor-plan .kh-viewport {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+}
+.svc.svc-live .floor-plan .kh-zoom,
+.svc.svc-live .desk-floor .kh-zoom,
+.svc.svc-live .kh-zoom {
+  position: static;
+  grid-column: 1;
+  grid-row: 3;
+  align-self: center;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 4px 6px 4px 8px;
+  z-index: auto;
+  background: transparent;
+}
+.svc.svc-live .floor-plan .floor-tabs {
+  grid-column: 2;
+  grid-row: 3;
+  min-width: 0;
+  max-width: 100%;
+}
+.svc.svc-live .floor-plan .kh-legend {
+  grid-column: 1 / -1;
+  grid-row: 4;
+}
+@media (min-width: 701px) {
+  .svc.svc-live .desk:has(> .desk-phone-switch) {
+    position: relative;
+  }
+  .svc.svc-live .desk > .desk-phone-switch {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 5;
+    padding: 0;
+    overflow: visible;
+    background: transparent;
+  }
+  .svc.svc-live .desk > .desk-top {
+    padding-right: 62px;
+  }
+}
+@media (min-width: 1201px) {
+  .svc.svc-live:has(.desk) .desk-top { padding: 4px 10px; min-height: 0; }
+  .svc.svc-live .desk-overview { padding: 2px 8px 0; }
+  .svc.svc-live .desk-floor-tools { padding: 2px 8px; }
+  .svc.svc-live .desk-floors { padding: 2px 8px; }
+  .svc.svc-live .desk-turnover {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    white-space: nowrap;
+    margin: 0;
+  }
+  .svc.svc-live .desk-floor {
+    position: relative;
+  }
+  .svc.svc-live .desk-floors {
+    position: absolute;
+    top: 22px;
+    left: 8px;
+    z-index: 3;
+    padding: 0;
+  }
+  .svc.svc-live .desk-floor-tools {
+    min-height: 48px;
+    padding-left: 280px;
+  }
+  .svc.svc-live .floor-plan .floor-summary { display: none; }
+  .svc.svc-live .floor-board .kh-legend { padding: 2px 8px; }
+}
+@media (max-width: 700px) {
+  .desk > .desk-phone-switch {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 44px;
+    gap: 4px;
+    width: 100%;
+    max-width: 100%;
+    padding: 6px;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+  .desk > .desk-phone-switch button {
+    min-width: 0;
+    width: 100%;
+    padding: 6px 2px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .desk > .desk-phone-switch .desk-add {
+    width: 44px;
+    min-width: 44px;
+  }
+  .desk-waiter .desk-phone-switch {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .desk-waiter .desk-phone-switch button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .desk-waiter:has(> .desk-body[data-phone-pane="floor"]) > .desk-top {
+    display: flex;
+    padding: 4px 8px;
+  }
+  .desk-waiter > .desk-top > :not(.desk-phone-switch) {
+    display: none;
+  }
+  .svc.svc-live[data-workspace="cashier"] {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+  .svc.svc-live[data-workspace="cashier"] main,
+  .svc.svc-live[data-workspace="cashier"] .csh,
+  .svc.svc-live[data-workspace="cashier"] .desk-floor,
+  .svc.svc-live[data-workspace="cashier"] .floor-plan {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .svc.svc-live[data-workspace="cashier"] .csh {
+    height: 100%;
+  }
+  .svc.svc-live .floor-plan .floor-tabs {
+    overflow-x: auto;
   }
 }

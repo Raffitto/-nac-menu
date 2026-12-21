@@ -51,22 +51,14 @@ export default function FloorCanvas({
   const pinch = useRef(null);
   const pinched = useRef(new Set());
 
-  function fitFloor(mode = "fit") {
+  function fitFloor() {
     const node = viewportRef.current;
     if (!node || node.clientWidth < 40 || node.clientHeight < 40) return;
     const widthScale = node.clientWidth / WORLD_WIDTH;
     const heightScale = node.clientHeight / WORLD_HEIGHT;
-    let scale = clampZoom(Math.min(widthScale, heightScale) * 0.99);
-    // A wide desk leaves a portrait floor small in the middle. The opening view fills more of the pane.
-    // Fit floor still shows the whole plan.
-    if (mode === "service" && window.innerWidth >= 981 && widthScale > heightScale * 1.35) {
-      scale = clampZoom(Math.min(widthScale * 0.78, heightScale * 1.85));
-    }
-    // On a phone, a full-floor fit leaves tables too small for busy service.
-    // Start larger and keep the whole plan reachable by pan. Fit floor restores the full plan.
-    if (mode === "service" && window.innerWidth < 700) {
-      scale = clampZoom(Math.max(scale, 0.78));
-    }
+    // Opening view and Fit floor both keep every table inside the canvas.
+    // Closer views stay on pinch zoom, which does not change the fitted scale.
+    const scale = clampZoom(Math.min(widthScale, heightScale) * 0.99);
     setView({
       x: (node.clientWidth - WORLD_WIDTH * scale) / 2,
       y: (node.clientHeight - WORLD_HEIGHT * scale) / 2,
@@ -76,7 +68,7 @@ export default function FloorCanvas({
 
   useEffect(() => {
     if (!initialFit || !viewportRef.current) return undefined;
-    const fitService = () => fitFloor("service");
+    const fitService = () => fitFloor();
     fitService();
     if (typeof ResizeObserver !== "function") return undefined;
     const observer = new ResizeObserver(fitService);
@@ -208,7 +200,7 @@ export default function FloorCanvas({
   return (
     <div className="kh-floor-wrap">
       <div className="kh-zoom">
-        <button type="button" aria-label="Fit floor" onClick={() => fitFloor("fit")}>Fit floor</button>
+        <button type="button" aria-label="Fit floor" onClick={() => fitFloor()}>Fit floor</button>
       </div>
       <div
         ref={viewportRef}

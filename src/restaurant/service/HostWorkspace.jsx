@@ -985,7 +985,7 @@ export default function HostWorkspace({
         <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "pacing"} onClick={() => { setPhonePane("floor"); setFloorView("pacing"); }}>Pacing</button>
         <button type="button" className="desk-add" aria-label="Add guest" onClick={() => setAddMenu(true)}>+</button>
       </div>
-      <div className="desk-body" data-phone-pane={phonePane} style={wide ? { gridTemplateColumns: `minmax(280px, ${Math.max(listWidth, 34)}%) 8px minmax(0, 1fr)` } : undefined}>
+      <div className="desk-body" data-phone-pane={phonePane} style={wide ? { gridTemplateColumns: `minmax(320px, ${Math.max(listWidth, 40)}%) 8px minmax(0, 1fr)` } : undefined}>
         <aside className="desk-list" aria-label="Reservations">
           {GROUPS.map(([id, label, match]) => {
             const rows = visibleReservations.filter(match);
