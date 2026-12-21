@@ -4333,16 +4333,31 @@
 }
 .svc.svc-live .kh-guest {
   color: #1b2428;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 700;
+  line-height: 1.15;
   background: #f9f9f7;
   padding: 1px 4px;
   border-radius: 4px;
+  max-width: 68px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-shadow: none;
+  transform: translateX(-50%) scale(calc(1 / var(--kh-scale, 1)));
+  transform-origin: 50% 0;
+  z-index: 3;
+}
+.svc.svc-live .kh-guest[data-place="above"] {
+  top: auto;
+  bottom: calc(100% + 2px);
+  transform-origin: 50% 100%;
+}
+.svc.svc-live .kh-guest[data-collide="1"] {
+  visibility: hidden;
 }
 .svc.svc-live .kh-guest small {
   color: #24383d;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 650;
 }
 .svc.svc-live[data-appearance="dark"] .desk-quiet,

@@ -5,6 +5,7 @@ import { KHOBAR_ZONES, clampZoom, placedTables } from "../layouts/khobarFloor";
 import { nudgePosition } from "./floorLayout";
 import { WORLD_HEIGHT, WORLD_WIDTH, separateTableTargets, tableFootprint, tableKey } from "./floorHitTargets";
 import { moveZone, moveZoneSegment, moveZoneVertex } from "./floorGeometry";
+import { firstGuestName, guestLabelHits } from "./guestLabelFit";
 
 export function capturePointer(target, pointerId) {
   try {
@@ -75,9 +76,16 @@ export default function FloorCanvas({
     observer.observe(viewportRef.current);
     return () => observer.disconnect();
   }, [initialFit]);
+
   const source = tables ?? placedTables({});
   const placed = source.filter((table) => showInactive || (table.active !== false && !table.removed));
   const placedSignature = placed.map((table) => `${tableKey(table)}@${table.x},${table.y},${table.w},${table.h},${table.rotation}`).join("|");
+  useEffect(() => {
+    const world = viewportRef.current?.querySelector(".kh-world");
+    if (!world) return undefined;
+    const frame = window.requestAnimationFrame(() => placeGuestLabels(world));
+    return () => window.cancelAnimationFrame(frame);
+  }, [view.x, view.y, view.scale, selectedLabel, state, placedSignature]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature captures every field the separation reads
   const targets = useMemo(() => separateTableTargets(placed), [placedSignature]);
   const visible = visibleLabels ? placed.filter((row) => visibleLabels.has(String(row.label))) : placed;
@@ -318,6 +326,7 @@ export default function FloorCanvas({
               combinePick={combinePick}
               onPullGuest={onPullGuest}
               onResize={onResize}
+              compactLabel={view.scale < 0.85}
             />
           ))}
           {marquee && (
@@ -532,7 +541,35 @@ function hitSizeFor(table, targets, scale) {
   return Math.round(Math.min(wanted, cap));
 }
 
-function MapTable({ state, table, target, hitSize, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize }) {
+function placeGuestLabels(world) {
+  const labels = [...world.querySelectorAll(".kh-guest")];
+  const tables = [...world.querySelectorAll(".kh-table")];
+  labels.forEach((label) => {
+    label.dataset.collide = "";
+    label.dataset.place = "below";
+  });
+  const ordered = [...labels].sort((a, b) => {
+    const rank = (label) => (label.closest(".kh-table")?.getAttribute("aria-pressed") === "true" ? 0 : 1);
+    return rank(a) - rank(b);
+  });
+  const kept = [];
+  for (const label of ordered) {
+    const own = label.closest(".kh-table");
+    const fits = (place) => {
+      label.dataset.place = place;
+      return !guestLabelHits(label.getBoundingClientRect(), own, tables, kept);
+    };
+    if (fits("below") || fits("above")) {
+      label.dataset.collide = "";
+      kept.push(label);
+    } else {
+      label.dataset.place = "below";
+      label.dataset.collide = "1";
+    }
+  }
+}
+
+function MapTable({ state, table, target, hitSize, pressed, onSelect, onMove, hot, picked, combinePick, onPullGuest, onResize, compactLabel = false }) {
   const drag = useRef(null);
   const service = state.tables.find((row) => row.id === table.id)
     || state.tables.find((row) => row.label === table.label && !String(table.id || "").startsWith("layout-"))
@@ -640,12 +677,14 @@ function MapTable({ state, table, target, hitSize, pressed, onSelect, onMove, ho
       <span className="kh-num">{table.label}</span>
       {picked && combinePick ? <span className="kh-check" aria-hidden="true">✓</span> : null}
       {seated && (
-        <span className="kh-guest">
-          {guestName(state, reservation.guestId)}
-          <small>
-            {reservation.partySize} guests
-            {elapsed ? ` · ${elapsed}` : ""}
-          </small>
+        <span className="kh-guest" data-place="below">
+          {compactLabel ? firstGuestName(guestName(state, reservation.guestId)) : guestName(state, reservation.guestId)}
+          {!compactLabel && (
+            <small>
+              {reservation.partySize} guests
+              {elapsed ? ` · ${elapsed}` : ""}
+            </small>
+          )}
         </span>
       )}
       </span>

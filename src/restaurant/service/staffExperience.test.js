@@ -99,7 +99,10 @@ test("dark guest tiles stay dark and seated details hide arrival actions", () =>
   expect(css).toMatch(/desk:has\(> \.desk-drawer\) \.desk-list[\s\S]*?display:\s*none/);
   expect(css).toMatch(/\.svc\.svc-live \.desk-quiet,[\s\S]*?color:\s*#4a3b22/);
   expect(css).toMatch(/data-appearance="dark"\] \.desk-quiet,[\s\S]*?color:\s*#e8d7b0/);
-  expect(css).toMatch(/\.svc\.svc-live \.kh-guest \{[\s\S]*?font-size:\s*14px/);
+  expect(css).toMatch(/\.svc\.svc-live \.kh-guest \{[\s\S]*?scale\(calc\(1 \/ var\(--kh-scale/);
+  expect(css).toMatch(/\.kh-guest\[data-collide="1"\][\s\S]*?visibility:\s*hidden/);
+  expect(canvas).toContain("compactLabel={view.scale < 0.85}");
+  expect(canvas).toContain("firstGuestName");
 });
 
 test("phone guest details open as a full-width panel", () => {
