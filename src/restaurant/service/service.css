@@ -4106,3 +4106,25 @@
     overflow-x: auto;
   }
 }
+
+/* Zone chips may swipe inside their row. The bar and its arrow buttons stay hidden. */
+.svc.svc-live .floor-tabs {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.svc.svc-live .floor-tabs::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+@media (min-width: 701px) and (max-width: 980px) {
+  .svc.svc-live .floor-plan .floor-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .svc.svc-live .floor-plan .floor-tabs button {
+    flex: 0 0 auto;
+    min-width: max-content;
+  }
+}

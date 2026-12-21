@@ -78,6 +78,12 @@ test("a waiter can open a walk-in on a free table", () => {
   expect(canPerform("waiter", "cancelReservation")).toBe(false);
 });
 
+test("phone zone chips scroll by swipe without a visible scrollbar", () => {
+  expect(css).toMatch(/\.svc\.svc-live \.floor-tabs \{[\s\S]*?scrollbar-width:\s*none/);
+  expect(css).toMatch(/\.svc\.svc-live \.floor-tabs::-webkit-scrollbar \{[\s\S]*?display:\s*none/);
+  expect(css).toMatch(/@media \(min-width: 701px\) and \(max-width: 980px\) \{[\s\S]*?\.svc\.svc-live \.floor-plan \.floor-tabs \{[\s\S]*?flex-wrap:\s*nowrap/);
+});
+
 test("the opening floor fit keeps every table inside the canvas", () => {
   expect(canvas).not.toMatch(/0\.78/);
   expect(canvas).not.toMatch(/heightScale \* 1\.85/);
