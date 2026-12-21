@@ -4,6 +4,7 @@
  */
 import { serviceTableId } from "../layouts/branchLayouts";
 import { KHOBAR_TABLES, KHOBAR_ZONES } from "../layouts/khobarFloor";
+import { zonesFromPlan } from "./floorGeometry";
 
 export const LAYOUT_STORAGE_KEY = "nac-khobar-layouts:v3-sevenrooms";
 
@@ -74,7 +75,7 @@ export function defaultLayoutDocument() {
           { id: "el-bar", kind: "structure", label: "Bar", x: 30, y: 66, w: 28, h: 13 },
           { id: "el-kitchen", kind: "structure", label: "Kitchen", x: 3, y: 86, w: 31, h: 12 },
         ],
-        zones: KHOBAR_ZONES.map((zone) => ({ ...zone })),
+        zones: zonesFromPlan(KHOBAR_ZONES),
         combinations: [],
         shifts: DEFAULT_SHIFTS.map((shift) => ({ ...shift })),
       },

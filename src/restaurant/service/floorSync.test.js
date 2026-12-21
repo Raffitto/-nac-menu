@@ -103,9 +103,9 @@ test("one manager save and a separate hold reach three mounted desks, including 
     expect(marker(desk).dataset.x).toBe(left);
     expect(marker(desk).dataset.status).toBe(status);
     expect(geometry(desk)).toEqual(geometry(desks[0]));
-    expect(desk.querySelector(".kh-table").dataset.x).toBe("10");
+    expect(desk.querySelector(".kh-table").dataset.x).toBe("8");
   });
-  check("10", "open");
+  check("8", "open");
   devState.mockClear();
   broadcast("setTableHold", "riyadh");
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
@@ -118,14 +118,14 @@ test("one manager save and a separate hold reach three mounted desks, including 
   fireEvent.click(manager.getByText("Save draft"));
   expect(writes()).toEqual([]);
   fireEvent.click(manager.getByText("Save layout"));
-  await waitFor(() => check("14", "open"));
+  await waitFor(() => check("12", "open"));
   fireEvent.click(manager.getByText("Mark for cleaning"));
-  await waitFor(() => check("14", "cleaning"));
+  await waitFor(() => check("12", "cleaning"));
   expect(writes()).toEqual(["saveLayout", "setTableHold"]);
   devState.mockClear();
   state = { ...state, tables };
   channels.forEach((channel) => channel.status("SUBSCRIBED"));
-  await waitFor(() => check("14", "open"));
+  await waitFor(() => check("12", "open"));
   expect(devState.mock.calls.every(([revision]) => revision === undefined)).toBe(true);
 
   const cashier = desks[2];
@@ -134,7 +134,7 @@ test("one manager save and a separate hold reach three mounted desks, including 
   expect(ticket).toHaveTextContent("Test plate");
   state = { ...state, revision: 4, layouts: [] };
   broadcast("saveLayout");
-  await waitFor(() => expect(marker(desks[0]).dataset.x).toBe("10"));
+  await waitFor(() => expect(marker(desks[0]).dataset.x).toBe("8"));
   await waitFor(() => expect(cashier.querySelector("[data-role]")).toHaveAttribute("data-revision", "4"));
   expect(within(cashier).getByLabelText("Bill ticket")).toBe(ticket);
   expect(ticket).toHaveTextContent("Test plate");

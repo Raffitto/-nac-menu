@@ -25,6 +25,7 @@ function unverifiedTable(branchId, floorId, label, id = serviceTableId(branchId,
 const OPERATIONAL_FLOOR = Object.freeze({
   "outdoor-top": "outdoor",
   "outdoor-mid": "outdoor",
+  "outdoor-right": "outdoor",
 });
 
 function operationalFloors(branchId) {

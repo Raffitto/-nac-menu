@@ -79,7 +79,7 @@ export default function LayoutEditor({ serviceState, layoutStorage, initialDocum
   const [vertexIndex, setVertexIndex] = useState(0);
   const zoneBaseline = useRef(null);
   const moveBaseline = useRef(null);
-  const planZones = layout.zones?.length ? layout.zones : zonesFromPlan(KHOBAR_ZONES);
+  const planZones = zonesFromPlan(layout.zones?.length ? layout.zones : KHOBAR_ZONES);
 
   useEffect(() => {
     function onKey(event) {

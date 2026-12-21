@@ -21,6 +21,7 @@ import {
 } from "./layoutDocument";
 import { KHOBAR_TABLES } from "../layouts/khobarFloor";
 import { separateTableTargets, tableExtent, tableKey } from "./floorHitTargets";
+import { zonesFromPlan } from "./floorGeometry";
 
 test("the default Khobar layout uses service ids and does not invent seats", () => {
   const document = defaultLayoutDocument();
@@ -30,6 +31,8 @@ test("the default Khobar layout uses service ids and does not invent seats", () 
   expect(layout.tables.find((table) => table.label === "12").id).toBe("khobar:12");
   expect(layout.tables.every((table) => table.minSeats == null && table.maxSeats == null)).toBe(true);
   expect(layout.tables.find((table) => table.label === "34")).toMatchObject({ shape: "square", rotation: 45 });
+  expect(layout.zones.every((zone) => Array.isArray(zone.points) && zone.points.length >= 3)).toBe(true);
+  expect(zonesFromPlan(layout.zones).map((zone) => zone.id)).toEqual(layout.zones.map((zone) => zone.id));
 });
 
 test("a saved layout joins service ids and drops stored seat counts", () => {

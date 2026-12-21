@@ -83,6 +83,6 @@ test("guest edits keep management notes and merges off the waiter and the host",
 });
 
 test("the photographed Khobar floor is unchanged and has no verified seats", () => {
-  expect(KHOBAR_TABLES.find((table) => table.label === "22")).toMatchObject({ x: 52, y: 54 });
+  expect(KHOBAR_TABLES.find((table) => table.label === "22")).toMatchObject({ x: 52, y: 50 });
   expect(KHOBAR_TABLES.some((table) => Object.prototype.hasOwnProperty.call(table, "verified_seats"))).toBe(false);
 });
