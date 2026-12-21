@@ -1536,7 +1536,6 @@ export default function HostWorkspace({
                       {row.because}
                     </button>
                   ))}
-                  {seating.skippedUnverified > 0 && <p className="desk-quiet">Some open tables have no verified seat count.</p>}
                 </section>
               )}
               {walkCard && (

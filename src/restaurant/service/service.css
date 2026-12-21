@@ -4257,3 +4257,32 @@
   color: #f3efe6;
 }
 .svc.svc-live[data-appearance="dark"] .pos-ticket .desk-kicker { color: #d4bd92; }
+.svc.svc-live[data-appearance="dark"] .pos-total {
+  background: rgba(36, 50, 56, 0.92);
+  color: #f3efe6;
+  border: 1px solid rgba(212, 189, 146, 0.38);
+}
+.svc.svc-live[data-appearance="dark"] .pos-tile-name,
+.svc.svc-live[data-appearance="dark"] .pos-tile-price,
+.svc.svc-live[data-appearance="dark"] button.pos-tile {
+  color: #f3efe6;
+}
+.svc.svc-live[data-appearance="dark"] button.pos-tile {
+  background: rgba(36, 50, 56, 0.92);
+  border-color: rgba(212, 189, 146, 0.38);
+}
+.svc.svc-live[data-appearance="dark"] .pos-ticket button:disabled,
+.svc.svc-live[data-appearance="dark"] .pos-ticket button.svc-primary:disabled {
+  background: rgba(36, 50, 56, 0.72);
+  color: #d4bd92;
+  border-color: rgba(212, 189, 146, 0.35);
+}
+@media (min-width: 701px) and (max-width: 980px) {
+  .svc.svc-live .desk:has(> .desk-drawer) > .desk-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .svc.svc-live .desk:has(> .desk-drawer) .desk-list,
+  .svc.svc-live .desk:has(> .desk-drawer) .desk-resize {
+    display: none !important;
+  }
+}
