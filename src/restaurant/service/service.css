@@ -4273,9 +4273,9 @@
 }
 .svc.svc-live[data-appearance="dark"] .pos-ticket button:disabled,
 .svc.svc-live[data-appearance="dark"] .pos-ticket button.svc-primary:disabled {
-  background: rgba(36, 50, 56, 0.72);
-  color: #d4bd92;
-  border-color: rgba(212, 189, 146, 0.35);
+  background: #243238;
+  color: #f3efe6;
+  border-color: #d4bd92;
 }
 @media (min-width: 701px) and (max-width: 980px) {
   .svc.svc-live .desk:has(> .desk-drawer) > .desk-body {
@@ -4285,4 +4285,116 @@
   .svc.svc-live .desk:has(> .desk-drawer) .desk-resize {
     display: none !important;
   }
+}
+
+/* Readable text in both themes. Gold stays on borders and accents. */
+.svc.svc-live .desk-quiet,
+.svc.svc-live .pos-session-note,
+.svc.svc-live .nac-test-mode,
+.svc.svc-live .pos-search,
+.svc.svc-live .pos-search label,
+.svc.svc-live .desk-kicker,
+.svc.svc-live .desk-field-label,
+.svc.svc-live .desk-facts dt,
+.svc.svc-live .pos-total,
+.svc.svc-live .pos-tile-name,
+.svc.svc-live .pos-tile-price,
+.svc.svc-live .nac-staff-workspaces select,
+.svc.svc-live .svc-header select,
+.svc.svc-live h1,
+.svc.svc-live h2,
+.svc.svc-live h3,
+.svc.svc-live label {
+  color: #24383d;
+}
+.svc.svc-live .desk-quiet,
+.svc.svc-live .pos-session-note,
+.svc.svc-live .nac-test-mode {
+  color: #4a3b22;
+  font-weight: 650;
+}
+.svc.svc-live .pos-total {
+  color: #24383d;
+  font-weight: 650;
+  background: #f3efe6;
+}
+.svc.svc-live input::placeholder,
+.svc.svc-live textarea::placeholder {
+  color: #3d555b;
+  opacity: 1;
+}
+.svc.svc-live button:disabled,
+.svc.svc-live button.svc-primary:disabled,
+.svc.svc-live .csh button:disabled {
+  opacity: 1;
+  background: #efeae2;
+  color: #24383d;
+  border-color: #8f7a57;
+}
+.svc.svc-live .kh-guest {
+  color: #1b2428;
+  font-size: 14px;
+  font-weight: 700;
+  background: #f9f9f7;
+  padding: 1px 4px;
+  border-radius: 4px;
+  text-shadow: none;
+}
+.svc.svc-live .kh-guest small {
+  color: #24383d;
+  font-size: 12px;
+  font-weight: 650;
+}
+.svc.svc-live[data-appearance="dark"] .desk-quiet,
+.svc.svc-live[data-appearance="dark"] .pos-session-note,
+.svc.svc-live[data-appearance="dark"] .nac-test-mode,
+.svc.svc-live[data-appearance="dark"] .pos-search,
+.svc.svc-live[data-appearance="dark"] .desk-kicker,
+.svc.svc-live[data-appearance="dark"] .desk-field-label,
+.svc.svc-live[data-appearance="dark"] .desk-facts dt,
+.svc.svc-live[data-appearance="dark"] .pos-total,
+.svc.svc-live[data-appearance="dark"] .pos-tile-name,
+.svc.svc-live[data-appearance="dark"] .pos-tile-price,
+.svc.svc-live[data-appearance="dark"] .nac-staff-workspaces select,
+.svc.svc-live[data-appearance="dark"] .svc-header select,
+.svc.svc-live[data-appearance="dark"] h1,
+.svc.svc-live[data-appearance="dark"] h2,
+.svc.svc-live[data-appearance="dark"] h3,
+.svc.svc-live[data-appearance="dark"] label,
+.svc.svc-live[data-appearance="dark"] p {
+  color: #f3efe6;
+}
+.svc.svc-live[data-appearance="dark"] .desk-quiet,
+.svc.svc-live[data-appearance="dark"] .pos-session-note,
+.svc.svc-live[data-appearance="dark"] .nac-test-mode,
+.svc.svc-live[data-appearance="dark"] .desk-kicker,
+.svc.svc-live[data-appearance="dark"] .desk-facts dt {
+  color: #e8d7b0;
+}
+.svc.svc-live[data-appearance="dark"] .pos-total {
+  background: #243238;
+  color: #f3efe6;
+}
+.svc.svc-live[data-appearance="dark"] input::placeholder,
+.svc.svc-live[data-appearance="dark"] textarea::placeholder {
+  color: #f3efe6;
+  opacity: 1;
+}
+.svc.svc-live[data-appearance="dark"] button:disabled,
+.svc.svc-live[data-appearance="dark"] button.svc-primary:disabled,
+.svc.svc-live[data-appearance="dark"] .csh button:disabled {
+  opacity: 1;
+  background: #243238;
+  color: #f3efe6;
+  border-color: #d4bd92;
+}
+.svc.svc-live[data-appearance="dark"] .kh-guest,
+.svc.svc-live[data-appearance="dark"] .kh-guest small {
+  color: #f3efe6;
+  background: #1b2428;
+  text-shadow: none;
+}
+.svc.svc-live[data-appearance="dark"] .nac-staff-exit {
+  background: #d4bd92;
+  color: #1b2428;
 }
