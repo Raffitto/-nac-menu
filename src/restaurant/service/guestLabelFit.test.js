@@ -1,8 +1,15 @@
-import { firstGuestName, rectsOverlap } from "./guestLabelFit";
+import { firstGuestName, rectsOverlap, shortGuestName, shorterGuestName, tinyGuestName } from "./guestLabelFit";
 
 test("fitted floor labels keep the first name only", () => {
   expect(firstGuestName("Maha Alami")).toBe("Maha");
   expect(firstGuestName("Walk-in")).toBe("Walk-in");
+});
+
+test("a fitted label can shorten a long first name", () => {
+  expect(shortGuestName("Walk-in")).toBe("Walk");
+  expect(shortGuestName("Dina")).toBe("Dina");
+  expect(shorterGuestName("Maha")).toBe("Mah");
+  expect(tinyGuestName("Maha")).toBe("Ma");
 });
 
 test("a guest label that crosses a neighbouring table counts as a collision", () => {

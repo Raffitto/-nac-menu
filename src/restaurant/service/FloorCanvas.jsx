@@ -5,7 +5,7 @@ import { KHOBAR_ZONES, clampZoom, placedTables } from "../layouts/khobarFloor";
 import { nudgePosition } from "./floorLayout";
 import { WORLD_HEIGHT, WORLD_WIDTH, separateTableTargets, tableFootprint, tableKey } from "./floorHitTargets";
 import { moveZone, moveZoneSegment, moveZoneVertex } from "./floorGeometry";
-import { firstGuestName, guestLabelHits } from "./guestLabelFit";
+import { firstGuestName, guestLabelHits, shortGuestName, shorterGuestName, tinyGuestName } from "./guestLabelFit";
 
 export function capturePointer(target, pointerId) {
   try {
@@ -541,12 +541,20 @@ function hitSizeFor(table, targets, scale) {
   return Math.round(Math.min(wanted, cap));
 }
 
+function setGuestLabelText(label, form) {
+  const text = form === "tiny" ? label.dataset.tiny : form === "shorter" ? label.dataset.shorter : form === "short" ? label.dataset.short : label.dataset.full;
+  if (text && label.childNodes[0]) label.childNodes[0].textContent = text;
+}
+
 function placeGuestLabels(world) {
   const labels = [...world.querySelectorAll(".kh-guest")];
   const tables = [...world.querySelectorAll(".kh-table")];
+  const zones = [...world.querySelectorAll(".kh-zones text")];
+  const places = ["below", "above", "left", "right", "below-right", "below-left", "above-right", "above-left"];
   labels.forEach((label) => {
     label.dataset.collide = "";
     label.dataset.place = "below";
+    setGuestLabelText(label, "full");
   });
   const ordered = [...labels].sort((a, b) => {
     const rank = (label) => (label.closest(".kh-table")?.getAttribute("aria-pressed") === "true" ? 0 : 1);
@@ -555,14 +563,20 @@ function placeGuestLabels(world) {
   const kept = [];
   for (const label of ordered) {
     const own = label.closest(".kh-table");
-    const fits = (place) => {
+    const fits = (place, form) => {
+      setGuestLabelText(label, form);
       label.dataset.place = place;
-      return !guestLabelHits(label.getBoundingClientRect(), own, tables, kept);
+      return !guestLabelHits(label.getBoundingClientRect(), own, tables, kept, zones);
     };
-    if (fits("below") || fits("above")) {
+    const placed = places.some((place) => fits(place, "full"))
+      || (label.dataset.short !== label.dataset.full && places.some((place) => fits(place, "short")))
+      || (label.dataset.shorter !== label.dataset.short && places.some((place) => fits(place, "shorter")))
+      || (label.dataset.tiny !== label.dataset.shorter && places.some((place) => fits(place, "tiny")));
+    if (placed) {
       label.dataset.collide = "";
       kept.push(label);
     } else {
+      setGuestLabelText(label, "full");
       label.dataset.place = "below";
       label.dataset.collide = "1";
     }
@@ -677,7 +691,14 @@ function MapTable({ state, table, target, hitSize, pressed, onSelect, onMove, ho
       <span className="kh-num">{table.label}</span>
       {picked && combinePick ? <span className="kh-check" aria-hidden="true">✓</span> : null}
       {seated && (
-        <span className="kh-guest" data-place="below">
+        <span
+          className="kh-guest"
+          data-place="below"
+          data-full={compactLabel ? firstGuestName(guestName(state, reservation.guestId)) : guestName(state, reservation.guestId)}
+          data-short={shortGuestName(guestName(state, reservation.guestId))}
+          data-shorter={shorterGuestName(guestName(state, reservation.guestId))}
+          data-tiny={tinyGuestName(guestName(state, reservation.guestId))}
+        >
           {compactLabel ? firstGuestName(guestName(state, reservation.guestId)) : guestName(state, reservation.guestId)}
           {!compactLabel && (
             <small>

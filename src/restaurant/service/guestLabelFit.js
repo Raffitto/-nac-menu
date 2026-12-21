@@ -11,9 +11,25 @@ export function firstGuestName(name) {
   return text.split(/\s+/)[0] || text;
 }
 
-export function guestLabelHits(rect, ownTable, tables, keptLabels) {
+export function shortGuestName(name) {
+  const first = firstGuestName(name);
+  return first.length > 4 ? first.slice(0, 4) : first;
+}
+
+export function shorterGuestName(name) {
+  const first = firstGuestName(name);
+  return first.length > 3 ? first.slice(0, 3) : first;
+}
+
+export function tinyGuestName(name) {
+  const first = firstGuestName(name);
+  return first.length > 2 ? first.slice(0, 2) : first;
+}
+
+export function guestLabelHits(rect, ownTable, tables, keptLabels, obstacles = []) {
   if (!rect || rect.width < 2 || rect.height < 2) return true;
   const hitsTable = tables.some((table) => table !== ownTable && rectsOverlap(rect, table.getBoundingClientRect()));
   const hitsLabel = keptLabels.some((label) => rectsOverlap(rect, label.getBoundingClientRect()));
-  return hitsTable || hitsLabel;
+  const hitsObstacle = obstacles.some((obstacle) => rectsOverlap(rect, obstacle.getBoundingClientRect()));
+  return hitsTable || hitsLabel || hitsObstacle;
 }

@@ -103,6 +103,9 @@ test("dark guest tiles stay dark and seated details hide arrival actions", () =>
   expect(css).toMatch(/\.kh-guest\[data-collide="1"\][\s\S]*?visibility:\s*hidden/);
   expect(canvas).toContain("compactLabel={view.scale < 0.85}");
   expect(canvas).toContain("firstGuestName");
+  expect(canvas).toContain(".kh-zones text");
+  expect(css).toMatch(/\.kh-guest\[data-place="left"\]/);
+  expect(css).toMatch(/\.kh-guest\[data-place="right"\]/);
 });
 
 test("phone guest details open as a full-width panel", () => {
