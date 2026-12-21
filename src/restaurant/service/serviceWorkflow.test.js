@@ -14,6 +14,7 @@ function chooseParty(party) {
 }
 
 function book(name, party = "2") {
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: name } });
   chooseParty(party);
@@ -55,6 +56,7 @@ function sendKitchen() {
 
 test("an empty guest name is refused by the service", () => {
   render(<ServiceShell />);
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
   expect(screen.getByTestId("service-banner")).toHaveTextContent(/guest name required/i);
@@ -93,6 +95,7 @@ test("the waiting list stays on the screen until it is booked", () => {
 
 test("a walk-in is seated through the reservation contract", () => {
   render(<ServiceShell />);
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Walk in" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Nora" } });
   fireEvent.click(screen.getByRole("button", { name: "Add walk-in" }));
@@ -122,6 +125,7 @@ test("an incomplete catalogue line is hidden and an unknown item cannot be sent"
     { name: "Broken", price: 5 },
     { itemId: "water", name: "Water", price: 8, modifiers: [] },
   ]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Walk in" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Catalogue" } });
   fireEvent.click(screen.getByRole("button", { name: "Add walk-in" }));

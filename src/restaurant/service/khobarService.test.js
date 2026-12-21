@@ -9,6 +9,7 @@ function role(name) {
 
 test("a no-show stays on the reservation and does not take a table", () => {
   render(<ServiceShell />);
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Sami" } });
   fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
@@ -35,6 +36,7 @@ test("table 22 is configured by a manager and then served through the bill", asy
   expect(screen.getByTestId("service-banner")).toHaveTextContent("Table 22 seats 2 to 4.");
   fireEvent.click(screen.getByRole("button", { name: "Back to service" }));
 
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Lina" } });
   fireEvent.click(within(screen.getByRole("group", { name: "Party size" })).getByRole("button", { name: "5" }));
@@ -44,6 +46,7 @@ test("table 22 is configured by a manager and then served through the bill", asy
   expect(screen.getByRole("button", { name: "Seat here" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel reservation" }));
 
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Hana" } });
   fireEvent.click(within(screen.getByRole("group", { name: "Party size" })).getByRole("button", { name: "2" }));

@@ -23,6 +23,7 @@ function chooseParty(party) {
 }
 
 function book(name, party = "2") {
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: name } });
   chooseParty(party);
@@ -94,6 +95,7 @@ test("a host drags an arrived guest onto table 22 and later moves the same sessi
 
 test("a walk-in waits in Arrived until a table is chosen", () => {
   render(<ServiceShell />);
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Walk in" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Nora" } });
   fireEvent.click(screen.getByRole("button", { name: "Add walk-in" }));

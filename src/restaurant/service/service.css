@@ -1047,9 +1047,9 @@
 .svc .desk-pills button[aria-pressed="true"] { background: #2f6fed; border-color: #2f6fed; color: #fff; }
 .svc .desk-ghost-btn { background: transparent; border-color: #3f94e6; color: #d7e8ff; }
 .desk-shade {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 4;
+  z-index: 80;
   display: grid;
   place-items: center;
   padding: 16px;
@@ -1070,16 +1070,66 @@
 }
 .desk-modal {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: min(640px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
-  overflow: auto;
+  overflow: hidden;
   padding: 16px;
+}
+.desk-modal form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100dvh - 56px);
+}
+.desk-modal-scroll {
+  overflow: auto;
+  min-height: 0;
+  padding-bottom: 8px;
+}
+.desk-party-btn,
+.desk-pills button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.desk-add {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 500;
+}
+.desk-sheet-actions,
+.desk-sheet-list {
+  display: grid;
+  gap: 8px;
+}
+.desk-sheet-list button,
+.desk-sheet-actions button {
+  min-height: 44px;
+  text-align: left;
+}
+.desk > .desk-add {
+  position: absolute;
+  right: 14px;
+  bottom: 18px;
+  z-index: 6;
+  box-shadow: 0 8px 20px rgba(48, 72, 78, 0.18);
 }
 @media (max-width: 1180px) {
   .desk-shade { padding: 8px; align-items: stretch; }
   .desk-modal { width: 100%; }
 }
-.desk-modal-actions { position: sticky; bottom: 0; padding-top: 8px; background: #1c242c; }
+.desk-modal-actions {
+  position: static;
+  flex: 0 0 auto;
+  padding-top: 8px;
+  background: #1c242c;
+}
 .svc .desk-icon {
   width: 32px;
   min-width: 32px;
@@ -3372,11 +3422,16 @@
     position: relative;
     z-index: 2;
     background: inherit;
+    align-items: center;
   }
+  .desk > .desk-add { bottom: 72px; }
   .desk:has(> .desk-body[data-phone-pane="floor"]) > .desk-top,
   .desk-body[data-phone-pane="floor"] .desk-overview,
   .desk-body[data-phone-pane="floor"] .desk-floor-tools {
     display: none;
+  }
+  .desk:has(.desk-seat-here) .desk-body[data-phone-pane="floor"] .desk-floor-tools {
+    display: flex;
   }
   .nac-staff-bar .nac-staff-appearance,
   .nac-staff-bar .nac-staff-exit {
@@ -3395,6 +3450,21 @@
   .desk-body[data-phone-pane="list"] .desk-floor,
   .desk-body[data-phone-pane="list"] .desk-resize {
     display: none;
+  }
+  .desk-body[data-phone-pane="floor"] .floor-summary,
+  .desk-body[data-phone-pane="floor"] .kh-legend,
+  .desk-body[data-phone-pane="floor"] .svc-sr {
+    display: none;
+  }
+  .desk-body[data-phone-pane="floor"] .desk-floors {
+    padding: 4px 8px;
+  }
+  .desk-body[data-phone-pane="floor"] .desk-floors button {
+    min-height: 44px;
+  }
+  .desk-body[data-phone-pane="floor"] .floor-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
   }
   .desk-body {
     flex: 1 1 auto;
@@ -3678,7 +3748,7 @@
     padding: 4px 8px;
     font-size: 13px;
   }
-  .kh-zoom button { min-height: 36px; }
+  .kh-zoom button { min-height: 44px; }
   .desk-body[data-phone-pane="floor"] .floor-view,
   .desk-floor .floor-plan .kh-viewport { min-height: 220px; }
 }
@@ -3736,4 +3806,44 @@
     padding: 4px 6px;
     font-size: 13px;
   }
+}
+
+/* Calmer staff screens: fewer competing chips, clearer sheets, readable controls. */
+.svc.svc-live .nac-test-mode {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-weight: 600;
+  color: #8f7a57;
+}
+.svc.svc-live .desk-overview {
+  gap: 10px;
+  font-size: 13px;
+  color: #5c6b70;
+}
+.svc.svc-live .desk-overview span {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.svc.svc-live .floor-board .kh-legend {
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.svc.svc-live .desk-top,
+.svc.svc-live .desk-floor-tools {
+  border-bottom-color: transparent;
+}
+.svc.svc-live .kh-zoom {
+  justify-content: flex-start;
+}
+.svc.svc-live .desk-modal,
+.svc.svc-live .desk-sheet {
+  border-radius: 22px;
+}
+.svc.svc-live .desk-party-btn,
+.svc.svc-live .desk-pills button {
+  min-width: 44px;
+  min-height: 44px;
 }

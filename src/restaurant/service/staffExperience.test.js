@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import fs from "fs";
 import path from "path";
 import ServiceShell from "./ServiceShell";
+import { canPerform } from "../contracts";
 import ServiceFloor from "./ServiceFloor";
 import { defaultLayoutDocument } from "./layoutDocument";
 
@@ -70,6 +71,45 @@ test("short 1024-wide desks keep one zone row and 44px floor controls", () => {
   expect(css).toMatch(/@media \(min-width: 981px\) and \(max-height: 820px\) \{[\s\S]*?\.floor-plan \.floor-tabs \{[\s\S]*?flex-wrap:\s*nowrap/);
   expect(css).toMatch(/@media \(min-width: 981px\) and \(max-height: 820px\) \{[\s\S]*?min-height:\s*44px/);
   expect(css).not.toMatch(/@media \(min-width: 981px\) and \(max-height: 820px\) \{[\s\S]*?min-height:\s*36px/);
+});
+
+test("a waiter can open a walk-in on a free table", () => {
+  expect(canPerform("waiter", "openWalkIn")).toBe(true);
+  expect(canPerform("waiter", "cancelReservation")).toBe(false);
+});
+
+test("reception can add a guest from the plus control and the floor has no zoom buttons", () => {
+  render(<ServiceShell />);
+  expect(screen.getByRole("button", { name: "Add guest" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Zoom in" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Zoom out" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Fit floor" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
+  expect(screen.getByRole("dialog", { name: "Add guest" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
+  expect(screen.getByRole("dialog", { name: "Add reservation" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "4" }));
+  expect(screen.getByRole("button", { name: "4" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "19:30" }));
+  expect(screen.getByRole("button", { name: "19:30" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("tapping a free table offers a waiting guest or a walk-in", () => {
+  render(<ServiceShell />);
+  fireEvent.click(screen.getByRole("button", { name: /Table 15\b/ }));
+  const emptySheet = screen.getByRole("dialog", { name: "Table 15" });
+  expect(emptySheet).toHaveTextContent("Add walk-in");
+  fireEvent.click(within(emptySheet).getByRole("button", { name: "Close" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
+  fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Lina" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create reservation" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close details" }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 15\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Seat here" }));
+  expect(screen.getByRole("button", { name: /Table 15\b/ })).toHaveTextContent("Lina");
+  expect(screen.getByRole("button", { name: /Table 15\b/ })).toHaveAttribute("data-status", "occupied");
 });
 
 test("dark staff screens use the gold NAC mark and tablet source text stays beside the name", () => {

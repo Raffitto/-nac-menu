@@ -26,7 +26,7 @@ export const ROLE_ACTIONS = Object.freeze({
     "deactivateTable",
     "removeTable",
   ],
-  waiter: ["openSession", "addItem", "markServed"],
+  waiter: ["openSession", "openWalkIn", "addItem", "markServed"],
   kitchen: ["setKitchenStatus"],
   cashier: ["openBill", "pay", "closeTable"],
 });

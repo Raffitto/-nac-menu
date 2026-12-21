@@ -106,6 +106,9 @@ export default function HostWorkspace({
   const [waitName, setWaitName] = useState("");
   const [waitParty, setWaitParty] = useState("2");
   const [draft, setDraft] = useState(null);
+  const [addMenu, setAddMenu] = useState(false);
+  const [tableSheet, setTableSheet] = useState(null);
+  const [pendingSeatTableId, setPendingSeatTableId] = useState(null);
   const [drawer, setDrawer] = useState(false);
   const [seatPrompt, setSeatPrompt] = useState(null);
   const [mode, setMode] = useState(null);
@@ -316,6 +319,11 @@ export default function HostWorkspace({
     ) {
       setSeatPrompt({ reservationId: selectedReservation.id, tableId: service.id, label: service.label });
       setSeatPickIds([service.id]);
+      setTableSheet(null);
+      return;
+    }
+    if (service && serviceable(service)) {
+      setTableSheet({ id: service.id, label: service.label });
     }
   }
 
@@ -600,7 +608,10 @@ export default function HostWorkspace({
     setNote("");
   }
 
-  function openDraft(kind) {
+  function openDraft(kind, tableId = null) {
+    setAddMenu(false);
+    setTableSheet(null);
+    setPendingSeatTableId(tableId);
     setDraft(kind);
     setName("");
     setLastName("");
@@ -609,6 +620,33 @@ export default function HostWorkspace({
     setDraftDate(serviceDate);
     setTime(shift?.start || "19:30");
     resetCard();
+  }
+
+  function waitingGuests() {
+    return visibleReservations.filter((row) => ["booked", "arrived"].includes(row.status));
+  }
+
+  async function seatWaitingGuest(reservation, table) {
+    if (!reservation || !table) return;
+    setSelectedReservationId(reservation.id);
+    setProfileId(reservation.guestId);
+    setSelectedTableId(table.id);
+    setSelectedLabel(table.label);
+    setSeatPrompt({ reservationId: reservation.id, tableId: table.id, label: table.label });
+    setSeatPickIds([table.id]);
+    setTableSheet(null);
+    const fits = knownSeats(table) == null || reservation.partySize <= knownSeats(table);
+    if (!fits) {
+      setMode("seatPick");
+      setDrawer(true);
+      report(`Table ${table.label} is too small for this party. Select more open tables, then Seat here.`);
+      return;
+    }
+    if (reservation.status === "booked") {
+      const arrived = dispatch("markArrived", reservation.id, `${guestName(state, reservation.guestId)} is ready to sit.`);
+      if (arrived && typeof arrived.then === "function") await arrived;
+    }
+    await seatOn(table, reservation.id, [], { ...reservation, status: "arrived" });
   }
 
   function selectPartySize(size) {
@@ -624,7 +662,7 @@ export default function HostWorkspace({
 
   function submitDraft(event) {
     event.preventDefault();
-    saveWalk("arrived");
+    saveWalk(pendingSeatTableId ? "seat" : "arrived");
   }
 
   async function saveWalk(kind) {
@@ -700,8 +738,9 @@ export default function HostWorkspace({
     if (!walking) return;
     const arrived = dispatch("markArrived", result.reservation.id, `${result.guest.name} is in Arrived. Choose a table when you are ready to seat them.`);
     if (arrived && typeof arrived.then === "function") await arrived;
-    if (kind === "seat") {
-      const table = mapService;
+    if (kind === "seat" || pendingSeatTableId) {
+      const table = (pendingSeatTableId && state.tables.find((row) => row.id === pendingSeatTableId)) || mapService;
+      setPendingSeatTableId(null);
       const ready = {
         id: result.reservation.id,
         status: "arrived",
@@ -937,14 +976,13 @@ export default function HostWorkspace({
               Edit Floor Plan
             </button>
           )}
-          <button type="button" className="desk-ghost-btn" aria-label="Walk in" onClick={() => openDraft("walk")}>Add walk-in</button>
-          <button type="button" className="svc-primary" onClick={() => openDraft("book")}>Add reservation</button>
         </div>
       </header>
       <div className="desk-phone-switch" role="tablist" aria-label="Reception panes">
         <button type="button" role="tab" aria-selected={phonePane === "floor"} onClick={() => setPhonePane("floor")}>Floor plan</button>
         <button type="button" role="tab" aria-selected={phonePane === "list"} onClick={() => setPhonePane("list")}>Booking list</button>
       </div>
+      <button type="button" className="desk-add" aria-label="Add guest" onClick={() => setAddMenu(true)}>+</button>
       <div className="desk-body" data-phone-pane={phonePane} style={wide ? { gridTemplateColumns: `minmax(280px, ${Math.max(listWidth, 34)}%) 8px minmax(0, 1fr)` } : undefined}>
         <aside className="desk-list" aria-label="Reservations">
           {GROUPS.map(([id, label, match]) => {
@@ -1182,14 +1220,56 @@ export default function HostWorkspace({
           {liveCovers.parties > 0 && <p className="svc-sr">{liveCovers.covers} covers seated</p>}
         </section>
       </div>
+      {addMenu && (
+        <div className="desk-shade" onClick={() => setAddMenu(false)}>
+          <div className="desk-modal desk-sheet" role="dialog" aria-label="Add guest" onClick={(event) => event.stopPropagation()}>
+            <header className="desk-modal-head">
+              <h2>Add guest</h2>
+              <button type="button" className="desk-icon" onClick={() => setAddMenu(false)} aria-label="Dismiss">×</button>
+            </header>
+            <div className="desk-sheet-actions">
+              <button type="button" className="svc-primary" aria-label="Walk in" onClick={() => openDraft("walk")}>Add walk-in</button>
+              <button type="button" onClick={() => openDraft("book")}>Add reservation</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {tableSheet && (
+        <div className="desk-shade" onClick={() => setTableSheet(null)}>
+          <div className="desk-modal desk-sheet" role="dialog" aria-label={`Table ${tableSheet.label}`} onClick={(event) => event.stopPropagation()}>
+            <header className="desk-modal-head">
+              <h2>Table {tableSheet.label}</h2>
+              <button type="button" className="desk-icon" onClick={() => setTableSheet(null)} aria-label="Dismiss">×</button>
+            </header>
+            <p>Seat a waiting guest, or add a walk-in.</p>
+            <div className="desk-sheet-list">
+              {waitingGuests().length === 0 && <p>No booking or waiting guest is ready.</p>}
+              {waitingGuests().map((reservation) => (
+                <button
+                  key={reservation.id}
+                  type="button"
+                  onClick={() => seatWaitingGuest(reservation, state.tables.find((row) => row.id === tableSheet.id))}
+                >
+                  {guestName(state, reservation.guestId)} · {reservation.partySize} · {reservation.time} · {statusLabel(reservation.status)}
+                </button>
+              ))}
+            </div>
+            <div className="desk-sheet-actions">
+              <button type="button" className="svc-primary" aria-label="Walk in" onClick={() => openDraft("walk", tableSheet.id)}>Add walk-in</button>
+              <button type="button" onClick={() => setTableSheet(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
       {draft && (
         <div className="desk-shade">
           <div className="desk-modal" role="dialog" aria-label={draft === "walk" ? "Walk in" : "Add reservation"}>
             <form onSubmit={submitDraft}>
               <header className="desk-modal-head">
                 <h2>{draft === "walk" ? "Add walk-in" : "Add reservation"}</h2>
-                <button type="button" className="desk-icon" onClick={() => setDraft(null)} aria-label="Dismiss">×</button>
+                <button type="button" className="desk-icon" onClick={() => { setDraft(null); setPendingSeatTableId(null); }} aria-label="Dismiss">×</button>
               </header>
+              <div className="desk-modal-scroll">
               <p className="desk-field-label" id="party-size-label">Party size</p>
               {inventory.counted > 0 && inventory.counted >= state.tables.filter((row) => !row.removed && row.active !== false).length && (
                 <p>{coverInventoryLine(inventory, state.tables)}</p>
@@ -1349,6 +1429,7 @@ export default function HostWorkspace({
                   <p className="desk-screen-note">Times follow the selected service. Area, occasion, and notes stay with this reservation card. No message is sent to the guest.</p>
                 </>
               )}
+              </div>
               <div className="desk-modal-actions">
                 {draft === "walk" ? (
                   <>
@@ -1359,7 +1440,7 @@ export default function HostWorkspace({
                 ) : (
                   <button type="submit" className="svc-primary">Create reservation</button>
                 )}
-                <button type="button" onClick={() => setDraft(null)}>Close</button>
+                <button type="button" onClick={() => { setDraft(null); setPendingSeatTableId(null); }}>Close</button>
               </div>
             </form>
           </div>

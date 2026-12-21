@@ -2,11 +2,13 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import ServiceShell from "./ServiceShell";
 
 function openWalkIn() {
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Walk in" }));
   return screen.getByRole("dialog", { name: "Walk in" });
 }
 
 function openReservation() {
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   return screen.getByRole("dialog", { name: "Add reservation" });
 }

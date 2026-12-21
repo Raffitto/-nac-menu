@@ -78,7 +78,7 @@ export const REASON_MESSAGES = Object.freeze({
   rate_limited: "Too many sign-in attempts. Wait a minute and try again.",
   service_unavailable: "Restaurant API unreachable. Use Demo NAC OS.command so the UI talks to port 4197, not a stale tab.",
   branch_forbidden: "That staff role is not granted for this branch.",
-  role_forbidden: "This action needs the kitchen or manager role.",
+  role_forbidden: "This role cannot do that.",
   discount_request_not_found: "That discount request is no longer waiting for approval.",
   outstanding_balance: "This guest still has an unpaid bill. Settle it in Cashier before marking Left.",
   kitchen_open: "Kitchen tickets are still open. Finish or cancel them before marking Left.",

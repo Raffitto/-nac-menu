@@ -7,9 +7,9 @@
 
 export const WORLD_WIDTH = 760;
 export const WORLD_HEIGHT = 980;
-export const TARGET_MIN_WIDTH = 40;
-export const TARGET_MIN_HEIGHT = 52;
-export const TARGET_FALLBACK = 52;
+export const TARGET_MIN_WIDTH = 48;
+export const TARGET_MIN_HEIGHT = 58;
+export const TARGET_FALLBACK = 58;
 export const TARGET_GAP = 4;
 
 export function tableFootprint(table) {

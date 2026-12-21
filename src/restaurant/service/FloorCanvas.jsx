@@ -78,16 +78,6 @@ export default function FloorCanvas({
   const visible = visibleLabels ? placed.filter((row) => visibleLabels.has(String(row.label))) : placed;
   const tethered = visible.filter((table) => targets.get(tableKey(table))?.displaced);
 
-  function zoom(direction) {
-    const x = viewportRef.current.clientWidth / 2;
-    const y = viewportRef.current.clientHeight / 2;
-    setView((current) => {
-      const scale = clampZoom(direction === "in" ? current.scale * 1.2 : current.scale / 1.2);
-      const ratio = scale / current.scale;
-      return { scale, x: x - (x - current.x) * ratio, y: y - (y - current.y) * ratio };
-    });
-  }
-
   function worldPoint(event) {
     const world = viewportRef.current?.querySelector(".kh-world");
     const rect = world?.getBoundingClientRect();
@@ -205,8 +195,6 @@ export default function FloorCanvas({
   return (
     <div className="kh-floor-wrap">
       <div className="kh-zoom">
-        <button type="button" onClick={() => zoom("out")}>Zoom out</button>
-        <button type="button" onClick={() => zoom("in")}>Zoom in</button>
         <button type="button" onClick={fitFloor}>Fit floor</button>
       </div>
       <div

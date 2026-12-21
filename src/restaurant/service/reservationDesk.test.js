@@ -8,6 +8,7 @@ function chooseParty(party) {
 }
 
 function book(name, party = "2") {
+  fireEvent.click(screen.getByRole("button", { name: "Add guest" }));
   fireEvent.click(screen.getByRole("button", { name: "Add reservation" }));
   fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: name } });
   chooseParty(party);
