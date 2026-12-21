@@ -5,7 +5,7 @@ import { KHOBAR_ZONES, clampZoom, placedTables } from "../layouts/khobarFloor";
 import { nudgePosition } from "./floorLayout";
 import { WORLD_HEIGHT, WORLD_WIDTH, separateTableTargets, tableFootprint, tableKey } from "./floorHitTargets";
 import { moveZone, moveZoneSegment, moveZoneVertex } from "./floorGeometry";
-import { firstGuestName, guestLabelHits, shortGuestName, shorterGuestName, tinyGuestName } from "./guestLabelFit";
+import { firstGuestName, guestLabelHits, pointInPolygon, rectsOverlap, shortGuestName, shorterGuestName, tinyGuestName } from "./guestLabelFit";
 
 export function capturePointer(target, pointerId) {
   try {
@@ -83,7 +83,11 @@ export default function FloorCanvas({
   useEffect(() => {
     const world = viewportRef.current?.querySelector(".kh-world");
     if (!world) return undefined;
-    const frame = window.requestAnimationFrame(() => placeGuestLabels(world));
+    const frame = window.requestAnimationFrame(() => {
+      placeGuestLabels(world);
+      placeZoneTitles(world);
+      placeGuestLabels(world);
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [view.x, view.y, view.scale, selectedLabel, state, placedSignature]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature captures every field the separation reads
@@ -252,22 +256,22 @@ export default function FloorCanvas({
             ) : (
               <svg className="kh-zones" preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
                 {zones.map((zone) => (
-                  <g key={zone.id} data-zone={zone.id}>
-                    <polygon points={zone.points.map((point) => `${point.x},${point.y}`).join(" ")} />
-                    {zone.points.length > 0 && <text x={zone.points[0].x + 1} y={zone.points[0].y + 2}>{zone.name}</text>}
-                  </g>
+                  <polygon key={zone.id} data-zone={zone.id} points={zone.points.map((point) => `${point.x},${point.y}`).join(" ")} />
                 ))}
+                {zones.map((zone) => {
+                  const anchor = zoneTitleAnchor(zone);
+                  return <text key={`${zone.id}-label`} data-zone={zone.id} x={anchor.x} y={anchor.y}>{zone.name}</text>;
+                })}
               </svg>
             )
           ) : (
             <svg className="kh-zones" preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
               {KHOBAR_ZONES.map((zone) => (
-                <polygon key={zone.id} points={zone.points} />
+                <polygon key={zone.id} data-zone={zone.id} points={zone.points} />
               ))}
-              {KHOBAR_ZONES.map((zone) => {
-                const [x, y] = zone.points.split(" ")[0].split(",");
-                return <text key={`${zone.id}-label`} x={x} y={Number(y) + 3}>{zone.name}</text>;
-              })}
+              {KHOBAR_ZONES.map((zone) => (
+                <text key={`${zone.id}-label`} data-zone={zone.id} x={zone.labelX} y={zone.labelY}>{zone.name}</text>
+              ))}
             </svg>
           )}
           {reference?.dataUrl && !reference.hidden && (
@@ -546,10 +550,84 @@ function setGuestLabelText(label, form) {
   if (text && label.childNodes[0]) label.childNodes[0].textContent = text;
 }
 
+function zonePoints(zone) {
+  if (Array.isArray(zone?.points)) return zone.points;
+  return String(zone?.points || "").trim().split(/\s+/).filter(Boolean).map((pair) => {
+    const [x, y] = pair.split(",").map(Number);
+    return { x, y };
+  });
+}
+
+function zoneTitleAnchor(zone) {
+  if (Number.isFinite(Number(zone?.labelX)) && Number.isFinite(Number(zone?.labelY))) {
+    return { x: Number(zone.labelX), y: Number(zone.labelY) };
+  }
+  const points = zonePoints(zone);
+  return { x: (points[0]?.x || 0) + 1, y: (points[0]?.y || 0) + 2 };
+}
+
+function readZoneShapes(world) {
+  return [...world.querySelectorAll(".kh-zones polygon")].map((polygon) => ({
+    id: polygon.getAttribute("data-zone"),
+    points: String(polygon.getAttribute("points") || "").trim().split(/\s+/).filter(Boolean).map((pair) => {
+      const [x, y] = pair.split(",").map(Number);
+      return { x, y };
+    }),
+  })).filter((zone) => zone.points.length >= 3);
+}
+
+function placeZoneTitles(world) {
+  const tables = [...world.querySelectorAll(".kh-table")];
+  const worldRect = world.getBoundingClientRect();
+  if (!worldRect.width || !worldRect.height) return;
+  const shapes = readZoneShapes(world);
+  world.querySelectorAll(".kh-zones text").forEach((title) => {
+    const shape = shapes.find((zone) => zone.id === title.getAttribute("data-zone"));
+    if (!shape) return;
+    const origin = { x: Number(title.getAttribute("x")), y: Number(title.getAttribute("y")) };
+    const candidates = [origin];
+    const nearby = [];
+    for (let y = 4; y <= 96; y += 2) {
+      for (let x = 4; x <= 96; x += 2) {
+        if (pointInPolygon(x, y, shape.points)) nearby.push({ x, y });
+      }
+    }
+    nearby.sort((left, right) => Math.hypot(left.x - origin.x, left.y - origin.y) - Math.hypot(right.x - origin.x, right.y - origin.y));
+    candidates.push(...nearby);
+    const fits = (point) => {
+      title.setAttribute("x", String(point.x));
+      title.setAttribute("y", String(point.y));
+      const box = title.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2) return false;
+      const corners = [
+        [box.left + 1, box.top + 1],
+        [box.right - 1, box.top + 1],
+        [box.left + 1, box.bottom - 1],
+        [box.right - 1, box.bottom - 1],
+      ];
+      const inside = corners.every(([clientX, clientY]) => pointInPolygon(
+        ((clientX - worldRect.left) / worldRect.width) * 100,
+        ((clientY - worldRect.top) / worldRect.height) * 100,
+        shape.points,
+      ));
+      const hitsTable = tables.some((table) => rectsOverlap(box, table.getBoundingClientRect(), 1));
+      const hitsLabel = [...world.querySelectorAll(".kh-guest")].some((label) => (
+        getComputedStyle(label).visibility !== "hidden" && rectsOverlap(box, label.getBoundingClientRect(), 1)
+      ));
+      return inside && !hitsTable && !hitsLabel;
+    };
+    const chosen = candidates.find((point) => fits(point)) || origin;
+    title.setAttribute("x", String(chosen.x));
+    title.setAttribute("y", String(chosen.y));
+  });
+}
+
 function placeGuestLabels(world) {
   const labels = [...world.querySelectorAll(".kh-guest")];
   const tables = [...world.querySelectorAll(".kh-table")];
   const zones = [...world.querySelectorAll(".kh-zones text")];
+  const shapes = readZoneShapes(world);
+  const worldRect = world.getBoundingClientRect();
   const places = ["below", "above", "left", "right", "right-low", "left-low", "below-right", "below-left", "above-right", "above-left"];
   labels.forEach((label) => {
     label.dataset.collide = "";
@@ -566,7 +644,7 @@ function placeGuestLabels(world) {
     const fits = (place, form) => {
       setGuestLabelText(label, form);
       label.dataset.place = place;
-      return !guestLabelHits(label.getBoundingClientRect(), own, tables, kept, zones);
+      return !guestLabelHits(label.getBoundingClientRect(), own, tables, kept, zones, shapes, worldRect);
     };
     const placed = places.some((place) => fits(place, "full"))
       || (label.dataset.short !== label.dataset.full && places.some((place) => fits(place, "short")))

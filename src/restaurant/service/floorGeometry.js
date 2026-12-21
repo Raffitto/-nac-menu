@@ -118,18 +118,22 @@ export function rotateTables(tables, ids, degrees = 90) {
 
 export function zonesFromPlan(zones = []) {
   return (zones || []).map((zone) => {
+    const label = Number.isFinite(Number(zone.labelX)) && Number.isFinite(Number(zone.labelY))
+      ? { labelX: clamp(zone.labelX), labelY: clamp(zone.labelY) }
+      : {};
     if (Array.isArray(zone.points)) {
       return {
         id: zone.id,
         name: zone.name || zone.label || "Zone",
         points: zone.points.map((point) => ({ x: clamp(point.x), y: clamp(point.y) })),
+        ...label,
       };
     }
     const points = String(zone.points || "").trim().split(/\s+/).filter(Boolean).map((pair) => {
       const [x, y] = pair.split(",").map(Number);
       return { x: clamp(x), y: clamp(y) };
     });
-    return { id: zone.id, name: zone.name || "Zone", points };
+    return { id: zone.id, name: zone.name || "Zone", points, ...label };
   }).filter((zone) => zone.points.length >= 3);
 }
 

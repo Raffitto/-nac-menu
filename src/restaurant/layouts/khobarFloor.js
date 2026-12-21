@@ -7,14 +7,14 @@
  * table-number match with that export.
  */
 export const KHOBAR_ZONES = Object.freeze([
-  // Top Outdoor chevron, dipping toward table 55.
-  { id: "outdoor-top", name: "Outdoor", points: "3,3 97,3 97,12 58,16 50,21 42,16 3,12" },
-  { id: "waiting", name: "Waiting area", points: "3,24 27,24 27,39 3,39" },
-  { id: "outdoor-mid", name: "Outdoor", points: "29,24 76,24 76,46 64,50 46,46 29,40" },
-  { id: "indoor", name: "Indoor", points: "3,41 64,41 64,83 3,83" },
-  { id: "bar", name: "Bar", points: "30,66 58,66 58,79 30,79" },
-  { id: "kitchen", name: "Kitchen", points: "3,86 34,86 34,98 3,98" },
-  { id: "outdoor-right", name: "Outdoor", points: "79,24 97,24 97,94 79,94" },
+  // Top Outdoor chevron, dipping toward table 55. Titles sit in open space inside each zone.
+  { id: "outdoor-top", name: "Outdoor", points: "3,3 97,3 97,12 58,16 50,21 42,16 3,12", labelX: 43, labelY: 6 },
+  { id: "waiting", name: "Waiting area", points: "3,24 27,24 27,39 3,39", labelX: 5, labelY: 27.5 },
+  { id: "outdoor-mid", name: "Outdoor", points: "29,24 76,24 76,41 64,42 46,41.5 29,41", labelX: 64, labelY: 32.5 },
+  { id: "indoor", name: "Indoor", points: "3,43 64,43 64,83 3,83", labelX: 42, labelY: 46.2 },
+  { id: "bar", name: "Bar", points: "30,66 58,66 58,79 30,79", labelX: 41, labelY: 73 },
+  { id: "kitchen", name: "Kitchen", points: "3,86 34,86 34,98 3,98", labelX: 11, labelY: 92.5 },
+  { id: "outdoor-right", name: "Outdoor", points: "79,24 97,24 97,94 79,94", labelX: 81.2, labelY: 28 },
 ]);
 
 export const KHOBAR_TABLES = Object.freeze([
