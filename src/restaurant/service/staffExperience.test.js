@@ -66,6 +66,15 @@ test("the demo notice and staff header do not shrink under the floor layout", ()
   expect(css).toMatch(/\.svc\.svc-live \.svc-banner \{[\s\S]*?line-height:\s*1\.35/);
 });
 
+test("short 1024-wide desks keep one compact zone row so the floor can stay fitted", () => {
+  expect(css).toMatch(/@media \(min-width: 981px\) and \(max-height: 820px\) \{[\s\S]*?\.floor-plan \.floor-tabs \{[\s\S]*?flex-wrap:\s*nowrap/);
+});
+
+test("dark staff screens use the gold NAC mark and tablet source text stays on one line", () => {
+  expect(shell).toContain('appearance === "dark" ? "/nac-logo-on-teal.svg" : "/nac-logo.svg"');
+  expect(css).toMatch(/\.desk-list \.desk-row \.desk-source \{[\s\S]*?white-space:\s*nowrap/);
+});
+
 test("the PIN pad test flag cannot turn the pad on outside Jest", () => {
   expect(shell).toContain('if (process.env.NODE_ENV === "test") return window.__NAC_PIN_PAD_TEST__ === true;');
   expect(shell).not.toContain("window.__NAC_PIN_PAD_TEST__ === true) return true");

@@ -41,7 +41,7 @@ export default function PinPad({
 
   return (
     <section className={`nac-pin${shake ? " is-shake" : ""}`} aria-label="Staff PIN" data-appearance={appearance}>
-      <img className="nac-pin-mark" src="/nac-logo.svg" alt="NAC" />
+      <img className="nac-pin-mark" src={appearance === "dark" ? "/nac-logo-on-teal.svg" : "/nac-logo.svg"} alt="NAC" />
       <h1>{title}</h1>
       {onToggleAppearance ? (
         <button type="button" className="nac-pin-appearance" aria-pressed={appearance === "dark"} onClick={onToggleAppearance}>

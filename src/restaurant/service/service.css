@@ -3641,7 +3641,11 @@
   }
   .desk-list .desk-row .desk-time { grid-area: time; }
   .desk-list .desk-row strong { grid-area: name; white-space: normal; overflow-wrap: anywhere; }
-  .desk-list .desk-row .desk-source { grid-area: source; white-space: normal; }
+  .desk-list .desk-row .desk-source {
+    grid-area: source;
+    white-space: nowrap;
+    font-size: 13px;
+  }
   .desk-list .desk-row .desk-pill { grid-area: status; }
   .svc, .svc-live, .desk, .desk-body, .desk-list { max-width: 100%; overflow-x: hidden; }
   .floor-plan .floor-tabs {
@@ -3675,4 +3679,40 @@
   .kh-zoom button { min-height: 36px; }
   .desk-body[data-phone-pane="floor"] .floor-view,
   .desk-floor .floor-plan .kh-viewport { min-height: 220px; }
+}
+
+/* 1024x768 is short: keep one compact zone row so the fitted floor can use the remaining height. */
+@media (min-width: 981px) and (max-height: 820px) {
+  .svc.svc-live .desk-floor-tools {
+    gap: 6px;
+    padding: 4px 8px;
+  }
+  .svc.svc-live .desk-turnover {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    white-space: nowrap;
+    margin: 0;
+    gap: 6px;
+  }
+  .svc.svc-live .desk-floor-tools button,
+  .svc.svc-live .desk-turnover select,
+  .svc.svc-live .kh-zoom button,
+  .svc.svc-live .desk-floors button {
+    min-height: 36px;
+    padding: 4px 8px;
+  }
+  .svc.svc-live .desk-floors { padding: 4px 0; }
+  .svc.svc-live .floor-plan .floor-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 4px 8px;
+  }
+  .svc.svc-live .floor-plan .floor-tabs button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 6px;
+    font-size: 13px;
+  }
 }

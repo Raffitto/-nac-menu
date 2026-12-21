@@ -917,7 +917,7 @@ export default function ServiceShell({
     <div className="svc svc-live" data-testid="restaurant-sim" data-hosted={hostedAuth ? "1" : "0"} data-workspace={workspace} data-branch={branchId} data-revision={revision} data-role={role} data-appearance={appearance}>
       <header className="svc-header nac-staff-header">
         <div className="nac-staff-bar">
-          <img className="svc-logo" src="/nac-logo.svg" alt="NAC" />
+          <img className="svc-logo" src={appearance === "dark" ? "/nac-logo-on-teal.svg" : "/nac-logo.svg"} alt="NAC" />
           <h1 className="nac-staff-branch">{branch ? branch.label : "Branch unavailable"}</h1>
           <p className="nac-staff-role">{ROLES.find((row) => row.id === role)?.label || role}</p>
           <p className="nac-test-mode" data-testid="staging-banner">Test mode</p>
