@@ -1,8 +1,9 @@
 import fs from "fs";
 import path from "path";
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { ItemFrame } from "./MenuManagerDnd";
+import useCoarsePointer from "./hooks/useCoarsePointer";
 
 const manager = fs.readFileSync(path.join(__dirname, "MenuManager.jsx"), "utf8");
 const dnd = fs.readFileSync(path.join(__dirname, "MenuManagerDnd.jsx"), "utf8");
@@ -23,8 +24,9 @@ describe("Menu Manager touch selection", () => {
 
   test("filtered lists use the same tap-open and long-press-select path", () => {
     expect(dnd).toMatch(/if \(!dndEnabled\)[\s\S]*touchSelect/);
-    expect(manager).toContain("touchSelect={coarsePointer}");
+    expect(manager).toContain("touchSelect={compactInteraction}");
     expect(manager).toContain("onLongPressSelect");
+    expect(manager).toContain("useCoarsePointer(true)");
   });
 
   test("Select, count, and Done stay visible for touch selection", () => {
@@ -112,5 +114,47 @@ describe("Menu Manager touch selection", () => {
     expect(onLongPressSelect).not.toHaveBeenCalled();
     expect(onSelectClick).not.toHaveBeenCalled();
     jest.useRealTimers();
+  });
+});
+
+
+describe("compact and read-only regression", () => {
+  test("compact width or coarse pointer selects the tap-open interaction, and resets on resize", () => {
+    const previous = window.matchMedia;
+    let listener;
+    const mq = { matches: true, addEventListener: jest.fn((_, fn) => { listener = fn; }), removeEventListener: jest.fn() };
+    window.matchMedia = jest.fn(() => mq);
+    try {
+      const { result, unmount } = renderHook(() => useCoarsePointer(true));
+      expect(window.matchMedia).toHaveBeenCalledWith("(pointer: coarse), (max-width: 768px)");
+      expect(result.current).toBe(true);
+      act(() => { mq.matches = false; listener(); });
+      expect(result.current).toBe(false);
+      unmount();
+      expect(mq.removeEventListener).toHaveBeenCalledWith("change", listener);
+    } finally { window.matchMedia = previous; }
+  });
+
+  test("a mouse click at a compact breakpoint opens instead of selecting", () => {
+    const onOpen = jest.fn();
+    const onSelectClick = jest.fn();
+    render(<ItemFrame itemId="compact-mouse" sectionId="sec-1" dndEnabled={false} touchSelect onOpen={onOpen} onSelectClick={onSelectClick}>Dish</ItemFrame>);
+    const card = screen.getByTestId("sortable-item-compact-mouse");
+    fireEvent.pointerDown(card, { clientX: 20, clientY: 20, pointerType: "mouse", button: 0 });
+    fireEvent.pointerUp(card, { clientX: 20, clientY: 20, pointerType: "mouse", button: 0 });
+    fireEvent.click(card);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onSelectClick).not.toHaveBeenCalled();
+  });
+
+  test("read-only categories and sections do not offer mutation controls or execute handlers", () => {
+    expect(manager).toMatch(/!readOnlyMenu && \(<button className="mm-sidebar-add-btn"/);
+    expect(manager).toMatch(/!readOnlyMenu && \(<div className="mm-cat-actions"/);
+    expect(manager).toMatch(/!readOnlyMenu && \(<div\s+className="mm-section-actions"/);
+    expect(manager).toMatch(/!readOnlyMenu && \(<MenuManagerTooltip label=\{MENU_TOOLTIPS.addItem\}/);
+    expect(manager).toContain("onOpen={readOnlyMenu ? undefined : () => openEditItem(item)}");
+    for (const handler of ["handleSaveSection", "handleDeleteSection", "handleReorderSection", "handleReorderCategory", "openEditItem"]) {
+      expect(manager.split(`const ${handler} = useCallback(`)[1].split("\n")[1]).toContain("if (readOnlyMenu) return;");
+    }
   });
 });

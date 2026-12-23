@@ -522,7 +522,8 @@ export default function MenuManager() {
   const [activeDragCount, setActiveDragCount] = useState(1);
   const [orderStatus, setOrderStatus] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const coarsePointer = useCoarsePointer();
+  // Compact rows must open with one tap even with a fine pointer at phone width.
+  const compactInteraction = useCoarsePointer(true);
   const [touchSelectMode, setTouchSelectMode] = useState(false);
   const [publishDiffOpen, setPublishDiffOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
@@ -1139,12 +1140,14 @@ export default function MenuManager() {
   }, [selectedCatId, loadMenuForCategory, editorOpen, editorDirty, requestLeaveWithUnsavedCheck]);
 
   const handleAddCategory = useCallback(() => {
+    if (readOnlyMenu) return;
     setCatEditMode("create");
     setCatEditData({ name_en: "", name_ar: "", sort_order: categories.length });
-  }, [categories.length]);
+  }, [categories.length, readOnlyMenu]);
 
   const handleEditCategory = useCallback((cat, e) => {
     e.stopPropagation();
+    if (readOnlyMenu) return;
     setCatEditMode("edit");
     setCatEditData({
       id: cat.id,
@@ -1152,7 +1155,7 @@ export default function MenuManager() {
       name_ar: cat.name_ar || "",
       sort_order: cat.sort_order ?? 0,
     });
-  }, []);
+  }, [readOnlyMenu]);
 
   const handleSaveCategory = useCallback(async () => {
     if (!catEditData.name_en.trim() || readOnlyMenu) return;
@@ -1184,6 +1187,7 @@ export default function MenuManager() {
 
   const handleDeleteCategory = useCallback((cat, e) => {
     e.stopPropagation();
+    if (readOnlyMenu) return;
     setConfirm({
       title: "Delete Category",
       message: `Delete "${cat.name_en}"? All sections and items within will also be removed.`,
@@ -1205,9 +1209,10 @@ export default function MenuManager() {
         }
       },
     });
-  }, [loadCategories, showToast, selectedCatId, noteDraftChanged]);
+  }, [loadCategories, showToast, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
   const handleReorderCategory = useCallback(async (index, direction) => {
+    if (readOnlyMenu) return;
     const newCats = [...categories];
     const swapIdx = index + direction;
     if (swapIdx < 0 || swapIdx >= newCats.length) return;
@@ -1226,7 +1231,7 @@ export default function MenuManager() {
       showToast("Failed to reorder", "error");
       loadCategories().catch(() => {});
     }
-  }, [categories, loadCategories, showToast, noteDraftChanged]);
+  }, [categories, loadCategories, showToast, noteDraftChanged, readOnlyMenu]);
 
   // ── Section CRUD ──
 
@@ -1274,6 +1279,7 @@ export default function MenuManager() {
       noteDraftChanged]);
 
   const handleSaveSection = useCallback(async (sectionId) => {
+    if (readOnlyMenu) return;
     try {
       assertMenuMutation(await updateSection(sectionId, sectionEditData), "updateSection");
       await noteDraftChanged();
@@ -1283,9 +1289,10 @@ export default function MenuManager() {
     } catch (e) {
       showToast(friendlyActionErrorMessage(e, "Could not update section. Please try again."), "error");
     }
-  }, [sectionEditData, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  }, [sectionEditData, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
   const handleDeleteSection = useCallback((section) => {
+    if (readOnlyMenu) return;
     setConfirm({
       title: "Delete Section",
       message: `Delete "${section.name_en}"? All items in this section will be removed.`,
@@ -1304,9 +1311,10 @@ export default function MenuManager() {
         }
       },
     });
-  }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
   const handleReorderSection = useCallback(async (sectionId, direction) => {
+    if (readOnlyMenu) return;
     const index = menuData.findIndex((section) => section.id === sectionId);
     if (index < 0) return;
     const swapIdx = index + direction;
@@ -1327,7 +1335,7 @@ export default function MenuManager() {
       setOrderStatus(null);
       showToast("Failed to reorder sections", "error");
     }
-  }, [menuData, showToast, noteDraftChanged]);
+  }, [menuData, showToast, noteDraftChanged, readOnlyMenu]);
 
   // ── Item CRUD ──
 
@@ -1431,6 +1439,7 @@ export default function MenuManager() {
     showToast,  noteDraftChanged]);
 
   const openEditItem = useCallback(async (item) => {
+    if (readOnlyMenu) return;
     let record = item;
     if (item?.id && supabase && (item.desc_en === undefined || item.desc_ar === undefined)) {
       try {
@@ -1507,7 +1516,7 @@ export default function MenuManager() {
     }
 
     setEditorOpen(true);
-  }, [selectedCatId, sectionsCatalog, menuBranch]);
+  }, [selectedCatId, sectionsCatalog, menuBranch, readOnlyMenu]);
 
   const handleSaveItem = useCallback(async () => {
     if (readOnlyMenu) {
@@ -2556,10 +2565,10 @@ export default function MenuManager() {
   );
 
   const commandDockVisible =
-    selectionApi.count >= 2 || (coarsePointer && selectionApi.count >= 1);
+    selectionApi.count >= 2 || (compactInteraction && selectionApi.count >= 1);
 
   const fluidDnd =
-    selectionApi.count >= 2 || (coarsePointer && selectionApi.count >= 1);
+    selectionApi.count >= 2 || (compactInteraction && selectionApi.count >= 1);
 
   const hideSelected = useCallback(() => {
     applyBulkVisibility(
@@ -2810,15 +2819,18 @@ export default function MenuManager() {
         <div className="mm-sidebar-expanded-content">
           <div className="mm-sidebar-header">
             <p className="mm-sidebar-title">Categories</p>
-            <button className="mm-sidebar-add-btn" onClick={handleAddCategory}>
+            <button type="button" className="mm-sidebar-mobile-collapse" onClick={toggleMenuSidebar} aria-label="Collapse categories">
+              <ChevronUp size={16} />
+            </button>
+            {!readOnlyMenu && (<button className="mm-sidebar-add-btn" onClick={handleAddCategory}>
               <Plus size={14} />
               Add Category
-            </button>
+            </button>)}
           </div>
 
           {/* Category Create/Edit Form */}
           <AnimatePresence>
-            {catEditMode && (
+            {!readOnlyMenu && catEditMode && (
               <motion.div
                 className="mm-cat-edit-form"
                 initial={{ opacity: 0, height: 0 }}
@@ -2879,7 +2891,7 @@ export default function MenuManager() {
                     </span>
                   ) : null}
                 </span>
-                <div className="mm-cat-actions">
+                {!readOnlyMenu && (<div className="mm-cat-actions">
                   <button
                     className="mm-cat-reorder-btn"
                     onClick={(e) => { e.stopPropagation(); handleReorderCategory(idx, -1); }}
@@ -2910,7 +2922,7 @@ export default function MenuManager() {
                   >
                     <Trash2 size={13} />
                   </button>
-                </div>
+                </div>)}
               </motion.div>
             ))}
 
@@ -2978,7 +2990,7 @@ export default function MenuManager() {
                 )}
               </p>
             </div>
-            <div
+            {!readOnlyMenu && (<div
               className={`mm-touch-select-bar${touchSelectMode || selectionApi.count > 0 ? " is-active" : ""}`}
               data-testid="menu-touch-select-bar"
             >
@@ -3004,7 +3016,7 @@ export default function MenuManager() {
               >
                 Done
               </button>
-            </div>
+            </div>)}
             <div className="mm-tab-bar">
               <button
                 className={`mm-tab ${activeTab === "menu" ? "active" : ""}`}
@@ -3156,7 +3168,7 @@ export default function MenuManager() {
                           className={`mm-section-chevron ${expandedSections[section.id] ? "open" : ""}`}
                         />
 
-                        {sectionEditId === section.id ? (
+                        {!readOnlyMenu && sectionEditId === section.id ? (
                           <div className="mm-section-edit-form" onClick={(e) => e.stopPropagation()}>
                             <input
                               className="mm-inline-input"
@@ -3202,7 +3214,7 @@ export default function MenuManager() {
                           </>
                         )}
 
-                        <div
+                        {!readOnlyMenu && (<div
                           className="mm-section-actions"
                           onClick={(e) => e.stopPropagation()}
                           onPointerDown={isolateInteractivePointer}
@@ -3242,7 +3254,7 @@ export default function MenuManager() {
                           >
                             <Trash2 size={14} />
                           </button>
-                        </div>
+                        </div>)}
                       </div>
                       )}
                     >
@@ -3262,7 +3274,7 @@ export default function MenuManager() {
                               {isSectionEmpty ? (
                                 <div className="mm-section-empty" data-testid="section-empty-state">
                                   <span>No menu items in this section yet.</span>
-                                  <div className="mm-section-empty-actions">
+                                  {!readOnlyMenu && (<div className="mm-section-empty-actions">
                                     <MenuManagerTooltip label={MENU_TOOLTIPS.addExistingItem}>
                                       <button
                                         type="button"
@@ -3285,7 +3297,7 @@ export default function MenuManager() {
                                         Create New Item
                                       </button>
                                     </MenuManagerTooltip>
-                                  </div>
+                                  </div>)}
                                 </div>
                               ) : (
                                 <>
@@ -3304,16 +3316,16 @@ export default function MenuManager() {
                                   sectionId={section.id}
                                   dndEnabled={dndEnabled}
                                   selected={selectionApi.isSelected(item.id)}
-                                  touchSelect={coarsePointer}
+                                  touchSelect={compactInteraction}
                                   selectionMode={touchSelectMode || selectionApi.count > 0}
                                   className={guestHidden ? "inactive" : ""}
                                   label={item.name_en || "Menu item"}
-                                  onOpen={() => openEditItem(item)}
-                                  onSelectClick={(event) => {
+                                  onOpen={readOnlyMenu ? undefined : () => openEditItem(item)}
+                                  onSelectClick={readOnlyMenu ? undefined : (event) => {
                                     event.stopPropagation();
                                     selectionApi.handleItemPointerSelect(event, item.id, filteredSections);
                                   }}
-                                  onLongPressSelect={() => {
+                                  onLongPressSelect={readOnlyMenu ? undefined : () => {
                                     setTouchSelectMode(true);
                                     selectionApi.setSelection((prev) => {
                                       const selectedIds = [...(prev.selectedIds || [])];
@@ -3330,7 +3342,7 @@ export default function MenuManager() {
                                       };
                                     });
                                   }}
-                                  onContextMenu={(event) => {
+                                  onContextMenu={readOnlyMenu ? undefined : (event) => {
                                     event.preventDefault();
                                     event.stopPropagation();
                                     selectionApi.ensureIncludes(item.id);
@@ -3467,7 +3479,7 @@ export default function MenuManager() {
                                 );
                               })}
 
-                              <MenuManagerTooltip label={MENU_TOOLTIPS.addItem}>
+                              {!readOnlyMenu && (<MenuManagerTooltip label={MENU_TOOLTIPS.addItem}>
                                 <div
                                   className="mm-add-item-card"
                                   onClick={() => openAddItemChooser(section)}
@@ -3486,7 +3498,7 @@ export default function MenuManager() {
                                   <Plus size={22} aria-hidden="true" />
                                   Add item
                                 </div>
-                              </MenuManagerTooltip>
+                              </MenuManagerTooltip>)}
                                 </>
                               )}
                             </SortableItemGrid>
@@ -3501,7 +3513,7 @@ export default function MenuManager() {
 
 
                   <AnimatePresence>
-                    {sectionCreateOpen && (
+                    {!readOnlyMenu && sectionCreateOpen && (
                       <motion.div
                         className="mm-section-create-form"
                         data-testid="section-create-form"
@@ -3563,7 +3575,7 @@ export default function MenuManager() {
                     )}
                   </AnimatePresence>
 
-                  <button
+                  {!readOnlyMenu && (<button
                     type="button"
                     className="mm-add-section-btn"
                     onClick={handleAddSection}
@@ -3572,14 +3584,14 @@ export default function MenuManager() {
                   >
                     <Plus size={16} />
                     Add Section
-                  </button>
+                  </button>)}
 
                   {filteredSections.length === 0 && !itemsLoading && (
                     <div className="mm-empty">
                       <UtensilsCrossed size={36} />
                       {searchQuery || activeFilter !== "all"
                         ? "No items match your filters"
-                        : "No sections yet — create one to add items"}
+                        : "No sections yet"}
                     </div>
                   )}
                 </>
@@ -3613,7 +3625,7 @@ export default function MenuManager() {
               </div>
 
               <AnimatePresence>
-                {addonFormOpen && (
+                {!readOnlyMenu && addonFormOpen && (
                   <motion.div
                     className="mm-addon-form"
                     initial={{ opacity: 0, y: -10 }}
@@ -3684,7 +3696,7 @@ export default function MenuManager() {
                     <span className="mm-addon-price">
                       {addon.price || "—"}
                     </span>
-                    <div className="mm-addon-actions">
+                    {!readOnlyMenu && (<div className="mm-addon-actions">
                       <button
                         className="mm-item-action-btn"
                         onClick={() => {
@@ -3707,7 +3719,7 @@ export default function MenuManager() {
                       >
                         <Trash2 size={14} />
                       </button>
-                    </div>
+                    </div>)}
                   </motion.div>
                 ))}
 

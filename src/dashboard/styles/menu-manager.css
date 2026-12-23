@@ -3771,3 +3771,24 @@
   .mm-bg-glow { display: none; }
   .mm-topbar-title { font-size: 20px; }
 }
+
+/* The compact category panel is optional even when desktop preference was expanded. */
+.mm-sidebar-mobile-collapse { display: none; }
+@media (max-width: 900px) {
+  .mm-sidebar-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 10px 14px; }
+  .mm-sidebar-header .mm-sidebar-title { margin: 0; }
+  .mm-sidebar-header .mm-sidebar-add-btn { grid-column: 1 / -1; min-height: 44px; }
+  .mm-sidebar-mobile-collapse {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; flex-shrink: 0; border-radius: 10px;
+    border: 1px solid #e4e0d8; background: #fff; color: #30484e;
+  }
+}
+@media (max-width: 768px) {
+  .mm-cat-item.active, .mm-cat-item:hover {
+    background: #30484e; color: #f9f9f7; border-color: #30484e;
+  }
+  .mm-cat-item.active .mm-cat-item-name, .mm-cat-item.active .mm-cat-reorder-btn { color: #f9f9f7; }
+  .mm-cat-list { flex-wrap: wrap; overflow-x: visible; }
+  .mm-cat-item { flex: 1 1 132px; min-width: 0; }
+}
