@@ -18,11 +18,15 @@ export default function ManagerDashboard({
   dispatch = null,
   onEditFloor = null,
   canEditFloor = false,
+  canManageTableStatus = false,
   onRole = null,
   intelligence = devIntelligence,
 }) {
   const state = restaurant.state;
   const [capacityNotice, setCapacityNotice] = useState("");
+  const [holdTableId, setHoldTableId] = useState("");
+  const [holdNotice, setHoldNotice] = useState("");
+  const [holdSaving, setHoldSaving] = useState(false);
   const [stockLines, setStockLines] = useState(null);
   const [stockFailed, setStockFailed] = useState(false);
   useEffect(() => {
@@ -56,6 +60,24 @@ export default function ManagerDashboard({
   const blocked = tables.filter((table) => table.status === "blocked" || table.active === false);
   const openSessions = (state.sessions || []).filter((session) => session.status === "open");
   const reservations = state.reservations || [];
+  const holdTables = tables.filter((table) => table.active !== false
+    && ["open", "cleaning"].includes(table.status)
+    && !table.sessionId
+    && !reservations.some((row) => row.tableId === table.id && ["booked", "arrived", "seated"].includes(row.status)));
+  const holdTable = holdTables.find((table) => table.id === holdTableId);
+  async function changeHold() {
+    if (!holdTable || !dispatch) return;
+    setHoldSaving(true);
+    setHoldNotice("");
+    try {
+      const result = await dispatch("setTableHold", [holdTable.id, holdTable.status === "cleaning" ? null : "cleaning"]);
+      setHoldNotice(result?.ok ? "Table status saved." : "Table status was not changed.");
+    } catch {
+      setHoldNotice("Table status could not be confirmed.");
+    } finally {
+      setHoldSaving(false);
+    }
+  }
   const upcoming = reservations.filter((row) => row.status === "booked");
   const arrivals = reservations.filter((row) => row.status === "arrived");
   const openOrders = (state.orders || []).filter((order) => openSessions.some((session) => session.id === order.sessionId));
@@ -151,11 +173,25 @@ export default function ManagerDashboard({
                 Edit Floor Plan
               </button>
             ) : (
-              <p role="status">Sign in as Manager to edit the floor plan.</p>
+              <p role="status">Floor layout changes require a management sign-in with two-factor verification.</p>
             )}
             {onRole && <button type="button" onClick={() => onRole("host")}>Open host floor</button>}
           </div>
           <h3>Table status</h3>
+          {canManageTableStatus && dispatch && (
+            <div className="desk-tools">
+              <label>Table
+                <select aria-label="Table to update" value={holdTableId} onChange={(event) => { setHoldTableId(event.target.value); setHoldNotice(""); }}>
+                  <option value="">Select a free or cleaning table</option>
+                  {holdTables.map((table) => <option key={table.id} value={table.id}>Table {table.label} · {tableStatusLabel(table.status)}</option>)}
+                </select>
+              </label>
+              <button type="button" disabled={!holdTable || holdSaving} onClick={changeHold}>
+                {holdTable?.status === "cleaning" ? "Finish cleaning" : "Mark for cleaning"}
+              </button>
+              {holdNotice && <p role="status">{holdNotice}</p>}
+            </div>
+          )}
           <ul className="mgr-list">
             <li><span>Occupied</span><strong>{occupied.length}</strong></li>
             <li><span>Available</span><strong>{available.length}</strong></li>

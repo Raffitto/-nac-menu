@@ -275,11 +275,16 @@ export default function ServiceShell({
   const serviceRead = null;
   const demoMode = typeof window !== "undefined" && isRestaurantDemo(window.location.search, window.location.hostname);
   // Desk access Manager unlocks floor editing in local demo; production hosted auth stays grant-based.
-  const canEditFloor = devSession?.audience === "service"
-    ? false
-    : databaseMode
-      ? ["manager", "administrator"].includes(devSession?.role) || access === "manager"
-      : role === "manager" || access === "manager";
+  const isManagerGrant = ["manager", "administrator"].includes(devSession?.role);
+  const servicePinSession = devSession?.audience === "service" || (pinPadOn && devSession?.audience !== "management");
+  const canEditFloor = databaseMode
+    ? servicePinSession
+      ? false
+      : hostedAuth
+        ? isManagerGrant && devSession?.audience === "management" && devSession?.mfaVerified === true
+        : isManagerGrant || access === "manager"
+    : role === "manager" || access === "manager";
+  const canManageTableStatus = databaseMode && isManagerGrant && servicePinSession;
   const identity = assertSingleServiceIdentity(restaurant.state);
   const summary = serviceSummary(restaurant.state);
   const branch = BRANCHES.find((row) => row.id === branchId);
@@ -511,7 +516,7 @@ export default function ServiceShell({
       revisionRef.current = data.revision || data.state.revision || 0;
       setRestaurant((prev) => ({ ...prev, state: data.state, menu: prev.menu }));
       setRevision(revisionRef.current);
-      setDevSession({ ok: true, role: data.role, branchId: data.state.branchId, email: data.email });
+      setDevSession({ ok: true, role: data.role, branchId: data.state.branchId, email: data.email, audience: data.audience || (pinPadOn ? "service" : undefined), mfaVerified: data.mfaVerified === true });
       setRole(data.role);
       if (demoAccess) {
         const label = ROLES.find((row) => row.id === data.role)?.label || data.role;
@@ -1122,7 +1127,7 @@ export default function ServiceShell({
             return;
           }
           setServiceLoaded(true);
-          setDevSession({ ok: true, role: result.role, branchId: result.state.branchId, email: result.email });
+          setDevSession({ ok: true, role: result.role, branchId: result.state.branchId, email: result.email, audience: result.audience || (pinPadOn ? "service" : undefined), mfaVerified: result.mfaVerified === true });
           setRole(result.role);
           if (result.state.branchId) {
             setBranchId(result.state.branchId);
@@ -1217,7 +1222,8 @@ export default function ServiceShell({
                 dispatch={dispatch}
                 onEditFloor={canEditFloor && !editing ? () => setEditing(true) : null}
                 canEditFloor={canEditFloor}
-                onRole={setRole}
+                canManageTableStatus={canManageTableStatus}
+                onRole={(next) => databaseMode ? setWorkspace(defaultWorkspace(next)) : setRole(next)}
               />
             )}
             {(workspace === "reception" || workspace === "floor") && <HostWorkspace key={branchId} {...shared} />}

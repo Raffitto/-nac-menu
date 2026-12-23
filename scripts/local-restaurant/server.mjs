@@ -3685,14 +3685,14 @@ export async function handleNodeRequest(req, res) {
         ), { notify: false });
         if (current === known) {
           res.usageKind = "unchanged";
-          send(res, 200, { ok: true, unchanged: true, revision: current, role: session.role, email: session.email, sync: "revision" });
+          send(res, 200, { ok: true, unchanged: true, revision: current, role: session.role, email: session.email, audience: session.audience, mfaVerified: session.mfaVerified === true, sync: "revision" });
           return;
         }
       }
       const started = Date.now();
       const data = await withStaff(session.email, session.branchId, (client) => snapshot(client, session.branchId));
       res.usageKind = "snapshot";
-      send(res, 200, { ...data, role: session.role, email: session.email, syncMs: Date.now() - started });
+      send(res, 200, { ...data, role: session.role, email: session.email, audience: session.audience, mfaVerified: session.mfaVerified === true, syncMs: Date.now() - started });
       return;
     }
     if (url.pathname === "/connected/intelligence" && req.method === "GET") {

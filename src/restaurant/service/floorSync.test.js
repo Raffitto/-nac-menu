@@ -57,7 +57,7 @@ test("one manager save and a separate hold reach three mounted desks, including 
     bills: [{ id: "b22", sessionId: "s22", total: 45, status: "open" }],
     payments: [], visits: [], waitlist: [], adjustments: [], stations: [], floors: [],
   };
-  const snapshot = (role) => ({ ok: true, state, revision: state.revision, role });
+  const snapshot = (role) => ({ ok: true, state, revision: state.revision, role, audience: role === "manager" ? "management" : "service", mfaVerified: role === "manager" });
   function broadcast(action, branch = "khobar") {
     const patch = serviceChangePatch(action);
     expect(patch).toEqual({ floorChanged: true });
@@ -138,4 +138,43 @@ test("one manager save and a separate hold reach three mounted desks, including 
   await waitFor(() => expect(cashier.querySelector("[data-role]")).toHaveAttribute("data-revision", "4"));
   expect(within(cashier).getByLabelText("Bill ticket")).toBe(ticket);
   expect(ticket).toHaveTextContent("Test plate");
+});
+
+test("hydrated service PIN manager can manage table state but cannot open the layout editor", async () => {
+  const plan = defaultLayoutDocument();
+  const tables = plan.layouts[0].tables.map(({ id, label, zone }) => ({
+    id, label, floorId: zone, status: "open", active: true,
+  }));
+  const state = {
+    branchId: "khobar", developmentDatabase: true, revision: 1, tables, layouts: [],
+    guests: [], reservations: [], tickets: [], sessions: [], orders: [], bills: [],
+    payments: [], visits: [], waitlist: [], adjustments: [], stations: [], floors: [],
+  };
+  devState.mockResolvedValue({ ok: true, state, revision: 1, role: "manager", audience: "service", mfaVerified: false });
+  devAct.mockClear();
+  devAct.mockResolvedValue({ ok: true, state, revision: 1 });
+  const { container } = render(<ServiceShell databaseMode storage={localStorage} />);
+  const screen = within(container);
+  await waitFor(() => expect(container.querySelector("[data-role]")).toHaveAttribute("data-role", "manager"));
+  expect(screen.queryByText("Edit Floor Plan")).toBeNull();
+  expect(screen.queryByText("Save layout")).toBeNull();
+  fireEvent.change(await screen.findByLabelText("Table to update"), { target: { value: "khobar:45" } });
+  fireEvent.click(screen.getByText("Mark for cleaning"));
+  await waitFor(() => expect(devAct).toHaveBeenCalledWith("setTableHold", ["khobar:45", "cleaning"], 1));
+  expect(devAct.mock.calls.some(([action]) => action === "saveLayout")).toBe(false);
+  fireEvent.click(screen.getByText("Open host floor"));
+  expect(container.querySelector("[data-role]")).toHaveAttribute("data-role", "manager");
+  expect(screen.queryByText("Edit Floor Plan")).toBeNull();
+});
+
+test("management manager without MFA cannot open the floor editor", async () => {
+  devState.mockResolvedValue({ ok: true, state: {
+    branchId: "khobar", developmentDatabase: true, revision: 1,
+    tables: [], layouts: [], guests: [], reservations: [], tickets: [], sessions: [],
+    orders: [], bills: [], payments: [], visits: [], waitlist: [], adjustments: [], stations: [], floors: [],
+  }, revision: 1, role: "manager", audience: "management", mfaVerified: false });
+  devAct.mockResolvedValue({ ok: true, rows: [] });
+  const { container } = render(<ServiceShell databaseMode storage={localStorage} />);
+  await waitFor(() => expect(container.querySelector("[data-role]")).toHaveAttribute("data-role", "manager"));
+  expect(within(container).queryByText("Edit Floor Plan")).toBeNull();
 });
