@@ -36,6 +36,8 @@ import {
   guestMenuStatusLabel,
   recipeTypeLabel,
 } from "./foodBible";
+import PrintPreview from "../dashboard/print/PrintPreview";
+import {recipePrintJob} from "../dashboard/print/printJobs";
 import FoodBibleCard from "./FoodBibleCard";
 import { formatSar } from "./costTrust";
 import { popCardTarget } from "./foodBibleCardNav";
@@ -61,6 +63,7 @@ export default function FoodBibleView({
   branchId,
   onOpenIngredients,
   initialTarget = null,
+  enablePrint = false,
   onInitialTargetHandled,
 }) {
   const [overview, setOverview] = useState(null);
@@ -77,6 +80,10 @@ export default function FoodBibleView({
   const [costAsOf, setCostAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [downloadBusy, setDownloadBusy] = useState("");
+  const [printJob,setPrintJob] = useState(null);
+  const printScopeRef=useRef(null);
+  printScopeRef.current={branchId,enablePrint};
+  useEffect(()=>{setPrintJob(null);},[branchId,enablePrint]);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportType, setExportType] = useState("recipe_book");
   const [exportScope, setExportScope] = useState("selected");
@@ -343,6 +350,19 @@ export default function FoodBibleView({
     }
   };
 
+  const preparePrint = async (roots) => {
+    if(!enablePrint || downloadBusy)return;
+    if(!roots.length){setError("Select at least one documented recipe.");return;}
+    const requested=printScopeRef.current;
+    setDownloadBusy("print");
+    try{
+      const snapshots=await snapshotTreeForRoots(roots);
+      if(!printScopeRef.current.enablePrint || printScopeRef.current.branchId!==requested.branchId)return;
+      setPrintJob({branchId:requested.branchId,job:recipePrintJob(snapshots,requested.branchId)});
+      setExportOpen(false);
+    }catch(err){setError(friendlyRecipeError(err,"Could not prepare recipe print preview."));}
+    finally{setDownloadBusy("");}
+  };
   const handleDownloadSelected = async () => runExport({ mode: exportType, scope: "selected", busyKey: "selected" });
   const handleDownloadFoodBible = async () => runExport({ mode: "food_bible", scope: "book", busyKey: "bible" });
 
@@ -532,6 +552,8 @@ export default function FoodBibleView({
               >
                 {downloadBusy ? "Preparing…" : "Download"}
               </button>
+              {enablePrint&&<button type="button" className="inv-button inv-button--secondary" disabled={Boolean(downloadBusy)} onClick={()=>preparePrint(exportScope==="book"?rootsForScope("book"):rootsForScope(exportScope))}>Print / Export selected scope</button>}
+              {enablePrint&&<button type="button" className="inv-button inv-button--ghost" disabled={Boolean(downloadBusy)} onClick={()=>preparePrint(filtered.filter(row=>row.recipeId))}>Print filtered recipes</button>}
               <button type="button" className="inv-button inv-button--ghost" data-testid="download-selected-recipes-button" onClick={handleDownloadSelected}>Download selected</button>
               <button type="button" className="inv-button inv-button--ghost" data-testid="download-food-bible-button" onClick={handleDownloadFoodBible}>Download Food Bible</button>
             </div>
@@ -549,6 +571,7 @@ export default function FoodBibleView({
         ) : null}
       </div>
 
+      {enablePrint&&printJob?.branchId===branchId&&<PrintPreview job={printJob.job} onClose={()=>setPrintJob(null)}/>}
       <p className="inv-ingredients-count" data-testid="food-bible-result-count">
         {loading ? "Loading Food Bible…" : `${filtered.length} item${filtered.length === 1 ? "" : "s"}`}
         {!loading && !canEdit ? " · Read-only access" : ""}
@@ -678,6 +701,7 @@ export default function FoodBibleView({
                           Download PDF
                         </button>
                       ) : null}
+                      {enablePrint&&row.recipeId?<button type="button" className="inv-button inv-button--ghost inv-ingredients-edit" disabled={Boolean(downloadBusy)} onClick={()=>preparePrint([row])}>Print recipe</button>:null}
                       {canEdit ? (
                         <button
                           type="button"

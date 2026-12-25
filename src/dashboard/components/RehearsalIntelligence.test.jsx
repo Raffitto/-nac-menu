@@ -1,0 +1,34 @@
+import React from "react";
+import {render,screen,fireEvent,within} from "@testing-library/react";
+import RehearsalIntelligence from "./RehearsalIntelligence";
+import {createDemoRun,advanceDemo} from "../../restaurant/unification/demoEvidence";
+const context={hostname:"localhost",search:"?demo-evidence=1",profile:{authenticated:true,branchScope:"khobar"},view:"intelligence",canAccessNav:()=>true};
+test("guided question updates from run, opens original workspace and prints scoped evidence",()=>{
+  const navigate=jest.fn();
+  const run=createDemoRun();
+  const {rerender}=render(<RehearsalIntelligence run={run} context={context} onNavigate={navigate}/>);
+  fireEvent.change(screen.getByLabelText("Management question"),{target:{value:"bill"}});
+  expect(screen.getByText("377.00 SAR outstanding")).toBeInTheDocument();
+  rerender(<RehearsalIntelligence run={advanceDemo(run,"discount")} context={context} onNavigate={navigate}/>);
+  expect(screen.getByText("339.30 SAR outstanding")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Open source workspace"}));
+  expect(navigate).toHaveBeenCalledWith("reports");
+  fireEvent.click(screen.getByRole("button",{name:"Print answer / Save PDF"}));
+  const dialog=screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("339.30 SAR outstanding");
+  expect(dialog).toHaveTextContent("No payment was captured");
+  fireEvent.click(within(dialog).getByLabelText("Source references"));
+  expect(within(dialog).queryByRole("heading",{name:"Source references"})).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button",{name:"Close"}));
+  rerender(<RehearsalIntelligence run={run} context={{...context,canAccessNav:v=>v==="intelligence"||v==="reviews"}} onNavigate={navigate}/>);
+  expect(screen.queryByText("377.00 SAR outstanding")).not.toBeInTheDocument();
+  expect(screen.queryByRole("option",{name:"What is the discounted ticket total?"})).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Management question"),{target:{value:"reviews"}});
+  expect(screen.getByText("Verified public review count is unavailable.")).toBeInTheDocument();
+});
+test("no rendering on hosted preview or unauthorized source",()=>{
+  const {container,rerender}=render(<RehearsalIntelligence run={createDemoRun()} context={{...context,hostname:"preview.netlify.app"}} onNavigate={()=>{}}/>);
+  expect(container).toBeEmptyDOMElement();
+  rerender(<RehearsalIntelligence run={createDemoRun()} context={{...context,canAccessNav:v=>v==="intelligence"}} onNavigate={()=>{}}/>);
+  expect(container).toBeEmptyDOMElement();
+});

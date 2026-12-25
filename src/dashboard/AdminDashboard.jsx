@@ -1,3 +1,10 @@
+import {sopReviewAllowed} from "../restaurant/unification/operationalSop";
+import TrainingReviewPanel from "./components/TrainingReviewPanel";
+import { trainingReviewAllowed, toggleReviewSection } from "../restaurant/unification/trainingReview";
+import DemoEvidencePanel from "./components/DemoEvidencePanel";
+import RehearsalIntelligence from "./components/RehearsalIntelligence";
+import { rehearsalQuestions } from "../restaurant/unification/rehearsalIntelligence";
+import { advanceDemo, createDemoRun, demoEvidenceAllowed } from "../restaurant/unification/demoEvidence";
 import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
 import { motion, MotionConfig } from "framer-motion";
 import {
@@ -222,6 +229,22 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const overviewActive = adminView === "overview";
 
   const canAccessNav = rbac.canAccessNav;
+  // Rehearsal state is memory-only, separate from service and historical records.
+  const [demoRun, setDemoRun] = useState(null);
+  const [showGuidedIntelligence, setShowGuidedIntelligence] = useState(true);
+  const [trainingReviewed, setTrainingReviewed] = useState({});
+  const demoContext = {
+    hostname: typeof window === "undefined" ? "" : window.location.hostname,
+    search: typeof window === "undefined" ? "" : window.location.search,
+    profile: rbac.profile, view: adminView, canAccessNav,
+  };
+  const demoAllowed = demoEvidenceAllowed(demoContext);
+  const trainingAllowed = trainingReviewAllowed(demoContext);
+  const guidedAvailable = demoAllowed && !!demoRun && rehearsalQuestions(demoContext).length > 0;
+  const guidedMode = guidedAvailable && showGuidedIntelligence;
+  useEffect(() => {
+    if (demoAllowed) setDemoRun(run => run || createDemoRun());
+  }, [demoAllowed]);
   const restaurantSection = restaurantAdminSectionEnabled();
   const visibleNav = useMemo(
     () => shellNavItems({ restaurantSection }).filter((item) => (
@@ -432,9 +455,9 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
 
   const needsAuth = configured && !session && !isAdminPlatformMode();
 
-  const scrollable = isScrollableView(adminView);
+  const scrollable = guidedMode || isScrollableView(adminView);
   const isMobileIntelligence = useMobileIntelligenceLayout();
-  const intelligenceFullscreen = isMobileIntelligence && adminView === "intelligence";
+  const intelligenceFullscreen = isMobileIntelligence && adminView === "intelligence" && !guidedMode;
   const isMenuPage = adminView === "menu" || adminView === "menu-manager";
 
   if (isAdminPlatformMode() && session && rbac.profile?.assignmentPending) {
@@ -571,7 +594,15 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
             : undefined
         }
       >
-        {adminView === "intelligence" ? (
+        {demoAllowed && demoRun && adminView !== "intelligence" && <DemoEvidencePanel run={demoRun} view={adminView}
+          onAction={action => setDemoRun(run => advanceDemo(run, action))}
+          onNewRun={() => setDemoRun(createDemoRun("nac-demo-" + Date.now()))} />}
+        {guidedAvailable && <div className="nac-demo-intelligence-switch"><button type="button" onClick={() => setShowGuidedIntelligence(v => !v)}>{guidedMode ? "Open connected Intelligence" : "Return to local rehearsal"}</button></div>}
+        {guidedMode && <RehearsalIntelligence key={demoRun.runId} run={demoRun} context={demoContext} onNavigate={setAdminView} />}
+        {trainingAllowed && <TrainingReviewPanel reviewed={trainingReviewed} showSop={sopReviewAllowed(demoContext)}
+          onToggle={key => setTrainingReviewed(state => toggleReviewSection(state, key))}
+          onReset={() => setTrainingReviewed({})} />}
+        {adminView === "intelligence" && !guidedMode ? (
           <div className="admin-active-pane" data-testid="pane-intelligence">
             <Suspense fallback={<ViewFallback label="Opening Intelligence…" />}>
               {rbac.canAccessNav("intelligence") ? (

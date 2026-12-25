@@ -2,8 +2,10 @@ import React, { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Search, X } from "lucide-react";
 import { DRINK_BIBLE_CATEGORIES, DRINK_BIBLE_ITEMS, DRINK_BIBLE_SOURCE } from "./drinkBible";
 import "./drinkBible.css";
+import PrintPreview from "../dashboard/print/PrintPreview";
+import {drinkPrintJob} from "../dashboard/print/printJobs";
 
-function Detail({ item, onClose }) {
+function Detail({ item, onClose, onPrint }) {
   if (!item) return null;
   return (
     <div className="db-modal" role="dialog" aria-modal="true" aria-label={`${item.name} recipe`} onMouseDown={onClose}>
@@ -16,6 +18,7 @@ function Detail({ item, onClose }) {
           </div>
           {item.needsReview ? <span className="db-review-badge"><AlertTriangle size={15} /> Needs review</span> : <span className="db-ok-badge"><CheckCircle2 size={15} /> Source complete</span>}
         </div>
+        {onPrint&&<button type="button" className="inv-button inv-button--secondary" onClick={()=>onPrint([item])}>Print / Export drink</button>}
         {item.needsReview ? (
           <section className="db-review-panel">
             <strong>Review before treating as final</strong>
@@ -43,11 +46,13 @@ function Detail({ item, onClose }) {
   );
 }
 
-export default function DrinkBibleView() {
+export default function DrinkBibleView({enablePrint=false}) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState(null);
+  const [printJob,setPrintJob]=useState(null);
+  const preparePrint=items=>{if(enablePrint&&items.length)setPrintJob(drinkPrintJob(items,DRINK_BIBLE_SOURCE));};
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -76,6 +81,8 @@ export default function DrinkBibleView() {
         <select aria-label="Drink Bible category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="all">All sections</option>{DRINK_BIBLE_CATEGORIES.map((name) => <option key={name} value={name}>{name}</option>)}</select>
         <select aria-label="Drink Bible review status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">All statuses</option><option value="review">Needs review</option><option value="ready">Source-complete</option></select>
       </div>
+      {enablePrint&&<button type="button" className="inv-button inv-button--secondary" disabled={!filtered.length} onClick={()=>preparePrint(filtered)}>Print filtered drinks</button>}
+      {enablePrint&&printJob&&<PrintPreview job={printJob} onClose={()=>setPrintJob(null)}/>}
       <p className="db-source-line">Source: {DRINK_BIBLE_SOURCE}. Values are preserved from the working file; unresolved fields are deliberately not guessed.</p>
       <div className="db-grid">
         {filtered.map((item) => (
@@ -88,7 +95,7 @@ export default function DrinkBibleView() {
         ))}
       </div>
       {!filtered.length ? <p className="db-empty">No drinks match these filters.</p> : null}
-      <Detail item={selected} onClose={() => setSelected(null)} />
+      <Detail item={selected} onClose={() => setSelected(null)} onPrint={enablePrint?preparePrint:null} />
     </section>
   );
 }
