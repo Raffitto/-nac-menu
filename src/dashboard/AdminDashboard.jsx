@@ -2,6 +2,8 @@ import {sopReviewAllowed} from "../restaurant/unification/operationalSop";
 import TrainingReviewPanel from "./components/TrainingReviewPanel";
 import { trainingReviewAllowed, toggleReviewSection } from "../restaurant/unification/trainingReview";
 import DemoEvidencePanel from "./components/DemoEvidencePanel";
+import PresentationTourPanel from "./components/PresentationTourPanel";
+import { presentationTourAllowed } from "../restaurant/unification/presentationTour";
 import RehearsalIntelligence from "./components/RehearsalIntelligence";
 import { rehearsalQuestions } from "../restaurant/unification/rehearsalIntelligence";
 import { advanceDemo, createDemoRun, demoEvidenceAllowed } from "../restaurant/unification/demoEvidence";
@@ -233,6 +235,8 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const [demoRun, setDemoRun] = useState(null);
   const [showGuidedIntelligence, setShowGuidedIntelligence] = useState(true);
   const [trainingReviewed, setTrainingReviewed] = useState({});
+  const [tourStep, setTourStep] = useState(0);
+  const [tourBarVisible, setTourBarVisible] = useState(false);
   const demoContext = {
     hostname: typeof window === "undefined" ? "" : window.location.hostname,
     search: typeof window === "undefined" ? "" : window.location.search,
@@ -240,6 +244,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   };
   const demoAllowed = demoEvidenceAllowed(demoContext);
   const trainingAllowed = trainingReviewAllowed(demoContext);
+  const tourAllowed = presentationTourAllowed(demoContext);
   const guidedAvailable = demoAllowed && !!demoRun && rehearsalQuestions(demoContext).length > 0;
   const guidedMode = guidedAvailable && showGuidedIntelligence;
   useEffect(() => {
@@ -594,6 +599,32 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
             : undefined
         }
       >
+        {tourAllowed && adminView === "overview" && (
+          <PresentationTourPanel
+            stepIndex={tourStep}
+            onSelectStep={setTourStep}
+            canAccessNav={canAccessNav}
+            onJumpToView={(targetView) => {
+              if (targetView && targetView !== "overview") {
+                setTourBarVisible(true);
+                setAdminView(targetView);
+              }
+            }}
+          />
+        )}
+        {tourAllowed && tourBarVisible && adminView !== "overview" && (
+          <PresentationTourPanel
+            compact
+            stepIndex={tourStep}
+            onSelectStep={setTourStep}
+            canAccessNav={canAccessNav}
+            onJumpToView={(targetView) => {
+              if (targetView) setAdminView(targetView);
+            }}
+            onReturnOverview={() => setAdminView("overview")}
+            onDismissCompact={() => setTourBarVisible(false)}
+          />
+        )}
         {demoAllowed && demoRun && adminView !== "intelligence" && <DemoEvidencePanel run={demoRun} view={adminView}
           onAction={action => setDemoRun(run => advanceDemo(run, action))}
           onNewRun={() => setDemoRun(createDemoRun("nac-demo-" + Date.now()))} />}
