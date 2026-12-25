@@ -11,8 +11,8 @@
 .nac-print-paper h1{font-size:22px;margin:6px 0}.nac-print-paper h2{font-size:16px;margin:16px 0 8px}.nac-print-paper p{margin:5px 0}
 .nac-print-disclaimer{font-size:12px;font-weight:600;color:#343d38}.nac-print-paragraph{white-space:pre-wrap}
 .nac-print-section img{display:block;max-width:100%;max-height:64mm;object-fit:contain;margin:5px 0 10px}
-.nac-print-paper table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}.nac-print-paper th,.nac-print-paper td{text-align:start;padding:6px;border-bottom:1px solid #c2c6c2;vertical-align:top;overflow-wrap:anywhere}
-.nac-print-paper th{background:#f2f3f0;color:#18251e}.nac-print-section{margin-bottom:16px}.nac-print-paper h2{break-after:avoid;page-break-after:avoid}
+.nac-print-paper table{width:100%;border-collapse:collapse;font-size:12px;table-layout:auto}.nac-print-paper th,.nac-print-paper td{text-align:start;padding:6px;border-bottom:1px solid #c2c6c2;vertical-align:top;overflow-wrap:break-word}.nac-print-paper th{overflow-wrap:normal;word-break:normal}
+.nac-print-paper th{background:#f2f3f0;color:#18251e}.nac-print-section{margin-bottom:16px;overflow-x:auto}.nac-print-paper h2{break-after:avoid;page-break-after:avoid}
 .nac-print-paper tr{break-inside:avoid;page-break-inside:avoid}.nac-print-paper thead{display:table-header-group}
 body.nac-print-preview-open{overflow:hidden}
 @media(max-width:560px){.nac-print-surface{padding:8px}.nac-print-paper{padding:12px}.nac-print-paper table{font-size:11px}.nac-print-paper th,.nac-print-paper td{padding:4px}.nac-print-toolbar h2{width:100%}}

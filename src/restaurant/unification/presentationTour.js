@@ -139,7 +139,7 @@ export const READINESS_TIERS = Object.freeze([
     items: Object.freeze([
       "Live Foodics Native Catalogue & 884 Recipe BOM Activation (0 operational approvals; canonical IDs NULL)",
       "Verified 25 Dec 2026 Read-Only Foodics Audit: 1,699 inventory items, 719 products, 465 cross-type SKU collisions (0 same-name overlaps) — entity type + native UUID keying is mandatory",
-      "Unreviewed Airtable Recipe Attachments, Yields & Branch Applicability (17 January cards: 10 historical matches, 7 unmatched)",
+      "Verified 26 Dec 2026 Airtable/Foodics Three-Way Audit: 6 quantity drifts, 1 Sea Bass watercress exception, 7 January cards (6 identity candidates, 1 no-match), Burnt Vanilla Cheesecake (0 live BOM lines) — all gated pending Khobar sign-off",
     ]),
   }),
 ]);

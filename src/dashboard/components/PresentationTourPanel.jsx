@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   PRESENTATION_STOPS,
   READINESS_TIERS,
   canJumpToStop,
   clampTourIndex,
 } from "../../restaurant/unification/presentationTour";
+import ReconciliationEvidenceDrawer from "./ReconciliationEvidenceDrawer";
 import "./presentation-tour.css";
 
 export default function PresentationTourPanel({
@@ -16,6 +17,7 @@ export default function PresentationTourPanel({
   onReturnOverview,
   onDismissCompact,
 }) {
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const safeIndex = clampTourIndex(stepIndex);
   const stop = PRESENTATION_STOPS[safeIndex];
   const hasPrev = safeIndex > 0;
@@ -141,10 +143,26 @@ export default function PresentationTourPanel({
               <ul>
                 {tier.items.map((line) => <li key={line}>{line}</li>)}
               </ul>
+              {tier.id === "gated-reconciliation" && (
+                <div className="nac-recon-trigger-bar">
+                  <span className="nac-recon-trigger-copy">
+                    <strong>26 Dec Verified Audit:</strong> On-demand evidence kept off the main dashboard.
+                  </span>
+                  <button
+                    type="button"
+                    className="nac-recon-trigger-btn"
+                    onClick={() => setEvidenceOpen(true)}
+                  >
+                    Inspect Reconciliation Evidence
+                  </button>
+                </div>
+              )}
             </article>
           ))}
         </div>
       </section>
+
+      <ReconciliationEvidenceDrawer open={evidenceOpen} onClose={() => setEvidenceOpen(false)} />
     </section>
   );
 }

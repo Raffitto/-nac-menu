@@ -1,12 +1,14 @@
 import React,{useState} from "react";
 import {rehearsalQuestions,rehearsalAnswer,rehearsalAnswerPrintJob} from "../../restaurant/unification/rehearsalIntelligence";
 import PrintPreview from "../print/PrintPreview";
+import ReconciliationEvidenceDrawer from "./ReconciliationEvidenceDrawer";
 import "./demo-evidence.css";
 
 export default function RehearsalIntelligence({run,context,onNavigate}){
   const questions=rehearsalQuestions(context);
   const [selected,setSelected]=useState(null);
   const [printing,setPrinting]=useState(false);
+  const [evidenceOpen,setEvidenceOpen]=useState(false);
   // Recalculate on every change; never retain an answer from a revoked view or old run.
   const answer=rehearsalAnswer(run,selected,context);
   if(!questions.length)return null;
@@ -34,6 +36,15 @@ export default function RehearsalIntelligence({run,context,onNavigate}){
         <button type="button" onClick={()=>setPrinting(true)}>Print answer / Save PDF</button>
       </div>
     </div>}
+    <div className="nac-recon-trigger-bar">
+      <span className="nac-recon-trigger-copy">
+        <strong>Source Reconciliation (26 Dec):</strong> 6 drifts · 1 Sea Bass exception · 7 Jan cards · Cheesecake blocked
+      </span>
+      <button type="button" className="nac-recon-trigger-btn" onClick={()=>setEvidenceOpen(true)}>
+        Inspect Reconciliation Evidence
+      </button>
+    </div>
     {printing&&answer&&<PrintPreview key={answer.runId+":"+answer.question.id} job={rehearsalAnswerPrintJob(answer)} onClose={()=>setPrinting(false)}/>}
+    <ReconciliationEvidenceDrawer open={evidenceOpen} onClose={()=>setEvidenceOpen(false)}/>
   </section>;
 }

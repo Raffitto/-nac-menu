@@ -62,3 +62,13 @@ test("compact presentation bar navigates stops and returns to tour overview", ()
   fireEvent.click(screen.getByRole("button", { name: "Tour overview" }));
   expect(returned).toBe(true);
 });
+
+test("keeps reconciliation evidence drawer closed by default and opens on demand", () => {
+  render(<Harness onJump={() => {}} />);
+  expect(screen.queryByTestId("reconciliation-evidence-drawer")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Inspect Reconciliation Evidence" }));
+  expect(screen.getByTestId("reconciliation-evidence-drawer")).toBeInTheDocument();
+  expect(screen.getByText("Truffle Burger")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close reconciliation evidence" }));
+  expect(screen.queryByTestId("reconciliation-evidence-drawer")).not.toBeInTheDocument();
+});
