@@ -1,11 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useEffect, useState } from "react";
 import { useGooglePlacesContext } from "../context/GooglePlacesContext";
 import { fetchBranchGooglePlaceMetrics } from "../services/googlePlacesService";
-import { useEffect, useState } from "react";
-
-function apiKeyPresent() {
-  return Boolean((process.env.REACT_APP_GOOGLE_API_KEY || "").trim());
-}
 
 /**
  * Google Places metrics — shared via GooglePlacesProvider when inside Intelligence hub.
@@ -30,11 +25,11 @@ export function useGooglePlaceMetrics(branchId = null) {
         const data = await fetchBranchGooglePlaceMetrics(null);
         if (!cancelled) {
           setByBranch(data);
-          const failed = Object.values(data).every((m) => m?.rating == null);
-          if (failed && !apiKeyPresent()) {
-            setError("missing_api_key");
-          } else if (failed) {
-            setError("unavailable");
+          const entries = Object.values(data);
+          const failed = entries.every((m) => m?.rating == null);
+          if (failed) {
+            const unconfigured = entries.some((m) => m?.error === "google_places_unconfigured");
+            setError(unconfigured ? "google_places_unconfigured" : "unavailable");
           }
         }
       } catch {

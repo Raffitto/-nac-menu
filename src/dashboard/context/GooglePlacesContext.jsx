@@ -9,10 +9,6 @@ import { branchDisplayName } from "../utils/rangeState";
 
 const GooglePlacesContext = createContext(null);
 
-function apiKeyPresent() {
-  return Boolean((process.env.REACT_APP_GOOGLE_API_KEY || "").trim());
-}
-
 function snapshotsToMetrics(rows = [], targets) {
   const latest = {};
   for (const row of rows || []) {
@@ -92,11 +88,13 @@ export function GooglePlacesProvider({ children, enabled = true, branchIds = nul
         }
         setByBranch(merged);
         upsertTodayGoogleReviewSnapshots(live).catch(() => {});
-        const failed = Object.values(merged).every((m) => m?.rating == null);
-        if (failed && !apiKeyPresent() && !Object.keys(fromSnaps).length) {
-          setError("missing_api_key");
-        } else if (failed) {
-          setError("unavailable");
+        const mergedEntries = Object.values(merged);
+        const failed = mergedEntries.every((m) => m?.rating == null);
+        if (failed) {
+          const unconfigured = mergedEntries.some(
+            (m) => m?.error === "google_places_unconfigured",
+          );
+          setError(unconfigured && !Object.keys(fromSnaps).length ? "google_places_unconfigured" : "unavailable");
         }
       } catch {
         if (!cancelled) {
