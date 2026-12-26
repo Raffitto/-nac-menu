@@ -9,11 +9,15 @@ import {
   latestCompletedWeekEnding,
 } from "../services/weeklyReportingService";
 import {
-  buildMarlonStockWorkbook,
+  BAR_WORKBOOK_FILENAME,
+  BOH_WORKBOOK_FILENAME,
+  barWeeklyPrintJob,
+  bohWeeklyPrintJob,
+  buildBarWeeklyWorkbook,
+  buildBohWeeklyWorkbook,
   buildWeeklyManagementWorkbook,
   departmentalPrintJob,
   downloadPhase1Workbook,
-  marlonStockPrintJob,
   weeklyManagementPrintJob,
 } from "../services/phase1ExportService";
 import "../styles/phase1-reporting.css";
@@ -54,15 +58,41 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
     }
   }
 
-  async function exportStock() {
+  async function exportBoh() {
     if (!snapshot) return;
-    setExportStatus("Preparing stock workbook…");
+    setExportStatus("Preparing BOH workbook…");
     try {
-      const buffer = await buildMarlonStockWorkbook(snapshot);
-      await downloadPhase1Workbook(buffer, "NAC-Marlon-Stock-" + snapshot.weekEnding + ".xlsx");
-      setExportStatus("Marlon Weekly Stock workbook downloaded.");
+      const buffer = await buildBohWeeklyWorkbook(snapshot);
+      await downloadPhase1Workbook(buffer, BOH_WORKBOOK_FILENAME);
+      setExportStatus("BOH Weekly Report downloaded.");
     } catch {
-      setExportStatus("Stock Excel export failed.");
+      setExportStatus("BOH Excel export failed.");
+    }
+  }
+
+  async function exportBar() {
+    if (!snapshot) return;
+    setExportStatus("Preparing Bar workbook…");
+    try {
+      const buffer = await buildBarWeeklyWorkbook(snapshot);
+      await downloadPhase1Workbook(buffer, BAR_WORKBOOK_FILENAME);
+      setExportStatus("Bar Weekly Report downloaded.");
+    } catch {
+      setExportStatus("Bar Excel export failed.");
+    }
+  }
+
+  async function exportBoth() {
+    if (!snapshot) return;
+    setExportStatus("Preparing BOH and Bar workbooks…");
+    try {
+      const boh = await buildBohWeeklyWorkbook(snapshot);
+      const bar = await buildBarWeeklyWorkbook(snapshot);
+      await downloadPhase1Workbook(boh, BOH_WORKBOOK_FILENAME);
+      await downloadPhase1Workbook(bar, BAR_WORKBOOK_FILENAME);
+      setExportStatus("BOH and Bar weekly workbooks downloaded.");
+    } catch {
+      setExportStatus("Department workbook export failed.");
     }
   }
 
@@ -108,8 +138,11 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
           <div className="nac-p1-actions">
             <button type="button" onClick={() => setPrintJob(weeklyManagementPrintJob(snapshot))}>Print / PDF Weekly Management</button>
             <button type="button" onClick={exportWeekly}>Export Excel (.xlsx)</button>
-            <button type="button" onClick={() => setPrintJob(marlonStockPrintJob(snapshot))}>Print / PDF Marlon Stock Pack</button>
-            <button type="button" onClick={exportStock}>Export Marlon Stock Excel</button>
+            <button type="button" onClick={() => setPrintJob(bohWeeklyPrintJob(snapshot))}>Print / PDF BOH Weekly Report</button>
+            <button type="button" onClick={exportBoh}>Download BOH Excel</button>
+            <button type="button" onClick={() => setPrintJob(barWeeklyPrintJob(snapshot))}>Print / PDF Bar Weekly Report</button>
+            <button type="button" onClick={exportBar}>Download Bar Excel</button>
+            <button type="button" onClick={exportBoth}>Generate Both Workbooks (BOH + Bar)</button>
           </div>
           {exportStatus ? <p role="status">{exportStatus}</p> : null}
 
@@ -154,11 +187,10 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             ))}
           </div>
 
-          <h2>Marlon Weekly Stock Pack</h2>
-          <p>Week Start: Sunday · {snapshot.stock.weekStart} · 7 day columns Sun–Sat</p>
-          <p>Wastage: {snapshot.stock.wastage.label}</p>
-          <p>Transfer: {snapshot.stock.transfer.label}</p>
-          <p>Staff Food: {snapshot.stock.staffFood.label}</p>
+          <h2>John's Weekly Department Workbooks</h2>
+          <p>Week Start: Sunday · {snapshot.stock.weekStart} · previous completed Sunday–Saturday period</p>
+          <p>{snapshot.stock.coverageLabel}</p>
+          <p>BOH sheets: 6 · Bar sheets: 5 · Unmapped departments stay in exceptions.</p>
 
           <h2>Unmapped / external feeds</h2>
           <ul>

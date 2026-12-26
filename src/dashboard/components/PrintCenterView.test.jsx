@@ -150,6 +150,10 @@ describe("PrintCenterView (Centralized Print Center)", () => {
 
     expect(viewSrc).not.toContain("demoPrintJob");
     expect(jobsSrc).not.toContain("demoPrintJob");
+    expect(viewSrc).not.toMatch(/Marlon/i);
+    expect(viewSrc).toContain("BOH Weekly Report");
+    expect(viewSrc).toContain("Bar Weekly Report");
+    expect(viewSrc).toContain("Generate Both Workbooks (BOH + Bar)");
   });
 
   test("queries inventory_recipes with production column names and maps them for display", async () => {

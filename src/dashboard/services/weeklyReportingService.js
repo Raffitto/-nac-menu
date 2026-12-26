@@ -46,11 +46,11 @@ const REVIEW_SELECT = "branch_id,review_date,staff_name,review_count";
 const FRESHNESS_SELECT = "dataset,branch_id,data_through,last_success_at,status,quality";
 const SYNC_SELECT = "report_type,branch_id,last_success_date,updated_at";
 const MOVEMENT_SELECT =
-  "id,branch_id,ingredient_id,movement_type,signed_canonical_quantity,canonical_unit,original_quantity,original_unit,business_date,notes,source_reference,reason_code,status,metadata";
+  "id,branch_id,ingredient_id,movement_type,signed_canonical_quantity,canonical_unit,original_quantity,original_unit,unit_cost,total_cost,business_date,notes,source_reference,reason_code,status,metadata";
 const INVOICE_SELECT = "id,branch_id,invoice_number,invoice_date,notes,status,source_filename";
 const RECIPE_SELECT = "id,name,recipe_type,output_quantity,output_unit,portion_count,portion_size,portion_unit,active,branch_id";
 const INGREDIENT_SELECT =
-  "id,canonical_name,category,base_inventory_unit,inventory_classification,inventory_family,active,recipe_cost_eligible,legitimate_zero_cost,branch_id";
+  "id,canonical_name,human_code,category,base_inventory_unit,inventory_classification,inventory_family,active,recipe_cost_eligible,legitimate_zero_cost,branch_id";
 
 export function riyadhIsoDate(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
@@ -433,24 +433,82 @@ function rankObservations(rows, reportType, { limit = 8, least = false } = {}) {
   return { items: list.slice(0, limit), exceptions };
 }
 
-function departmentForMovement(movement, ingredient) {
-  const metaDept = String(movement?.metadata?.department || movement?.metadata?.dept || "").toUpperCase();
-  if (metaDept === "FOH" || metaDept === "BOH" || metaDept === "BAR") return metaDept;
-  const classification = String(ingredient?.inventory_classification || "").toLowerCase();
-  if (classification === "food_ingredient" || classification === "preparation") return "BOH";
-  return "Unmapped department";
+function departmentForMovement(movement) {
+  const metaDept = String(movement?.metadata?.department || movement?.metadata?.dept || "").trim().toUpperCase();
+  if (metaDept === "BOH" || metaDept === "BAR") return metaDept;
+  return null;
 }
 
-function unitKind(movement, ingredient) {
+function itemClassForMovement(movement, ingredient, recipe) {
+  const metaClass = String(movement?.metadata?.item_class || movement?.metadata?.itemClass || "").trim().toLowerCase();
+  if (["menu", "product", "portion", "finished"].includes(metaClass)) return "finished";
+  if (["production", "prep", "preparation"].includes(metaClass)) return "production";
+  if (["raw", "raw_material", "ingredient"].includes(metaClass)) return "raw";
+  const recipeType = String(recipe?.recipe_type || "").toLowerCase();
+  if (recipeType === "menu_item" || recipeType === "direct_stock") return "finished";
+  if (recipeType === "preparation" || recipeType === "sub_recipe") return "production";
   const classification = String(ingredient?.inventory_classification || "").toLowerCase();
-  if (classification === "preparation") return "preparation";
+  if (classification === "preparation") return "production";
   if (classification === "food_ingredient") return "raw";
-  if (movement?.original_unit && movement.original_unit !== movement.canonical_unit) return "product_portion";
-  return "canonical";
+  return null;
 }
 
-export function buildStockPack({ movements, ingredients, invoices, weekDates, branchId }) {
+function sourceQuantity(movement) {
+  const original = toFiniteNumber(movement?.original_quantity);
+  if (original !== null) return Math.abs(original);
+  const canonical = toFiniteNumber(movement?.signed_canonical_quantity);
+  return canonical === null ? null : Math.abs(canonical);
+}
+
+function sourceUnit(movement, ingredient) {
+  return movement?.original_unit || movement?.canonical_unit || ingredient?.base_inventory_unit || null;
+}
+
+function sourceSku(ingredient) {
+  const sku = ingredient?.human_code;
+  return sku ? String(sku) : "";
+}
+
+function transferDestination(movement) {
+  return (
+    movement?.metadata?.destination ||
+    movement?.metadata?.transfer_to ||
+    movement?.metadata?.to_branch ||
+    movement?.metadata?.to ||
+    null
+  );
+}
+
+function emptyDayMap(weekDates) {
+  return Object.fromEntries((weekDates || []).map((d) => [d, null]));
+}
+
+function johnSheetKey(department, itemClass, movementKind) {
+  if (movementKind === "staff_food") return department === "BOH" ? "boh_staff_food" : null;
+  if (department === "BOH" && movementKind === "waste" && itemClass === "finished") return "boh_menu_waste";
+  if (department === "BOH" && movementKind === "waste" && itemClass === "production") return "boh_production_waste";
+  if (department === "BOH" && movementKind === "waste" && itemClass === "raw") return "boh_raw_waste";
+  if (department === "BOH" && movementKind === "transfer" && itemClass === "production") return "boh_production_transfer";
+  if (department === "BOH" && movementKind === "transfer" && itemClass === "raw") return "boh_raw_transfer";
+  if (department === "BAR" && movementKind === "waste" && itemClass === "finished") return "bar_products_waste";
+  if (department === "BAR" && movementKind === "waste" && itemClass === "production") return "bar_production_waste";
+  if (department === "BAR" && movementKind === "waste" && itemClass === "raw") return "bar_raw_waste";
+  if (department === "BAR" && movementKind === "transfer" && itemClass === "production") return "bar_production_transfer";
+  if (department === "BAR" && movementKind === "transfer" && itemClass === "raw") return "bar_raw_transfer";
+  return null;
+}
+
+function movementKind(type) {
+  const value = String(type || "");
+  if (WASTAGE_MOVEMENT_TYPES.includes(value)) return "waste";
+  if (TRANSFER_MOVEMENT_TYPES.includes(value)) return "transfer";
+  if (STAFF_FOOD_MOVEMENT_TYPES.includes(value)) return "staff_food";
+  return null;
+}
+
+export function buildStockPack({ movements, ingredients, recipes, invoices, weekDates, branchId }) {
   const ingredientById = new Map((ingredients || []).map((row) => [row.id, row]));
+  const recipeById = new Map((recipes || []).map((row) => [row.id, row]));
   const hygiene = [];
   const legitimate = [];
   for (const row of movements || []) {
@@ -468,9 +526,120 @@ export function buildStockPack({ movements, ingredients, invoices, weekDates, br
 
   const weekSet = new Set(weekDates);
   const inWeek = legitimate.filter((row) => weekSet.has(String(row.business_date || "").slice(0, 10)));
+  const classificationExceptions = [];
+  const sheets = {
+    boh_menu_waste: new Map(),
+    boh_production_waste: new Map(),
+    boh_raw_waste: new Map(),
+    boh_production_transfer: new Map(),
+    boh_raw_transfer: new Map(),
+    boh_staff_food: new Map(),
+    bar_products_waste: new Map(),
+    bar_production_waste: new Map(),
+    bar_raw_waste: new Map(),
+    bar_production_transfer: new Map(),
+    bar_raw_transfer: new Map(),
+  };
 
-  function packFor(types) {
-    const rows = inWeek.filter((row) => types.includes(String(row.movement_type || "")));
+  function upsertWasteOrTransfer(sheetKey, row, ingredient, kind) {
+    const date = String(row.business_date || "").slice(0, 10);
+    const dest = kind === "transfer" ? transferDestination(row) : null;
+    const unit = sourceUnit(row, ingredient);
+    const key = [ingredient?.canonical_name || row.ingredient_id, sourceSku(ingredient), unit || "", dest || ""].join("|");
+    if (!sheets[sheetKey].has(key)) {
+      sheets[sheetKey].set(key, {
+        item: ingredient?.canonical_name || "",
+        sku: sourceSku(ingredient),
+        unit: unit || "",
+        reason: row.reason_code || row.notes || "",
+        destination: dest,
+        days: emptyDayMap(weekDates),
+        destinationsByDay: Object.fromEntries((weekDates || []).map((d) => [d, ""])),
+      });
+    }
+    const entry = sheets[sheetKey].get(key);
+    const qty = sourceQuantity(row);
+    if (qty !== null) {
+      entry.days[date] = (entry.days[date] || 0) + qty;
+    }
+    if (kind === "transfer" && dest) {
+      entry.destinationsByDay[date] = dest;
+    }
+    if (!entry.reason && (row.reason_code || row.notes)) {
+      entry.reason = row.reason_code || row.notes;
+    }
+  }
+
+  function upsertStaffFood(row, ingredient) {
+    const unit = sourceUnit(row, ingredient);
+    const unitCost = toFiniteNumber(row.unit_cost);
+    const key = [ingredient?.canonical_name || row.ingredient_id, sourceSku(ingredient), unit || "", unitCost == null ? "" : String(unitCost)].join("|");
+    if (!sheets.boh_staff_food.has(key)) {
+      sheets.boh_staff_food.set(key, {
+        item: ingredient?.canonical_name || "",
+        sku: sourceSku(ingredient),
+        unitPrice: unitCost,
+        qty: 0,
+      });
+    }
+    const entry = sheets.boh_staff_food.get(key);
+    const qty = sourceQuantity(row);
+    if (qty !== null) entry.qty += qty;
+  }
+
+  for (const row of inWeek) {
+    const kind = movementKind(row.movement_type);
+    if (!kind) continue;
+    const ingredient = ingredientById.get(row.ingredient_id);
+    const recipe = recipeById.get(row.metadata?.recipe_id);
+    const department = departmentForMovement(row);
+    const itemClass = itemClassForMovement(row, ingredient, recipe);
+    if (!department) {
+      classificationExceptions.push({
+        type: "unmapped_department",
+        id: row.id,
+        item: ingredient?.canonical_name || null,
+      });
+      continue;
+    }
+    if (kind !== "staff_food" && !itemClass) {
+      classificationExceptions.push({
+        type: "unmapped_item_class",
+        id: row.id,
+        department,
+        item: ingredient?.canonical_name || null,
+      });
+      continue;
+    }
+    if (kind === "staff_food" && department !== "BOH") {
+      classificationExceptions.push({
+        type: "staff_food_outside_boh",
+        id: row.id,
+        department,
+      });
+      continue;
+    }
+    const sheetKey = johnSheetKey(department, itemClass, kind);
+    if (!sheetKey) {
+      classificationExceptions.push({
+        type: "unmapped_john_sheet",
+        id: row.id,
+        department,
+        itemClass,
+        kind,
+      });
+      continue;
+    }
+    if (kind === "staff_food") upsertStaffFood(row, ingredient);
+    else upsertWasteOrTransfer(sheetKey, row, ingredient, kind);
+  }
+
+  function packFor(types, departmentFilter) {
+    const rows = inWeek.filter((row) => {
+      if (!types.includes(String(row.movement_type || ""))) return false;
+      if (!departmentFilter) return true;
+      return departmentForMovement(row) === departmentFilter;
+    });
     if (!rows.length) {
       return {
         status: movements ? "covered_empty" : "unavailable",
@@ -479,42 +648,25 @@ export function buildStockPack({ movements, ingredients, invoices, weekDates, br
         label: movements ? "0 covered rows" : UNAVAILABLE_LABEL,
       };
     }
-    const grouped = new Map();
-    for (const row of rows) {
-      const ingredient = ingredientById.get(row.ingredient_id);
-      const dept = departmentForMovement(row, ingredient);
-      const dest =
-        row.metadata?.destination ||
-        row.metadata?.to_branch ||
-        row.reason_code ||
-        (String(row.movement_type).startsWith("transfer") ? row.movement_type : null);
-      const key = [dept, ingredient?.canonical_name || row.ingredient_id, row.canonical_unit, dest || ""].join("|");
-      if (!grouped.has(key)) {
-        grouped.set(key, {
-          department: dept,
-          item: ingredient?.canonical_name || UNAVAILABLE_LABEL,
-          unit: row.canonical_unit || UNAVAILABLE_LABEL,
-          unitKind: unitKind(row, ingredient),
-          destination: dest || null,
-          days: Object.fromEntries(weekDates.map((d) => [d, 0])),
-          total: 0,
-        });
-      }
-      const entry = grouped.get(key);
-      const qty = toFiniteNumber(row.signed_canonical_quantity);
-      const absQty = qty === null ? null : Math.abs(qty);
-      const date = String(row.business_date || "").slice(0, 10);
-      if (absQty !== null && entry.days[date] != null) {
-        entry.days[date] += absQty;
-        entry.total += absQty;
-      }
-    }
     return {
       status: "live",
       coveredRows: rows.length,
-      sections: [...grouped.values()],
+      sections: rows.map((row) => {
+        const ingredient = ingredientById.get(row.ingredient_id);
+        return {
+          department: departmentForMovement(row) || "Unmapped department",
+          item: ingredient?.canonical_name || UNAVAILABLE_LABEL,
+          unit: sourceUnit(row, ingredient) || UNAVAILABLE_LABEL,
+          quantity: sourceQuantity(row),
+        };
+      }),
       label: rows.length + " covered rows",
     };
+  }
+
+  const john = {};
+  for (const [key, map] of Object.entries(sheets)) {
+    john[key] = [...map.values()];
   }
 
   return {
@@ -523,7 +675,14 @@ export function buildStockPack({ movements, ingredients, invoices, weekDates, br
     days: weekDates,
     wastage: packFor(WASTAGE_MOVEMENT_TYPES),
     transfer: packFor(TRANSFER_MOVEMENT_TYPES),
-    staffFood: packFor(STAFF_FOOD_MOVEMENT_TYPES),
+    staffFood: packFor(STAFF_FOOD_MOVEMENT_TYPES, "BOH"),
+    john,
+    classificationExceptions,
+    coverageLabel: movements
+      ? inWeek.length
+        ? inWeek.length + " verified weekly movements"
+        : "No verified entries for this week"
+      : UNAVAILABLE_LABEL,
     hygiene: {
       flaggedCount: hygiene.length,
       legitimateMovementCount: legitimate.length,
@@ -671,6 +830,7 @@ export function buildWeeklySnapshotFromSources({
   const stock = buildStockPack({
     movements: sources.movements,
     ingredients: sources.ingredients,
+    recipes: sources.recipes,
     invoices: sources.invoices,
     weekDates: windows.week.dates,
     branchId,
@@ -681,6 +841,9 @@ export function buildWeeklySnapshotFromSources({
       count: stock.hygiene.flaggedCount,
       ids: stock.hygiene.candidates.map((c) => c.id),
     });
+  }
+  if (stock.classificationExceptions.length) {
+    exceptions.push(...stock.classificationExceptions);
   }
 
   const recipes = recipeCoverage(sources.recipes, sources.ingredients);
@@ -756,7 +919,7 @@ export function buildWeeklySnapshotFromSources({
         revisionOrFreshness: windows.week.end,
         unit: "canonical",
         scope: branchId,
-        coveredDays: { expected: 7, available: stock.wastage.coveredRows == null ? 0 : 7 },
+        coveredDays: { expected: 7, available: stock.coverageLabel === UNAVAILABLE_LABEL ? 0 : 7 },
         exceptionStatus: stock.hygiene.flaggedCount ? "hygiene_flags" : "none",
       }),
     },
@@ -799,17 +962,17 @@ export function buildDepartmentalPacks(snapshot) {
     },
     boh: {
       title: "BOH",
-      wastage: snapshot.stock.wastage,
-      transfer: snapshot.stock.transfer,
-      staffFood: snapshot.stock.staffFood,
+      wastage: snapshot.stock.john.boh_menu_waste.length + snapshot.stock.john.boh_production_waste.length + snapshot.stock.john.boh_raw_waste.length,
+      transfer: snapshot.stock.john.boh_production_transfer.length + snapshot.stock.john.boh_raw_transfer.length,
+      staffFood: snapshot.stock.john.boh_staff_food.length,
       recipes: snapshot.recipes,
     },
     bar: {
       title: "Bar",
       beverageSalesMinor: snapshot.beverage.netSalesMinor,
       beverageStatus: snapshot.beverage.status,
-      wastage: snapshot.stock.wastage,
-      transfer: snapshot.stock.transfer,
+      wastage: snapshot.stock.john.bar_products_waste.length + snapshot.stock.john.bar_production_waste.length + snapshot.stock.john.bar_raw_waste.length,
+      transfer: snapshot.stock.john.bar_production_transfer.length + snapshot.stock.john.bar_raw_transfer.length,
       payroll: null,
     },
   };

@@ -108,8 +108,76 @@ describe("weeklyReportingService", () => {
     expect(Object.isFrozen(snapshot)).toBe(true);
     expect(snapshot.unmappedFeeds.every((f) => /Unavailable/.test(f.status))).toBe(true);
     expect(snapshot.stock.wastage.label).toBe("0 covered rows");
+    expect(snapshot.stock.coverageLabel).toBe("No verified entries for this week");
     expect(snapshot.exceptions.some((e) => e.type === "hygiene_verify_candidates")).toBe(true);
     expect(snapshot.departmental.notice).toMatch(/pending owner\/Finance KPI signoff/);
+  });
+
+  test("classifies John department rows without fabricating SKUs or misattributing unmapped departments", () => {
+    const snapshot = buildWeeklySnapshotFromSources({
+      branchId: "khobar",
+      weekEnding: "2026-12-26",
+      sources: {
+        orders: WEEK_DATES.map((d) => order(d)),
+        ingredients: [
+          { id: "raw-1", canonical_name: "Tomato", human_code: "RM-1", inventory_classification: "food_ingredient", base_inventory_unit: "gram" },
+          { id: "prep-1", canonical_name: "Sauce", inventory_classification: "preparation", base_inventory_unit: "millilitre" },
+          { id: "unk-1", canonical_name: "Mystery", inventory_classification: "other" },
+        ],
+        recipes: [],
+        movements: [
+          {
+            id: "m1",
+            ingredient_id: "raw-1",
+            movement_type: "disposal",
+            original_quantity: 12,
+            original_unit: "gram",
+            signed_canonical_quantity: -12,
+            canonical_unit: "gram",
+            business_date: "2026-12-21",
+            reason_code: "spoilage",
+            metadata: { department: "BOH" },
+          },
+          {
+            id: "m2",
+            ingredient_id: "prep-1",
+            movement_type: "transfer_out",
+            original_quantity: 2,
+            original_unit: "millilitre",
+            business_date: "2026-12-22",
+            metadata: { department: "BAR", destination: "Khobar Bar" },
+          },
+          {
+            id: "m3",
+            ingredient_id: "unk-1",
+            movement_type: "disposal",
+            original_quantity: 1,
+            original_unit: "each",
+            business_date: "2026-12-23",
+            metadata: {},
+          },
+          {
+            id: "m4",
+            ingredient_id: "raw-1",
+            movement_type: "staff_meal",
+            original_quantity: 3,
+            original_unit: "gram",
+            unit_cost: null,
+            business_date: "2026-12-24",
+            metadata: { department: "BOH" },
+          },
+        ],
+      },
+    });
+    expect(snapshot.stock.john.boh_raw_waste).toHaveLength(1);
+    expect(snapshot.stock.john.boh_raw_waste[0].sku).toBe("RM-1");
+    expect(snapshot.stock.john.boh_raw_waste[0].days["2026-12-20"]).toBeNull();
+    expect(snapshot.stock.john.boh_raw_waste[0].days["2026-12-21"]).toBe(12);
+    expect(snapshot.stock.john.bar_production_transfer[0].sku).toBe("");
+    expect(snapshot.stock.john.bar_production_transfer[0].destinationsByDay["2026-12-22"]).toBe("Khobar Bar");
+    expect(snapshot.stock.john.boh_staff_food[0].unitPrice).toBeNull();
+    expect(snapshot.exceptions.some((e) => e.type === "unmapped_department" && e.id === "m3")).toBe(true);
+    expect(snapshot.stock.john.boh_raw_waste.some((row) => row.item === "Mystery")).toBe(false);
   });
 
   test("checks branch authorization before reads and suppresses results after revocation", async () => {

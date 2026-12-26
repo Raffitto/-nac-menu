@@ -101,38 +101,248 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
   ]);
 }
 
-function stockSheetRows(title, pack, snapshot) {
-  const days = snapshot.stock.days;
-  const header = ["Department", "Item", "Unit", "Unit kind", "Destination", ...days, "Total"];
-  const rows = [
-    [title, "Week Start: Sunday", snapshot.stock.weekStart, "Week Ending", snapshot.stock.weekEnding],
-    [pack.label],
-    header,
-  ];
-  if (!pack.sections.length) {
-    rows.push([UNAVAILABLE_LABEL, pack.label, "", "", "", ...days.map(() => UNAVAILABLE_LABEL), pack.coveredRows === 0 ? 0 : UNAVAILABLE_LABEL]);
-    return rows;
+export const BOH_WORKBOOK_FILENAME = "NAC BOH WASTAGE-TRANSFER- STAFF MEAL REPORT.xlsx";
+export const BAR_WORKBOOK_FILENAME = "NAC BAR WASTAGE REPORT.xlsx";
+
+export const BOH_SHEET_NAMES = Object.freeze([
+  "BOH Menu - WASTE",
+  "BOH Production - WASTE",
+  "BOH Raw Materials - Waste",
+  "BOH Production - Transfer",
+  "BOH Raw Materials - Transfer",
+  "Staff Food",
+]);
+
+export const BAR_SHEET_NAMES = Object.freeze([
+  "BAR Products-waste",
+  "BAR Production-waste",
+  "Raw Materials-waste",
+  "BAR Production-Transfer",
+  "Raw Materials-Transfer",
+]);
+
+function colLetter(index) {
+  let n = index;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
   }
-  for (const section of pack.sections) {
-    rows.push([
-      section.department,
-      section.item,
-      section.unit,
-      section.unitKind,
-      section.destination || "",
-      ...days.map((d) => section.days[d]),
-      section.total,
-    ]);
-  }
-  return rows;
+  return out;
 }
 
-export async function buildMarlonStockWorkbook(snapshot) {
-  return workbookBuffer([
-    { name: "Wastage", rows: stockSheetRows("MARLON WASTAGE", snapshot.stock.wastage, snapshot) },
-    { name: "Transfer", rows: stockSheetRows("MARLON TRANSFER", snapshot.stock.transfer, snapshot) },
-    { name: "Staff Food", rows: stockSheetRows("MARLON STAFF FOOD", snapshot.stock.staffFood, snapshot) },
-  ]);
+function blankIfNull(value) {
+  return value === null || value === undefined ? null : value;
+}
+
+async function createWorkbook() {
+  const loaded = await import("exceljs");
+  const ExcelJS = loaded.default || loaded;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "NAC Hospitality OS";
+  return workbook;
+}
+
+function applyWasteSheet(workbook, { name, headers, mergeRange, mergeLabel, days, rows, totalCol, dayStartCol, reasonCol }) {
+  const ws = workbook.addWorksheet(name);
+  ws.mergeCells(mergeRange);
+  ws.getCell(mergeRange.split(":")[0]).value = mergeLabel;
+  headers.forEach((header, idx) => {
+    ws.getRow(2).getCell(idx + 1).value = header;
+  });
+  days.forEach((day, idx) => {
+    ws.getRow(2).getCell(dayStartCol + idx).value = day;
+  });
+  ws.views = [{ state: "frozen", xSplit: 0, ySplit: 2 }];
+  rows.forEach((row, idx) => {
+    const r = idx + 3;
+    ws.getRow(r).getCell(1).value = row.item || "";
+    ws.getRow(r).getCell(2).value = row.sku || "";
+    if (headers.length === 11) {
+      days.forEach((day, dayIdx) => {
+        ws.getRow(r).getCell(dayStartCol + dayIdx).value = blankIfNull(row.days[day]);
+      });
+      ws.getRow(r).getCell(reasonCol).value = row.reason || "";
+    } else {
+      ws.getRow(r).getCell(3).value = row.unit || "";
+      days.forEach((day, dayIdx) => {
+        ws.getRow(r).getCell(dayStartCol + dayIdx).value = blankIfNull(row.days[day]);
+      });
+      ws.getRow(r).getCell(reasonCol).value = row.reason || "";
+    }
+    const start = colLetter(dayStartCol);
+    const end = colLetter(dayStartCol + 6);
+    ws.getRow(r).getCell(totalCol).value = { formula: `SUM(${start}${r}:${end}${r})` };
+  });
+  return ws;
+}
+
+function applyTransferSheet(workbook, { name, headers, mergeLabel, days, rows }) {
+  const ws = workbook.addWorksheet(name);
+  ws.mergeCells("E1:R1");
+  ws.getCell("E1").value = mergeLabel;
+  headers.forEach((header, idx) => {
+    ws.getRow(2).getCell(idx + 1).value = header;
+  });
+  days.forEach((day, idx) => {
+    const qtyCol = 5 + idx * 2;
+    ws.getRow(2).getCell(qtyCol).value = day;
+    ws.getRow(2).getCell(qtyCol + 1).value = "Transfer to";
+  });
+  ws.views = [{ state: "frozen", xSplit: 0, ySplit: 2 }];
+  rows.forEach((row, idx) => {
+    const r = idx + 3;
+    ws.getRow(r).getCell(1).value = row.item || "";
+    ws.getRow(r).getCell(2).value = row.sku || "";
+    ws.getRow(r).getCell(3).value = row.unit || "";
+    days.forEach((day, dayIdx) => {
+      const qtyCol = 5 + dayIdx * 2;
+      ws.getRow(r).getCell(qtyCol).value = blankIfNull(row.days[day]);
+      ws.getRow(r).getCell(qtyCol + 1).value = row.destinationsByDay?.[day] || "";
+    });
+    ws.getRow(r).getCell(4).value = { formula: `SUM(E${r}:R${r})` };
+  });
+  return ws;
+}
+
+function applyStaffFoodSheet(workbook, rows) {
+  const ws = workbook.addWorksheet("Staff Food");
+  ["Item", "SKU", "Unit Price", "Qty", "Cost"].forEach((header, idx) => {
+    ws.getRow(1).getCell(idx + 1).value = header;
+  });
+  rows.forEach((row, idx) => {
+    const r = idx + 2;
+    ws.getRow(r).getCell(1).value = row.item || "";
+    ws.getRow(r).getCell(2).value = row.sku || "";
+    ws.getRow(r).getCell(3).value = row.unitPrice == null ? null : row.unitPrice;
+    ws.getRow(r).getCell(4).value = row.qty;
+    if (row.unitPrice == null) {
+      ws.getRow(r).getCell(5).value = null;
+    } else {
+      ws.getRow(r).getCell(5).value = { formula: `D${r}*C${r}` };
+    }
+  });
+  if (rows.length) {
+    const totalRow = rows.length + 2;
+    ws.getRow(totalRow).getCell(1).value = "Total";
+    ws.getRow(totalRow).getCell(5).value = { formula: `SUM(E2:E${rows.length + 1})` };
+  }
+  return ws;
+}
+
+export async function buildBohWeeklyWorkbook(snapshot) {
+  const workbook = await createWorkbook();
+  const days = snapshot.stock.days;
+  const john = snapshot.stock.john;
+  applyWasteSheet(workbook, {
+    name: "BOH Menu - WASTE",
+    headers: ["inventory_item_name", "inventory_item_sku", "Category", "Total Qty", ...days, "Reason"],
+    mergeRange: "E1:K1",
+    mergeLabel: "DATE",
+    days,
+    rows: john.boh_menu_waste,
+    totalCol: 4,
+    dayStartCol: 5,
+    reasonCol: 12,
+  });
+  applyWasteSheet(workbook, {
+    name: "BOH Production - WASTE",
+    headers: ["inventory_item_name", "inventory_item_sku", "Category", "Total Qty", ...days, "Reason"],
+    mergeRange: "E1:K1",
+    mergeLabel: "DATE",
+    days,
+    rows: john.boh_production_waste,
+    totalCol: 4,
+    dayStartCol: 5,
+    reasonCol: 12,
+  });
+  applyWasteSheet(workbook, {
+    name: "BOH Raw Materials - Waste",
+    headers: ["inventory_item_name", "SKU", "unit", "Total Qty", ...days, "Reason"],
+    mergeRange: "E1:K1",
+    mergeLabel: "DATE",
+    days,
+    rows: john.boh_raw_waste,
+    totalCol: 4,
+    dayStartCol: 5,
+    reasonCol: 12,
+  });
+  applyTransferSheet(workbook, {
+    name: "BOH Production - Transfer",
+    headers: ["inventory_item_name", "inventory_item_sku", "Category", "Total Qty"],
+    mergeLabel: "Date",
+    days,
+    rows: john.boh_production_transfer,
+  });
+  applyTransferSheet(workbook, {
+    name: "BOH Raw Materials - Transfer",
+    headers: ["inventory_item_name", "SKU", "unit", "Total Qty"],
+    mergeLabel: "Date",
+    days,
+    rows: john.boh_raw_transfer,
+  });
+  applyStaffFoodSheet(workbook, john.boh_staff_food);
+  return workbook.xlsx.writeBuffer();
+}
+
+export async function buildBarWeeklyWorkbook(snapshot) {
+  const workbook = await createWorkbook();
+  const days = snapshot.stock.days;
+  const john = snapshot.stock.john;
+  applyWasteSheet(workbook, {
+    name: "BAR Products-waste",
+    headers: ["Product Name", "SKU", "Total Qty", ...days, "Reason"],
+    mergeRange: "D1:J1",
+    mergeLabel: "Date",
+    days,
+    rows: john.bar_products_waste,
+    totalCol: 3,
+    dayStartCol: 4,
+    reasonCol: 11,
+  });
+  applyWasteSheet(workbook, {
+    name: "BAR Production-waste",
+    headers: ["Product Name", "SKU", "ingredient_unit", "Total Qty", ...days, "Reason"],
+    mergeRange: "E1:K1",
+    mergeLabel: "Date",
+    days,
+    rows: john.bar_production_waste,
+    totalCol: 4,
+    dayStartCol: 5,
+    reasonCol: 12,
+  });
+  applyWasteSheet(workbook, {
+    name: "Raw Materials-waste",
+    headers: ["inventory_item_name", "inventory_item_sku", "unit", "Total Qty", ...days, "Reason"],
+    mergeRange: "E1:K1",
+    mergeLabel: "DATE",
+    days,
+    rows: john.bar_raw_waste,
+    totalCol: 4,
+    dayStartCol: 5,
+    reasonCol: 12,
+  });
+  applyTransferSheet(workbook, {
+    name: "BAR Production-Transfer",
+    headers: ["Product Name", "SKU", "ingredient_unit", "Total Qty"],
+    mergeLabel: "Date",
+    days,
+    rows: john.bar_production_transfer,
+  });
+  applyTransferSheet(workbook, {
+    name: "Raw Materials-Transfer",
+    headers: ["inventory_item_name", "inventory_item_sku", "unit", "Total Qty"],
+    mergeLabel: "DATE",
+    days,
+    rows: john.bar_raw_transfer,
+  });
+  return workbook.xlsx.writeBuffer();
+}
+
+export async function buildJohnDepartmentWorkbooks(snapshot) {
+  const [boh, bar] = await Promise.all([buildBohWeeklyWorkbook(snapshot), buildBarWeeklyWorkbook(snapshot)]);
+  return { boh, bar };
 }
 
 export async function buildFinancePnlWorkbook(snapshot, financeDraft = buildLiveFinanceDraft(snapshot), reconPanel = null) {
@@ -231,26 +441,75 @@ export function departmentalPrintJob(snapshot, deptId = "gm") {
   };
 }
 
-export function marlonStockPrintJob(snapshot) {
-  const days = snapshot.stock.days;
-  const section = (id, title, pack) => ({
+function johnWastePrintSection(id, title, rows, days, { includeUnit = true } = {}) {
+  const columns = includeUnit
+    ? ["Item", "SKU", "Unit", ...days, "Reason"]
+    : ["Item", "SKU", ...days, "Reason"];
+  return {
     id,
     title,
-    notice: pack.label,
-    columns: ["Department", "Item", "Unit", ...days, "Total"],
-    rows: pack.sections.length
-      ? pack.sections.map((row) => [row.department, row.item, row.unit, ...days.map((d) => row.days[d]), row.total])
-      : [[UNAVAILABLE_LABEL, pack.label, "", ...days.map(() => UNAVAILABLE_LABEL), pack.coveredRows === 0 ? 0 : UNAVAILABLE_LABEL]],
-  });
+    notice: rows.length ? rows.length + " verified rows" : snapshotCoverageNotice(rows),
+    columns,
+    rows: rows.length
+      ? rows.map((row) =>
+          includeUnit
+            ? [row.item, row.sku || "", row.unit || "", ...days.map((d) => (row.days[d] == null ? "" : row.days[d])), row.reason || ""]
+            : [row.item, row.sku || "", ...days.map((d) => (row.days[d] == null ? "" : row.days[d])), row.reason || ""],
+        )
+      : [["", "", ...(includeUnit ? [""] : []), ...days.map(() => ""), "No verified entries"]],
+  };
+}
+
+function snapshotCoverageNotice(rows) {
+  return rows.length ? rows.length + " verified rows" : "No verified entries for this week";
+}
+
+export function bohWeeklyPrintJob(snapshot) {
+  const days = snapshot.stock.days;
+  const john = snapshot.stock.john;
   return {
-    title: branchDashboardName(snapshot.branchId) + " · Marlon Weekly Stock Pack",
+    title: branchDashboardName(snapshot.branchId) + " · BOH Weekly Report",
     context: "Week Start: Sunday · " + snapshot.stock.weekStart + " to " + snapshot.stock.weekEnding,
-    notice: "Read-only inventory_movements · VERIFY candidates excluded from totals and listed in exceptions.",
+    notice: "Official BOH workbook draft · " + snapshot.stock.coverageLabel + " · Unmapped departments stay in exceptions.",
     landscape: true,
     sections: [
-      section("wastage", "Wastage", snapshot.stock.wastage),
-      section("transfer", "Transfer", snapshot.stock.transfer),
-      section("staff-food", "Staff Food", snapshot.stock.staffFood),
+      johnWastePrintSection("boh-menu-waste", "BOH Menu - WASTE", john.boh_menu_waste, days),
+      johnWastePrintSection("boh-production-waste", "BOH Production - WASTE", john.boh_production_waste, days),
+      johnWastePrintSection("boh-raw-waste", "BOH Raw Materials - Waste", john.boh_raw_waste, days),
+      johnWastePrintSection("boh-production-transfer", "BOH Production - Transfer", john.boh_production_transfer, days),
+      johnWastePrintSection("boh-raw-transfer", "BOH Raw Materials - Transfer", john.boh_raw_transfer, days),
+      {
+        id: "staff-food",
+        title: "Staff Food",
+        columns: ["Item", "SKU", "Unit Price", "Qty", "Cost"],
+        rows: john.boh_staff_food.length
+          ? john.boh_staff_food.map((row) => [
+              row.item,
+              row.sku || "",
+              row.unitPrice == null ? UNAVAILABLE_LABEL : row.unitPrice,
+              row.qty,
+              row.unitPrice == null ? UNAVAILABLE_LABEL : row.qty * row.unitPrice,
+            ])
+          : [["", "", UNAVAILABLE_LABEL, "", UNAVAILABLE_LABEL]],
+      },
+    ],
+  };
+}
+
+export function barWeeklyPrintJob(snapshot) {
+  const days = snapshot.stock.days;
+  const john = snapshot.stock.john;
+  return {
+    title: branchDashboardName(snapshot.branchId) + " · Bar Weekly Report",
+    context: "Week Start: Sunday · " + snapshot.stock.weekStart + " to " + snapshot.stock.weekEnding,
+    notice: "Official Bar workbook draft · " + snapshot.stock.coverageLabel + " · Unmapped departments stay in exceptions.",
+    landscape: true,
+    sections: [
+      johnWastePrintSection("bar-products-waste", "BAR Products-waste", john.bar_products_waste, days, { includeUnit: false }),
+      johnWastePrintSection("bar-production-waste", "BAR Production-waste", john.bar_production_waste, days),
+      johnWastePrintSection("bar-raw-waste", "Raw Materials-waste", john.bar_raw_waste, days),
+      johnWastePrintSection("bar-production-transfer", "BAR Production-Transfer", john.bar_production_transfer, days),
+      johnWastePrintSection("bar-raw-transfer", "Raw Materials-Transfer", john.bar_raw_transfer, days),
     ],
   };
 }

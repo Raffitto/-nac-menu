@@ -1,12 +1,15 @@
 import ExcelJS from "exceljs";
 import { buildWeeklySnapshotFromSources, eachIsoDateInclusive } from "./weeklyReportingService";
 import {
+  BAR_SHEET_NAMES,
+  BOH_SHEET_NAMES,
+  buildBarWeeklyWorkbook,
+  buildBohWeeklyWorkbook,
   buildFinancePnlWorkbook,
-  buildMarlonStockWorkbook,
   buildWeeklyManagementWorkbook,
 } from "./phase1ExportService";
 
-function snapshot() {
+function snapshot(movements = []) {
   return buildWeeklySnapshotFromSources({
     branchId: "khobar",
     weekEnding: "2026-12-26",
@@ -21,9 +24,12 @@ function snapshot() {
         discount: 1,
         status: "closed",
       })),
-      movements: [],
+      movements,
       recipes: [],
-      ingredients: [],
+      ingredients: [
+        { id: "raw-1", canonical_name: "Tomato", human_code: "RM-1", inventory_classification: "food_ingredient", base_inventory_unit: "gram" },
+        { id: "prep-1", canonical_name: "Sauce", human_code: "", inventory_classification: "preparation", base_inventory_unit: "millilitre" },
+      ],
     },
   });
 }
@@ -32,6 +38,12 @@ async function reopen(buffer) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
   return workbook;
+}
+
+function formulaOf(cell) {
+  const value = cell.value;
+  if (value && typeof value === "object" && value.formula) return value.formula;
+  return value;
 }
 
 describe("phase1ExportService", () => {
@@ -44,15 +56,103 @@ describe("phase1ExportService", () => {
     expect(budgetRow).toBe(true);
   });
 
-  test("roundtrips Marlon stock workbook with three Sunday-start sheets", async () => {
-    const buffer = await buildMarlonStockWorkbook(snapshot());
-    const workbook = await reopen(buffer);
-    expect(workbook.worksheets.map((s) => s.name)).toEqual(["Wastage", "Transfer", "Staff Food"]);
-    const wastage = workbook.getWorksheet("Wastage");
-    expect(String(wastage.getRow(1).getCell(2).value)).toMatch(/Week Start: Sunday/);
-    expect(wastage.getRow(3).values).toEqual(
-      expect.arrayContaining(["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"]),
+  test("roundtrips John's BOH workbook with exact sheets, merges, freeze panes, and formulas", async () => {
+    const buffer = await buildBohWeeklyWorkbook(
+      snapshot([
+        {
+          id: "m1",
+          ingredient_id: "raw-1",
+          movement_type: "disposal",
+          original_quantity: 4,
+          original_unit: "gram",
+          business_date: "2026-12-21",
+          metadata: { department: "BOH" },
+        },
+        {
+          id: "m2",
+          ingredient_id: "raw-1",
+          movement_type: "staff_meal",
+          original_quantity: 2,
+          original_unit: "gram",
+          unit_cost: 1.5,
+          business_date: "2026-12-22",
+          metadata: { department: "BOH" },
+        },
+      ]),
     );
+    const workbook = await reopen(buffer);
+    expect(workbook.worksheets.map((s) => s.name)).toEqual([...BOH_SHEET_NAMES]);
+
+    const menu = workbook.getWorksheet("BOH Menu - WASTE");
+    expect(menu.getCell("E1").value).toBe("DATE");
+    expect(menu.getCell("A2").value).toBe("inventory_item_name");
+    expect(menu.getCell("B2").value).toBe("inventory_item_sku");
+    expect(menu.getCell("C2").value).toBe("Category");
+    expect(menu.getCell("D2").value).toBe("Total Qty");
+    expect(menu.getCell("E2").value).toBe("2026-12-20");
+    expect(menu.getCell("K2").value).toBe("2026-12-26");
+    expect(menu.getCell("L2").value).toBe("Reason");
+    expect(menu.views[0]).toMatchObject({ state: "frozen", ySplit: 2 });
+
+    const raw = workbook.getWorksheet("BOH Raw Materials - Waste");
+    expect(raw.getCell("B2").value).toBe("SKU");
+    expect(raw.getCell("C2").value).toBe("unit");
+    expect(formulaOf(raw.getCell("D3"))).toBe("SUM(E3:K3)");
+    expect(raw.getCell("F3").value).toBe(4);
+    expect(raw.getCell("E3").value).toBeNull();
+
+    const transfer = workbook.getWorksheet("BOH Production - Transfer");
+    expect(transfer.getCell("E1").value).toBe("Date");
+    expect(transfer.getCell("F2").value).toBe("Transfer to");
+    expect(transfer.getCell("R2").value).toBe("Transfer to");
+
+    const staff = workbook.getWorksheet("Staff Food");
+    expect(staff.getRow(1).values.slice(1)).toEqual(["Item", "SKU", "Unit Price", "Qty", "Cost"]);
+    expect(formulaOf(staff.getCell("E2"))).toBe("D2*C2");
+    expect(staff.getCell("A3").value).toBe("Total");
+    expect(formulaOf(staff.getCell("E3"))).toBe("SUM(E2:E2)");
+  });
+
+  test("roundtrips John's Bar workbook with exact sheets, merges, freeze panes, and formulas", async () => {
+    const buffer = await buildBarWeeklyWorkbook(
+      snapshot([
+        {
+          id: "b1",
+          ingredient_id: "prep-1",
+          movement_type: "disposal",
+          original_quantity: 1,
+          original_unit: "Pcs",
+          business_date: "2026-12-20",
+          metadata: { department: "BAR", item_class: "finished" },
+        },
+      ]),
+    );
+    const workbook = await reopen(buffer);
+    expect(workbook.worksheets.map((s) => s.name)).toEqual([...BAR_SHEET_NAMES]);
+
+    const products = workbook.getWorksheet("BAR Products-waste");
+    expect(products.getCell("D1").value).toBe("Date");
+    expect(products.getCell("A2").value).toBe("Product Name");
+    expect(products.getCell("B2").value).toBe("SKU");
+    expect(products.getCell("C2").value).toBe("Total Qty");
+    expect(products.getCell("D2").value).toBe("2026-12-20");
+    expect(products.getCell("J2").value).toBe("2026-12-26");
+    expect(products.getCell("K2").value).toBe("Reason");
+    expect(formulaOf(products.getCell("C3"))).toBe("SUM(D3:J3)");
+    expect(products.getCell("B3").value).toBe("");
+    expect(products.views[0]).toMatchObject({ state: "frozen", ySplit: 2 });
+
+    const production = workbook.getWorksheet("BAR Production-waste");
+    expect(production.getCell("C2").value).toBe("ingredient_unit");
+    expect(production.getCell("E1").value).toBe("Date");
+
+    const rawWaste = workbook.getWorksheet("Raw Materials-waste");
+    expect(rawWaste.getCell("E1").value).toBe("DATE");
+    expect(rawWaste.getCell("B2").value).toBe("inventory_item_sku");
+
+    const transfer = workbook.getWorksheet("Raw Materials-Transfer");
+    expect(transfer.getCell("E1").value).toBe("DATE");
+    expect(transfer.getCell("F2").value).toBe("Transfer to");
   });
 
   test("roundtrips Finance P&L workbook with 128 official lines plus reconciliation", async () => {

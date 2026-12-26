@@ -17,13 +17,17 @@ import { BRANCH_OPTIONS } from "../config/foodicsImportTypes";
 import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
 import { buildLiveFinanceDraft, buildReconciliationPanel } from "../services/financeCenterService";
 import {
+  BAR_WORKBOOK_FILENAME,
+  BOH_WORKBOOK_FILENAME,
+  barWeeklyPrintJob,
+  bohWeeklyPrintJob,
+  buildBarWeeklyWorkbook,
+  buildBohWeeklyWorkbook,
   buildFinancePnlWorkbook,
-  buildMarlonStockWorkbook,
   buildWeeklyManagementWorkbook,
   departmentalPrintJob,
   downloadPhase1Workbook,
   financePnlPrintJob,
-  marlonStockPrintJob,
   weeklyManagementPrintJob,
 } from "../services/phase1ExportService";
 import "../styles/print-center.css";
@@ -152,15 +156,41 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
     }
   };
 
-  const exportStockExcel = async () => {
+  const exportBohExcel = async () => {
     if (!weeklySnapshot) return;
-    setPhase1Status("Preparing Marlon Stock Excel…");
+    setPhase1Status("Preparing BOH workbook…");
     try {
-      const buffer = await buildMarlonStockWorkbook(weeklySnapshot);
-      await downloadPhase1Workbook(buffer, "NAC-Marlon-Stock-" + weeklySnapshot.weekEnding + ".xlsx");
-      setPhase1Status("Marlon Stock workbook downloaded.");
+      const buffer = await buildBohWeeklyWorkbook(weeklySnapshot);
+      await downloadPhase1Workbook(buffer, BOH_WORKBOOK_FILENAME);
+      setPhase1Status("BOH Weekly Report downloaded.");
     } catch {
-      setPhase1Status("Marlon Stock Excel export failed.");
+      setPhase1Status("BOH Excel export failed.");
+    }
+  };
+
+  const exportBarExcel = async () => {
+    if (!weeklySnapshot) return;
+    setPhase1Status("Preparing Bar workbook…");
+    try {
+      const buffer = await buildBarWeeklyWorkbook(weeklySnapshot);
+      await downloadPhase1Workbook(buffer, BAR_WORKBOOK_FILENAME);
+      setPhase1Status("Bar Weekly Report downloaded.");
+    } catch {
+      setPhase1Status("Bar Excel export failed.");
+    }
+  };
+
+  const exportBothDepartmentWorkbooks = async () => {
+    if (!weeklySnapshot) return;
+    setPhase1Status("Preparing BOH and Bar workbooks…");
+    try {
+      const boh = await buildBohWeeklyWorkbook(weeklySnapshot);
+      const bar = await buildBarWeeklyWorkbook(weeklySnapshot);
+      await downloadPhase1Workbook(boh, BOH_WORKBOOK_FILENAME);
+      await downloadPhase1Workbook(bar, BAR_WORKBOOK_FILENAME);
+      setPhase1Status("BOH and Bar weekly workbooks downloaded.");
+    } catch {
+      setPhase1Status("Department workbook export failed.");
     }
   };
 
@@ -258,16 +288,35 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
 
           <article className="nac-pc-card">
             <div>
-              <p className="nac-pc-card-kicker">Marlon Weekly Stock Pack · 3 sheets</p>
-              <h3>Wastage / Transfer / Staff Food</h3>
-              <p>Week Start Sunday with seven day columns. VERIFY candidates stay in exceptions only.</p>
+              <p className="nac-pc-card-kicker">John's Weekly Department Workbooks</p>
+              <h3>BOH Weekly Report · 6 sheets</h3>
+              <p>Official BOH wastage, transfer, and staff meal workbook for the previous completed Sunday–Saturday week.</p>
             </div>
             <div className="nac-pc-actions">
-              <button type="button" className="nac-pc-btn" disabled={!weeklySnapshot || weeklyLoading} onClick={() => setActiveJob(marlonStockPrintJob(weeklySnapshot))}>
+              <button type="button" className="nac-pc-btn" disabled={!weeklySnapshot || weeklyLoading} onClick={() => setActiveJob(bohWeeklyPrintJob(weeklySnapshot))}>
                 <Printer size={14} /> Print / PDF
               </button>
-              <button type="button" className="nac-pc-btn nac-pc-btn--secondary" disabled={!weeklySnapshot || weeklyLoading} onClick={exportStockExcel}>
-                Export Excel (.xlsx)
+              <button type="button" className="nac-pc-btn nac-pc-btn--secondary" disabled={!weeklySnapshot || weeklyLoading} onClick={exportBohExcel}>
+                Download Excel
+              </button>
+            </div>
+          </article>
+
+          <article className="nac-pc-card">
+            <div>
+              <p className="nac-pc-card-kicker">John's Weekly Department Workbooks</p>
+              <h3>Bar Weekly Report · 5 sheets</h3>
+              <p>Official Bar wastage and transfer workbook. Unmapped departments stay in exceptions.</p>
+            </div>
+            <div className="nac-pc-actions">
+              <button type="button" className="nac-pc-btn" disabled={!weeklySnapshot || weeklyLoading} onClick={() => setActiveJob(barWeeklyPrintJob(weeklySnapshot))}>
+                <Printer size={14} /> Print / PDF
+              </button>
+              <button type="button" className="nac-pc-btn nac-pc-btn--secondary" disabled={!weeklySnapshot || weeklyLoading} onClick={exportBarExcel}>
+                Download Excel
+              </button>
+              <button type="button" className="nac-pc-btn nac-pc-btn--secondary" disabled={!weeklySnapshot || weeklyLoading} onClick={exportBothDepartmentWorkbooks}>
+                Generate Both Workbooks (BOH + Bar)
               </button>
             </div>
           </article>
