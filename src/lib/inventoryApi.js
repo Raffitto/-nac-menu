@@ -934,13 +934,17 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
         .order("version_number", { ascending: false });
       if (!error) return data;
       if (isMissingColumnError(error)) {
-        return unwrap(
+        const legacyRows = await unwrap(
           requireClient()
             .from("inventory_recipe_versions")
             .select(FOOD_BIBLE_VERSION_SELECT_LEGACY)
             .order("version_number", { ascending: false }),
           "Fetch recipe versions",
         );
+        return (legacyRows || []).map((row) => ({
+          ...row,
+          updated_at: row.updated_at ?? row.created_at ?? null,
+        }));
       }
       throw new Error(`Fetch recipe versions: ${error.message}`);
     }),
@@ -1030,7 +1034,7 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
       lineCount,
       yieldSummary: recipe ? `${recipe.outputQuantity || "—"} ${recipe.outputUnit || ""}` : "—",
       scope: recipe?.scope || "branch",
-      updatedAt: recipe?.updatedAt || null,
+      updatedAt: recipe?.updatedAt || version?.updatedAt || null,
       requiresKitchenRecipe: kitchen,
       isVerificationFixture: fixture,
       costTrustStatus: null,

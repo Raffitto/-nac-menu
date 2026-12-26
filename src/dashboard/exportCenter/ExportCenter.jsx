@@ -168,7 +168,11 @@ export default function ExportCenter() {
 
       const { coverage: next, cashUp, reviewCoverage, timings } = packed;
       const cashDates = cashUp?.cashUpDates || next?.cashUp?.present || [];
-      setStatusNote(cashUp?.rpcUnavailable && cashUp?.notice ? cashUp.notice : "");
+      const notices = [
+        cashUp?.rpcUnavailable && cashUp?.notice ? cashUp.notice : null,
+        reviewCoverage?.rpcUnavailable && reviewCoverage?.notice ? reviewCoverage.notice : null,
+      ].filter(Boolean);
+      setStatusNote(notices.join(" "));
       if (cashUp?.error && !cashDates.length) {
         setError(`Cash Up coverage query failed: ${cashUp.error}`);
       }
@@ -393,7 +397,7 @@ export default function ExportCenter() {
           <>
             <StatusRow item={coverage.cashUp} from={from} to={to} />
             <div className="export-center-status" data-testid="export-status-reviews">
-              <p className={`export-center-status-line ${coverage.reviews.complete ? "" : "export-center-review-warning"}`}>
+              <p className={`export-center-status-line ${coverage.reviews.complete || coverage.reviews.status === "unavailable" ? "" : "export-center-review-warning"}`}>
                 {coverage.reviews.message}
               </p>
               {coverage.reviews.detail ? (

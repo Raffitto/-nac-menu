@@ -226,8 +226,9 @@ describe("fetchFoodBibleOverview", () => {
                   error: { code: "42703", message: "column inventory_recipe_versions.updated_at does not exist" },
                 });
               }
+              expect(cols).toContain("created_at");
               return Promise.resolve({
-                data: [{ id: "ver-1", recipe_id: "rec-1", version_number: 1, status: "active" }],
+                data: [{ id: "ver-1", recipe_id: "rec-1", version_number: 1, status: "active", created_at: "2026-07-15T10:00:00Z" }],
                 error: null,
               });
             }),
@@ -245,5 +246,6 @@ describe("fetchFoodBibleOverview", () => {
     expect(mappedRecipe?.nameEn).toBe("Burrata");
     expect(mappedRecipe?.portionCount ?? null).toBeNull();
     expect(mappedRecipe?.portionSize ?? null).toBeNull();
+    expect(menuRow.updatedAt).toBe("2026-07-15T10:00:00Z");
   });
 });

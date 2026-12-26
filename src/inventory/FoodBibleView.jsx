@@ -183,12 +183,33 @@ export default function FoodBibleView({
     missing: 0,
     needsAttention: 0,
     mapped: 0,
-    coveragePct: 0,
+    coveragePct: null,
     fullyCosted: 0,
     partiallyCosted: 0,
     uncosted: 0,
-    costCoveragePct: 0,
+    costCoveragePct: null,
   };
+  const sourceUnavailable = !loading && (Boolean(error) || !overview);
+  const liveKitchenTotal = Number(summary.liveKitchenItems ?? summary.totalMenuItems ?? 0);
+  const recipeCoverageUnavailable = sourceUnavailable
+    || liveKitchenTotal <= 0
+    || summary.coveragePct == null
+    || !Number.isFinite(Number(summary.coveragePct));
+  const costCoverageUnavailable = sourceUnavailable
+    || liveKitchenTotal <= 0
+    || summary.costCoveragePct == null
+    || !Number.isFinite(Number(summary.costCoveragePct));
+  const countMetric = (value) => (loading && !overview ? "…" : sourceUnavailable ? "—" : value);
+  const recipeCoverageLabel = loading && !overview
+    ? "…"
+    : recipeCoverageUnavailable
+      ? "Unavailable"
+      : `${summary.coveragePct}%`;
+  const costCoverageLabel = loading && !overview
+    ? "…"
+    : costCoverageUnavailable
+      ? "Unavailable"
+      : `${summary.costCoveragePct}%`;
 
   const editorTarget = editorStack[editorStack.length - 1] || null;
 
@@ -415,50 +436,50 @@ export default function FoodBibleView({
 
       <div className="inv-fb-summary">
         <article data-testid="food-bible-metric-total">
-          <strong>{summary.liveKitchenItems ?? summary.totalMenuItems}</strong>
+          <strong>{countMetric(summary.liveKitchenItems ?? summary.totalMenuItems)}</strong>
           <span>Live kitchen items</span>
         </article>
         <article data-testid="food-bible-metric-mapped">
-          <strong>{summary.mapped}</strong>
+          <strong>{countMetric(summary.mapped)}</strong>
           <span>Mapped</span>
         </article>
         <article data-testid="food-bible-metric-complete">
-          <strong>{summary.complete}</strong>
+          <strong>{countMetric(summary.complete)}</strong>
           <span>Recipe complete</span>
         </article>
         <article data-testid="food-bible-metric-progress">
-          <strong>{summary.needsAttention ?? summary.incomplete ?? summary.inProgress}</strong>
+          <strong>{countMetric(summary.needsAttention ?? summary.incomplete ?? summary.inProgress)}</strong>
           <span>Needs attention</span>
         </article>
         <article data-testid="food-bible-metric-missing">
-          <strong>{summary.missing}</strong>
+          <strong>{countMetric(summary.missing)}</strong>
           <span>Missing recipe</span>
         </article>
         <article data-testid="food-bible-metric-review">
-          <strong>{summary.needsReview || 0}</strong>
+          <strong>{countMetric(summary.needsReview || 0)}</strong>
           <span>Needs review / link</span>
         </article>
         <article data-testid="food-bible-metric-coverage">
-          <strong>{summary.coveragePct}%</strong>
+          <strong>{recipeCoverageLabel}</strong>
           <span>Recipe coverage</span>
         </article>
       </div>
 
       <div className="inv-fb-summary" data-testid="food-bible-cost-health">
         <article data-testid="food-bible-metric-costed">
-          <strong>{summary.fullyCosted || 0}</strong>
+          <strong>{countMetric(summary.fullyCosted || 0)}</strong>
           <span>Fully costed</span>
         </article>
         <article>
-          <strong>{summary.partiallyCosted || 0}</strong>
+          <strong>{countMetric(summary.partiallyCosted || 0)}</strong>
           <span>Partially costed</span>
         </article>
         <article>
-          <strong>{summary.uncosted ?? summary.liveKitchenItems ?? 0}</strong>
+          <strong>{countMetric(summary.uncosted ?? summary.liveKitchenItems ?? 0)}</strong>
           <span>Uncosted / missing cost</span>
         </article>
-        <article>
-          <strong>{summary.costCoveragePct || 0}%</strong>
+        <article data-testid="food-bible-metric-cost-coverage">
+          <strong>{costCoverageLabel}</strong>
           <span>Cost coverage</span>
         </article>
       </div>

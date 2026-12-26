@@ -2,11 +2,31 @@ import { IMPORT_TYPE } from "../config/foodicsImportTypes";
 import { foodicsSourceLabel, formatExportDate } from "./foodicsSourceGuide";
 import { missingDates, unionCoverage } from "./dateRange";
 
-export function assessReviewTrackingCoverage({ from, to, reviewDates = [] } = {}) {
+export function assessReviewTrackingCoverage({
+  from,
+  to,
+  reviewDates = [],
+  reviewUnavailable = false,
+  reviewNotice = null,
+} = {}) {
   const dates = [...new Set((reviewDates || []).map((d) => String(d).slice(0, 10)))]
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
     .sort();
   const inRange = dates.filter((d) => (!from || d >= from) && (!to || d <= to));
+  if (reviewUnavailable && !inRange.length) {
+    return {
+      id: "reviews",
+      label: "Google Review Tracking",
+      complete: false,
+      status: "unavailable",
+      unavailable: true,
+      throughDate: null,
+      missing: [],
+      message: "Unavailable: Google Review Tracking",
+      detail: reviewNotice
+        || "Google review tracking coverage is not enabled on this staging schema; report readiness reflects available sources only.",
+    };
+  }
   const missing = missingDates(new Set(inRange), from, to);
   const latest = inRange[inRange.length - 1] || dates.filter((d) => !to || d <= to).pop() || null;
   const throughLabel = latest ? formatExportDate(latest) : "";
@@ -98,6 +118,8 @@ export function assessExportCoverage({
   cashUpUnavailable = false,
   cashUpNotice = null,
   reviewDates = [],
+  reviewUnavailable = false,
+  reviewNotice = null,
   creatorBatches = [],
   productByCreatorBatches = [],
 } = {}) {
@@ -128,7 +150,7 @@ export function assessExportCoverage({
   if (product.status === "import_incomplete") {
     product.detail = "The file was received but no usable product rows were stored.\nPlease upload the file again.";
   }
-  const reviews = assessReviewTrackingCoverage({ from, to, reviewDates });
+  const reviews = assessReviewTrackingCoverage({ from, to, reviewDates, reviewUnavailable, reviewNotice });
 
   return {
     from,

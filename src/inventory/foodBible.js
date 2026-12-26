@@ -308,8 +308,8 @@ export function mapRecipeRow(row) {
     heroImagePath: row.hero_image_path || null,
     active: row.active !== false,
     createdBy: row.created_by,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: row.created_at ?? null,
+    updatedAt: row.updated_at ?? row.created_at ?? null,
     updatedBy: row.updated_by,
   };
 }
