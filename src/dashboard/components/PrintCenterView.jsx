@@ -1,0 +1,325 @@
+import React, { Suspense, lazy, useEffect, useState } from "react";
+import { BookOpen, ClipboardCheck, FileBarChart2, FileText, Printer } from "lucide-react";
+import { supabase } from "../../lib/supabase";
+import { recipePrintJob, sopPrintJob } from "../print/printJobs";
+import {
+  PRINT_CENTER_CATEGORIES,
+  executiveBriefPrintJob,
+  getCommercialSopTemplates,
+} from "../print/commercialPrintJobs";
+import PrintPreview from "../print/PrintPreview";
+import { useLiveCommercialData } from "../hooks/useLiveCommercialData";
+import { useExecutiveUnifiedExport } from "../hooks/useExecutiveUnifiedExport";
+import ExecutiveExportModal from "./ExecutiveExportModal";
+import { BRANCH_OPTIONS } from "../config/foodicsImportTypes";
+import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
+import "../styles/print-center.css";
+
+const ExportCenter = lazy(() => import("../exportCenter/ExportCenter"));
+
+const CATEGORY_ICONS = {
+  recipes: BookOpen,
+  checklists: ClipboardCheck,
+  reports: FileBarChart2,
+  management: FileText,
+};
+
+export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
+  const [category, setCategory] = useState("management");
+  const [activeJob, setActiveJob] = useState(null);
+  const [execModalOpen, setExecModalOpen] = useState(false);
+  const [recipes, setRecipes] = useState([]);
+  const [recipesStatus, setRecipesStatus] = useState("loading");
+
+  const { snapshot, loading: commercialLoading } = useLiveCommercialData({
+    branchId,
+    days: 30,
+    enabled: true,
+  });
+
+  const { busy, catalogItems, catalogLoading, loadUpsellCatalog, generatePdf } =
+    useExecutiveUnifiedExport({
+      dashboardRange: "30d",
+      menuSessions: snapshot?.menuRollup?.qrScans || 0,
+    });
+
+  useEffect(() => {
+    let active = true;
+    async function loadRecipes() {
+      if (!supabase) {
+        if (active) setRecipesStatus("unavailable");
+        return;
+      }
+      try {
+        const { data, error } = await supabase
+          .from("inventory_recipes")
+          .select("id,name,category,yield_quantity,yield_unit,portion_count,portion_size,portion_unit,is_active")
+          .eq("is_active", true)
+          .order("name", { ascending: true })
+          .limit(24);
+        if (!active) return;
+        if (error || !Array.isArray(data) || data.length === 0) {
+          setRecipes([]);
+          setRecipesStatus("unavailable");
+          return;
+        }
+        setRecipes(data);
+        setRecipesStatus("ready");
+      } catch {
+        if (active) {
+          setRecipes([]);
+          setRecipesStatus("unavailable");
+        }
+      }
+    }
+    loadRecipes();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const sopTemplates = getCommercialSopTemplates();
+
+  const openRecipePrint = (recipe) => {
+    const job = recipePrintJob(
+      [
+        {
+          name: recipe.name,
+          category: recipe.category || UNAVAILABLE_LABEL,
+          yieldQuantity: recipe.yield_quantity,
+          yieldUnit: recipe.yield_unit,
+          portionCount: recipe.portion_count,
+          portionSize: recipe.portion_size,
+          portionUnit: recipe.portion_unit,
+          operationallyActive: Boolean(recipe.is_active),
+          ingredients: [],
+          sourceDocument: "NAC Food Bible Catalog",
+        },
+      ],
+      branchId,
+    );
+    setActiveJob(job);
+  };
+
+  const openSopChecklistPrint = (templateId) => {
+    // Always pass null for run so Print Center prints clean operational checklists, never fictional rehearsals.
+    setActiveJob(sopPrintJob(templateId, null));
+  };
+
+  const openExecutiveBriefPrint = () => {
+    setActiveJob(executiveBriefPrintJob(snapshot, branchId));
+  };
+
+  const handleOpenUnifiedPdf = () => {
+    setExecModalOpen(true);
+    loadUpsellCatalog(branchId);
+  };
+
+  const handleGenerateUnifiedPdf = async (opts) => {
+    await generatePdf(opts);
+    setExecModalOpen(false);
+  };
+
+  return (
+    <section className="nac-print-center" data-testid="print-center-view" aria-label="Centralized Print Center">
+      <header className="nac-pc-header">
+        <div>
+          <p className="nac-pc-kicker">NAC Hospitality OS · Centralized Print Center</p>
+          <h1>Print &amp; Document Hub</h1>
+          <p className="nac-pc-sub">
+            Print-ready recipes, operational checklists, departmental reports, and executive documents from connected sources.
+          </p>
+        </div>
+      </header>
+
+      <nav className="nac-pc-tabs" role="tablist" aria-label="Print Center document categories">
+        {PRINT_CENTER_CATEGORIES.map((cat) => {
+          const Icon = CATEGORY_ICONS[cat.id] || Printer;
+          const active = category === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={"nac-pc-tab" + (active ? " is-active" : "")}
+              onClick={() => setCategory(cat.id)}
+              data-testid={"print-center-tab-" + cat.id}
+            >
+              <Icon size={15} aria-hidden="true" />
+              {cat.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* 1. Management Documents */}
+      {category === "management" ? (
+        <div className="nac-pc-grid" data-testid="print-center-section-management">
+          <article className="nac-pc-card">
+            <div>
+              <p className="nac-pc-card-kicker">Management Document · Live Connected Data</p>
+              <h3>Executive Commercial Brief</h3>
+              <p>
+                Structured print-ready brief covering Net Sales, Covers, Average Check, Cash-Up vs. Foodics variance,
+                top menu &amp; staff performers, and data availability. Missing financial lines display as{" "}
+                <strong>{UNAVAILABLE_LABEL}</strong>.
+              </p>
+            </div>
+            <div className="nac-pc-actions">
+              <button
+                type="button"
+                className="nac-pc-btn"
+                onClick={openExecutiveBriefPrint}
+                disabled={commercialLoading}
+                data-testid="print-executive-brief-btn"
+              >
+                <Printer size={14} /> Preview &amp; Print Brief
+              </button>
+            </div>
+          </article>
+
+          <article className="nac-pc-card">
+            <div>
+              <p className="nac-pc-card-kicker">Management PDF Engine · Reused</p>
+              <h3>Unified Executive PDF Report</h3>
+              <p>
+                Generates the full multi-section executive PDF (sales mix, review funnel, staff upsell focus, and branch
+                summary) via the existing executive PDF engine.
+              </p>
+            </div>
+            <div className="nac-pc-actions">
+              <button
+                type="button"
+                className="nac-pc-btn"
+                onClick={handleOpenUnifiedPdf}
+                disabled={busy}
+                data-testid="open-unified-pdf-btn"
+              >
+                <FileText size={14} /> Configure &amp; Export PDF
+              </button>
+            </div>
+          </article>
+        </div>
+      ) : null}
+
+      {/* 2. Recipes & Food Bible */}
+      {category === "recipes" ? (
+        <div data-testid="print-center-section-recipes">
+          <div className="nac-pc-grid">
+            <article className="nac-pc-card">
+              <div>
+                <p className="nac-pc-card-kicker">Food Bible · Full Recipe &amp; Drink Spec Engine</p>
+                <h3>Kitchen &amp; Bar Spec Sheets</h3>
+                <p>
+                  Uses the canonical <code>recipePrintJob</code> and <code>drinkPrintJob</code> print templates. Open Food
+                  Bible for full multi-recipe batch printing with ingredients, allergens, and plating notes.
+                </p>
+              </div>
+              <div className="nac-pc-actions">
+                {onNavigate ? (
+                  <button
+                    type="button"
+                    className="nac-pc-btn"
+                    onClick={() => onNavigate("food-bible")}
+                  >
+                    <BookOpen size={14} /> Open Food Bible
+                  </button>
+                ) : null}
+              </div>
+            </article>
+
+            {recipesStatus === "ready"
+              ? recipes.slice(0, 8).map((r) => (
+                  <article key={r.id} className="nac-pc-card">
+                    <div>
+                      <p className="nac-pc-card-kicker">{r.category || "Recipe"}</p>
+                      <h3>{r.name}</h3>
+                      <p>
+                        Yield: {r.yield_quantity != null ? r.yield_quantity + " " + (r.yield_unit || "") : UNAVAILABLE_LABEL}
+                        {" · "}
+                        Portions: {r.portion_count != null ? r.portion_count : UNAVAILABLE_LABEL}
+                      </p>
+                    </div>
+                    <div className="nac-pc-actions">
+                      <button
+                        type="button"
+                        className="nac-pc-btn nac-pc-btn--secondary"
+                        onClick={() => openRecipePrint(r)}
+                      >
+                        <Printer size={14} /> Print Spec
+                      </button>
+                    </div>
+                  </article>
+                ))
+              : (
+                  <article className="nac-pc-card">
+                    <div>
+                      <p className="nac-pc-card-kicker">Live Recipe Catalog</p>
+                      <h3>Quick Recipe Specs</h3>
+                      <p>
+                        {recipesStatus === "loading"
+                          ? "Loading active recipes from Food Bible…"
+                          : "Direct recipe catalog quick-list is " + UNAVAILABLE_LABEL + ". Use Food Bible for full recipe printing."}
+                      </p>
+                    </div>
+                  </article>
+                )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* 3. Operational Checklists & SOPs */}
+      {category === "checklists" ? (
+        <div className="nac-pc-grid" data-testid="print-center-section-checklists">
+          {sopTemplates.map((tpl) => (
+            <article key={tpl.id} className="nac-pc-card">
+              <div>
+                <p className="nac-pc-card-kicker">Operational Checklist · {tpl.version}</p>
+                <h3>{tpl.title}</h3>
+                <p>
+                  Source: {tpl.sourceFilename} · {tpl.groupCount} inspection areas. Prints as a clean, blank shift
+                  checklist ready for MOD walkthrough and sign-off.
+                </p>
+              </div>
+              <div className="nac-pc-actions">
+                <button
+                  type="button"
+                  className="nac-pc-btn"
+                  onClick={() => openSopChecklistPrint(tpl.id)}
+                  data-testid={"print-sop-" + tpl.id}
+                >
+                  <Printer size={14} /> Print Blank Checklist
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : null}
+
+      {/* 4. Operational Reports (Reuses ExportCenter, staffPerformancePdf & reviewSummaryPdfExport) */}
+      {category === "reports" ? (
+        <div className="nac-pc-embedded-reports" data-testid="print-center-section-reports">
+          <Suspense fallback={<p className="nac-pc-sub">Loading Operational Reports &amp; Export Center…</p>}>
+            <ExportCenter />
+          </Suspense>
+        </div>
+      ) : null}
+
+      {activeJob ? <PrintPreview job={activeJob} onClose={() => setActiveJob(null)} /> : null}
+
+      <ExecutiveExportModal
+        open={execModalOpen}
+        onCancel={() => setExecModalOpen(false)}
+        onGenerate={handleGenerateUnifiedPdf}
+        busy={busy}
+        dashboardRange="30d"
+        catalogItems={catalogItems}
+        catalogLoading={catalogLoading}
+        defaultBranch={branchId}
+        onBranchChange={loadUpsellCatalog}
+        branchOptions={BRANCH_OPTIONS}
+      />
+    </section>
+  );
+}

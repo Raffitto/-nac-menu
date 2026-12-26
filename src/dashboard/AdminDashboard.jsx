@@ -23,6 +23,7 @@ import {
   BookOpen,
   Package,
   FileDown,
+  Printer,
 } from "lucide-react";
 import useCollapsibleSidebar from "./hooks/useCollapsibleSidebar";
 import useKeepAliveNav from "./hooks/useKeepAliveNav";
@@ -79,6 +80,7 @@ const FoodBibleOsView = lazy(() => import("./views/FoodBibleOsView"));
 const InventoryApp = lazy(() => import("../inventory/InventoryApp"));
 const RestaurantSim = lazy(() => import("../restaurant/RestaurantSim"));
 const ExportCenter = lazy(() => import("./exportCenter/ExportCenter"));
+const PrintCenterView = lazy(() => import("./components/PrintCenterView"));
 const OperationalDashboard = lazy(() => import("./views/OperationalDashboard"));
 const LegacyOverviewPanel = lazy(() => import("./views/LegacyOverviewPanel"));
 
@@ -89,6 +91,7 @@ const VIEW_PREFETCHERS = {
   "food-bible": () => import("./views/FoodBibleOsView"),
   inventory: () => import("../inventory/InventoryApp"),
   branches: () => import("./views/BranchesView"),
+  "print-center": () => import("./components/PrintCenterView"),
   settings: () => import("./views/SettingsView"),
 };
 
@@ -97,6 +100,7 @@ const NAV_ICONS = {
   intelligence: Brain,
   reviews: Star,
   reports: FileDown,
+  "print-center": Printer,
   menu: UtensilsCrossed,
   restaurant: Utensils,
   "food-bible": BookOpen,
@@ -667,6 +671,18 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
                 <ExportCenter />
               ) : (
                 <AccessDeniedPanel message="Reports access is not enabled for your NAC OS role." />
+              )}
+            </Suspense>
+          </div>
+        ) : null}
+
+        {adminView === "print-center" ? (
+          <div className="admin-active-pane" data-testid="pane-print-center">
+            <Suspense fallback={<ViewFallback label="Opening Print Center…" />}>
+              {rbac.canAccessNav("print-center") ? (
+                <PrintCenterView branchId={filters?.branch || "khobar"} onNavigate={setAdminView} />
+              ) : (
+                <AccessDeniedPanel message="Print Center access is not enabled for your NAC OS role." />
               )}
             </Suspense>
           </div>

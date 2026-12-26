@@ -153,7 +153,7 @@ describe("NAC OS Restaurant navigation", () => {
     expect(local).toContain("restaurant");
     expect(local.indexOf("restaurant")).toBe(local.indexOf("menu") + 1);
     expect(NAV_ITEMS.map((item) => item.id)).toEqual([
-      "overview", "intelligence", "reviews", "reports", "menu", "food-bible", "inventory", "branches", "settings",
+      "overview", "intelligence", "reviews", "reports", "print-center", "menu", "food-bible", "inventory", "branches", "settings",
     ]);
     window.history.replaceState({}, "", "/?view=restaurant");
     expect(adminViewFromLocation()).toBe("overview");
