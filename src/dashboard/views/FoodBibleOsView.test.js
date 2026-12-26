@@ -77,4 +77,27 @@ describe("FoodBibleOsView", () => {
     fireEvent.change(screen.getByTestId("food-bible-menu-filter"), { target: { value: CATALOGUE_SCOPES.ARCHIVED } });
     expect(await screen.findByText("APPLE BIRCHER MUESLI")).toBeInTheDocument();
   });
+
+  test("enables read-only Food Bible Print in production for authorized branch readers without rehearsal mode", async () => {
+    renderOs();
+    expect(await screen.findByText("Big NAC")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Print recipe" }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId("food-bible-export-button"));
+    expect(screen.getByRole("button", { name: "Print / Export selected scope" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Print filtered recipes" })).toBeInTheDocument();
+  });
+
+  test("keeps Food Bible Print disabled for unauthenticated profiles", async () => {
+    render(
+      <PlatformFiltersProvider>
+        <RbacProvider session={null}>
+          <FoodBibleOsView />
+        </RbacProvider>
+      </PlatformFiltersProvider>,
+    );
+    expect(await screen.findByText("Big NAC")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Print recipe" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("food-bible-export-button"));
+    expect(screen.queryByRole("button", { name: "Print / Export selected scope" })).not.toBeInTheDocument();
+  });
 });

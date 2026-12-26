@@ -19,6 +19,7 @@ export function overlayMenuDraft(item, draft) {
 }
 
 export async function listMenuItemDrafts(branchId) {
+  if (!isStagingCatalogueMode()) return { data: [], error: null };
   const branch = normalizeBranchId(branchId);
   if (!branch || !supabase) return { data: [], error: null };
   const { data, error } = await supabase
@@ -29,20 +30,21 @@ export async function listMenuItemDrafts(branchId) {
 }
 
 export async function saveMenuItemDraft({ itemId, branchId, payload, allergenIds }) {
+  if (!isStagingCatalogueMode()) {
+    return { error: new Error("Menu item drafts are only enabled in staging catalogue mode.") };
+  }
   const branch = normalizeBranchId(branchId);
   if (!itemId || !branch) return { error: new Error("Draft needs an item and a branch.") };
   const targetError = stagingCatalogueWriteError();
   if (targetError) return { error: targetError };
-  if (isStagingCatalogueMode()) {
-    const { data: item, error: itemError } = await supabase
-      .from("menu_items")
-      .select("id, active, hidden_until")
-      .eq("id", itemId)
-      .maybeSingle();
-    if (itemError) return { error: itemError };
-    const refusal = stagingGuestVisibleWriteRefusal(item);
-    if (refusal) return { error: new Error(refusal) };
-  }
+  const { data: item, error: itemError } = await supabase
+    .from("menu_items")
+    .select("id, active, hidden_until")
+    .eq("id", itemId)
+    .maybeSingle();
+  if (itemError) return { error: itemError };
+  const refusal = stagingGuestVisibleWriteRefusal(item);
+  if (refusal) return { error: new Error(refusal) };
   const previous = await readMenuItemDraft(itemId);
   const clean = { ...(previous.data?.payload || {}) };
   for (const field of DRAFT_FIELDS) {
@@ -61,6 +63,7 @@ export async function saveMenuItemDraft({ itemId, branchId, payload, allergenIds
 }
 
 export async function readMenuItemDraft(itemId) {
+  if (!isStagingCatalogueMode()) return { data: null, error: null };
   if (!itemId || !supabase) return { data: null, error: null };
   const { data, error } = await supabase
     .from("menu_item_drafts")
@@ -68,4 +71,14 @@ export async function readMenuItemDraft(itemId) {
     .eq("item_id", itemId)
     .maybeSingle();
   return { data, error };
+}
+
+export async function deleteMenuItemDraft(itemId) {
+  if (!isStagingCatalogueMode()) return { error: null };
+  if (!itemId || !supabase) return { error: null };
+  const { error } = await supabase
+    .from("menu_item_drafts")
+    .delete()
+    .eq("item_id", itemId);
+  return { error };
 }

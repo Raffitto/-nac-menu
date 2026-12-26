@@ -122,14 +122,16 @@ describe("MenuManager production layout and loading contract", () => {
     expect(componentSource).toContain("They remain hidden until activated.");
   });
 
-  test("visibility changes stay in drafts until a confirmed publish", () => {
+  test("visibility changes use drafts in staging and direct visibility updates in production", () => {
     expect(componentSource).toContain("saveMenuItemDraft({");
+    expect(componentSource).toContain("isStagingCatalogueMode()");
     const visibilitySave = componentSource.slice(
       componentSource.indexOf("const handleSaveVisibility"),
       componentSource.indexOf("const handleDuplicateItem"),
     );
+    expect(visibilitySave).toContain("isStagingCatalogueMode()");
     expect(visibilitySave).toContain("saveMenuItemDraft");
-    expect(visibilitySave).not.toContain("applyMenuItemVisibility");
+    expect(visibilitySave).toContain("applyMenuItemVisibility");
     expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-editor-footer/);
   });
 
