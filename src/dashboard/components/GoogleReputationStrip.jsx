@@ -25,8 +25,8 @@ export default function GoogleReputationStrip({ title = "Google reputation (publ
           </div>
         ))}
       </div>
-      {!loading && error === "missing_api_key" && (
-        <p className="nac-google-rep-strip-hint">Set REACT_APP_GOOGLE_API_KEY to load public ratings.</p>
+      {!loading && error === "google_places_unconfigured" && (
+        <p className="nac-google-rep-strip-hint">Google Places live metrics are currently unavailable.</p>
       )}
     </section>
   );
