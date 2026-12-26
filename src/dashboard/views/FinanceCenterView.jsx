@@ -15,6 +15,7 @@ import {
   downloadPhase1Workbook,
   financePnlPrintJob,
 } from "../services/phase1ExportService";
+import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
 
 export default function FinanceCenterView({ branchId = "khobar" }) {
@@ -86,11 +87,11 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             Draft only. No ledger posting or period closing. Unmapped lines display as Unavailable.
           </p>
         </div>
-        <button type="button" onClick={reload}>Refresh Weekly Snapshot</button>
+        <button type="button" className="nac-pc-btn" onClick={reload}>Refresh Weekly Snapshot</button>
       </header>
 
-      {loading ? <p>Loading finance snapshot…</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {loading ? <p className="nac-p1-muted">Loading finance snapshot…</p> : null}
+      {error ? <p className="nac-p1-card" role="alert">{error}</p> : null}
 
       {financeDraft ? (
         <>
@@ -104,116 +105,128 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
           </article>
 
           <div className="nac-p1-actions">
-            <button type="button" onClick={() => setPrintJob(financePnlPrintJob(snapshot, financeDraft, recon))}>
+            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(financePnlPrintJob(snapshot, financeDraft, recon))}>
               Print / PDF P&amp;L
             </button>
-            <button type="button" onClick={exportPnl}>Export Excel (.xlsx)</button>
+            <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportPnl}>Export Excel (.xlsx)</button>
           </div>
 
-          {groups.map(([group, lines]) => {
-            const total = lines.find((l) => l.kind !== "line") || lines[lines.length - 1];
-            const open = Boolean(expanded[group]);
-            return (
-              <div key={group}>
-                <button
-                  type="button"
-                  className="nac-p1-group-toggle"
-                  aria-expanded={open}
-                  onClick={() => setExpanded((prev) => ({ ...prev, [group]: !prev[group] }))}
-                >
-                  {group} · {total.label} · {total.displayActual}
-                </button>
-                {open ? (
+          <article className="nac-p1-card nac-p1-section">
+            <h2>Official P&amp;L groups</h2>
+            {groups.map(([group, lines]) => {
+              const total = lines.find((l) => l.kind !== "line") || lines[lines.length - 1];
+              const open = Boolean(expanded[group]);
+              return (
+                <div key={group}>
+                  <button
+                    type="button"
+                    className="nac-p1-group-toggle"
+                    aria-expanded={open}
+                    onClick={() => setExpanded((prev) => ({ ...prev, [group]: !prev[group] }))}
+                  >
+                    {group} · {total.label} · {total.displayActual}
+                  </button>
+                  {open ? (
+                    <div className="nac-p1-table-wrap">
+                      <table className="nac-p1-table">
+                        <thead>
+                          <tr>
+                            <th>Row</th>
+                            <th>Label</th>
+                            <th>Sign</th>
+                            <th>MTD Actual</th>
+                            <th>MTD Budget</th>
+                            <th>YTD Actual</th>
+                            <th>YTD Budget</th>
+                            <th>Prior Year</th>
+                            <th>Mapping</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {lines.map((line) => (
+                            <tr key={line.row}>
+                              <td>{line.row}</td>
+                              <td>{line.label}</td>
+                              <td>{line.signConvention}</td>
+                              <td>{line.displayActual}</td>
+                              <td>{UNAVAILABLE_LABEL}</td>
+                              <td>{UNAVAILABLE_LABEL}</td>
+                              <td>{UNAVAILABLE_LABEL}</td>
+                              <td>{UNAVAILABLE_LABEL}</td>
+                              <td>{line.mappingStatus}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </article>
+
+          <article className="nac-p1-card nac-p1-section">
+            <h2>Cash-Up vs Foodics Reconciliation</h2>
+            <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
+            <label className="nac-p1-field">
+              Owner threshold % (blank = informational)
+              <input
+                className="nac-p1-input"
+                type="number"
+                value={threshold}
+                onChange={(e) => setThreshold(e.target.value)}
+                placeholder="Leave blank"
+                data-testid="recon-threshold-input"
+              />
+            </label>
+            {recon ? (
+              <div>
+                <p>Covered days: {recon.coveredDays}/{recon.expectedDays}</p>
+                <p>Signed delta: {recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</p>
+                <p>Abs variance: {recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</p>
+                <p>Status: {recon.status}</p>
+              </div>
+            ) : null}
+          </article>
+
+          <article className="nac-p1-card nac-p1-section">
+            <h2>Historical Income Statement validator</h2>
+            <p className="nac-p1-muted">Parsed locally in the browser. Nothing is uploaded or stored.</p>
+            <input className="nac-p1-input" type="file" accept=".xlsx" onChange={onFile} data-testid="pnl-validator-file" />
+            {validatorError ? <p role="alert">{validatorError}</p> : null}
+            {validator ? (
+              <div>
+                <p>
+                  Subtotal checks: {validator.verification.passed}/{validator.verification.checkCount} within tolerance.
+                  Reported totals are preserved.
+                </p>
+                <div className="nac-p1-table-wrap">
                   <table className="nac-p1-table">
                     <thead>
                       <tr>
+                        <th>Column</th>
                         <th>Row</th>
-                        <th>Label</th>
-                        <th>Sign</th>
-                        <th>MTD Actual</th>
-                        <th>MTD Budget</th>
-                        <th>YTD Actual</th>
-                        <th>YTD Budget</th>
-                        <th>Prior Year</th>
-                        <th>Mapping</th>
+                        <th>Reported</th>
+                        <th>Recomputed</th>
+                        <th>OK</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {lines.map((line) => (
-                        <tr key={line.row}>
-                          <td>{line.row}</td>
-                          <td>{line.label}</td>
-                          <td>{line.signConvention}</td>
-                          <td>{line.displayActual}</td>
-                          <td>{UNAVAILABLE_LABEL}</td>
-                          <td>{UNAVAILABLE_LABEL}</td>
-                          <td>{UNAVAILABLE_LABEL}</td>
-                          <td>{UNAVAILABLE_LABEL}</td>
-                          <td>{line.mappingStatus}</td>
+                      {validator.verification.checks.slice(0, 56).map((check, i) => (
+                        <tr key={i}>
+                          <td>{check.column}</td>
+                          <td>{check.row}</td>
+                          <td>{check.reportedMinor == null ? UNAVAILABLE_LABEL : check.reportedMinor}</td>
+                          <td>{check.recomputedMinor == null ? UNAVAILABLE_LABEL : check.recomputedMinor}</td>
+                          <td>{check.ok ? "Yes" : "Exception"}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                ) : null}
+                </div>
               </div>
-            );
-          })}
-
-          <h2>Cash-Up vs Foodics Reconciliation</h2>
-          <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
-          <label>
-            Owner threshold % (blank = informational)
-            <input
-              type="number"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-              placeholder="Leave blank"
-              data-testid="recon-threshold-input"
-            />
-          </label>
-          {recon ? (
-            <div className="nac-p1-card">
-              <p>Covered days: {recon.coveredDays}/{recon.expectedDays}</p>
-              <p>Signed delta: {recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</p>
-              <p>Abs variance: {recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</p>
-              <p>Status: {recon.status}</p>
-            </div>
-          ) : null}
-
-          <h2>Historical Income Statement validator</h2>
-          <p className="nac-p1-muted">Parsed locally in the browser. Nothing is uploaded or stored.</p>
-          <input type="file" accept=".xlsx" onChange={onFile} data-testid="pnl-validator-file" />
-          {validatorError ? <p role="alert">{validatorError}</p> : null}
-          {validator ? (
-            <div>
-              <p>
-                Subtotal checks: {validator.verification.passed}/{validator.verification.checkCount} within tolerance.
-                Reported totals are preserved.
-              </p>
-              <table className="nac-p1-table">
-                <thead>
-                  <tr>
-                    <th>Column</th>
-                    <th>Row</th>
-                    <th>Reported</th>
-                    <th>Recomputed</th>
-                    <th>OK</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {validator.verification.checks.slice(0, 56).map((check, i) => (
-                    <tr key={i}>
-                      <td>{check.column}</td>
-                      <td>{check.row}</td>
-                      <td>{check.reportedMinor == null ? UNAVAILABLE_LABEL : check.reportedMinor}</td>
-                      <td>{check.recomputedMinor == null ? UNAVAILABLE_LABEL : check.recomputedMinor}</td>
-                      <td>{check.ok ? "Yes" : "Exception"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+            ) : null}
+          </article>
         </>
       ) : null}
 

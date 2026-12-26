@@ -155,6 +155,116 @@ describe("phase1ExportService", () => {
     expect(transfer.getCell("F2").value).toBe("Transfer to");
   });
 
+  test("writes exact multi-day BOH and Bar cell values across Sunday-Saturday columns", async () => {
+    const movements = [
+      {
+        id: "boh-raw-sun",
+        ingredient_id: "raw-1",
+        movement_type: "disposal",
+        original_quantity: 5,
+        original_unit: "gram",
+        business_date: "2026-12-20",
+        reason_code: "spoilage",
+        metadata: { department: "BOH" },
+      },
+      {
+        id: "boh-raw-sat",
+        ingredient_id: "raw-1",
+        movement_type: "disposal",
+        original_quantity: 7,
+        original_unit: "gram",
+        business_date: "2026-12-26",
+        reason_code: "spoilage",
+        metadata: { department: "BOH" },
+      },
+      {
+        id: "boh-prep-transfer",
+        ingredient_id: "prep-1",
+        movement_type: "transfer_out",
+        original_quantity: 3,
+        original_unit: "millilitre",
+        business_date: "2026-12-22",
+        metadata: { department: "BOH", destination: "Riyadh Kitchen" },
+      },
+      {
+        id: "boh-staff",
+        ingredient_id: "raw-1",
+        movement_type: "staff_meal",
+        original_quantity: 2,
+        original_unit: "gram",
+        unit_cost: 1.5,
+        business_date: "2026-12-23",
+        metadata: { department: "BOH" },
+      },
+      {
+        id: "bar-product",
+        ingredient_id: "prep-1",
+        movement_type: "disposal",
+        original_quantity: 4,
+        original_unit: "Pcs",
+        business_date: "2026-12-21",
+        reason_code: "breakage",
+        metadata: { department: "BAR", item_class: "finished" },
+      },
+      {
+        id: "bar-raw-transfer",
+        ingredient_id: "raw-1",
+        movement_type: "transfer_out",
+        original_quantity: 9,
+        original_unit: "gram",
+        business_date: "2026-12-24",
+        metadata: { department: "BAR", destination: "Jeddah Bar" },
+      },
+    ];
+    const snap = snapshot(movements);
+
+    const boh = await reopen(await buildBohWeeklyWorkbook(snap));
+    const raw = boh.getWorksheet("BOH Raw Materials - Waste");
+    expect(raw.getCell("A3").value).toBe("Tomato");
+    expect(raw.getCell("B3").value).toBe("RM-1");
+    expect(raw.getCell("C3").value).toBe("gram");
+    expect(formulaOf(raw.getCell("D3"))).toBe("SUM(E3:K3)");
+    expect(raw.getCell("E3").value).toBe(5);
+    expect(raw.getCell("F3").value).toBeNull();
+    expect(raw.getCell("K3").value).toBe(7);
+    expect(raw.getCell("L3").value).toBe("spoilage");
+
+    const bohTransfer = boh.getWorksheet("BOH Production - Transfer");
+    expect(bohTransfer.getCell("A3").value).toBe("Sauce");
+    expect(bohTransfer.getCell("B3").value).toBe("");
+    expect(bohTransfer.getCell("C3").value).toBe("millilitre");
+    expect(formulaOf(bohTransfer.getCell("D3"))).toBe("SUM(E3:R3)");
+    expect(bohTransfer.getCell("I3").value).toBe(3);
+    expect(bohTransfer.getCell("J3").value).toBe("Riyadh Kitchen");
+    expect(bohTransfer.getCell("E3").value).toBeNull();
+
+    const staff = boh.getWorksheet("Staff Food");
+    expect(staff.getCell("A2").value).toBe("Tomato");
+    expect(staff.getCell("B2").value).toBe("RM-1");
+    expect(staff.getCell("C2").value).toBe(1.5);
+    expect(staff.getCell("D2").value).toBe(2);
+    expect(formulaOf(staff.getCell("E2"))).toBe("D2*C2");
+    expect(staff.getCell("A3").value).toBe("Total");
+    expect(formulaOf(staff.getCell("E3"))).toBe("SUM(E2:E2)");
+
+    const bar = await reopen(await buildBarWeeklyWorkbook(snap));
+    const products = bar.getWorksheet("BAR Products-waste");
+    expect(products.getCell("A3").value).toBe("Sauce");
+    expect(products.getCell("B3").value).toBe("");
+    expect(formulaOf(products.getCell("C3"))).toBe("SUM(D3:J3)");
+    expect(products.getCell("E3").value).toBe(4);
+    expect(products.getCell("D3").value).toBeNull();
+    expect(products.getCell("K3").value).toBe("breakage");
+
+    const barTransfer = bar.getWorksheet("Raw Materials-Transfer");
+    expect(barTransfer.getCell("A3").value).toBe("Tomato");
+    expect(barTransfer.getCell("B3").value).toBe("RM-1");
+    expect(barTransfer.getCell("C3").value).toBe("gram");
+    expect(formulaOf(barTransfer.getCell("D3"))).toBe("SUM(E3:R3)");
+    expect(barTransfer.getCell("M3").value).toBe(9);
+    expect(barTransfer.getCell("N3").value).toBe("Jeddah Bar");
+  });
+
   test("roundtrips Finance P&L workbook with 128 official lines plus reconciliation", async () => {
     const buffer = await buildFinancePnlWorkbook(snapshot());
     const workbook = await reopen(buffer);

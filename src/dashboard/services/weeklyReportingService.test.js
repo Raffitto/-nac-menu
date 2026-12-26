@@ -81,6 +81,58 @@ describe("weeklyReportingService", () => {
     expect(metric.netSalesMinor).toBe(toHalalas(80) + toHalalas(100) * 6);
   });
 
+  test("aggregates the exact Dec 20-26 commerce_orders week into minor units and weighted averages", () => {
+    const dates = WEEK_DATES;
+    const orders = [];
+    let remainingOrders = 751;
+    let remainingCovers = 1608;
+    let remainingSales = 128421;
+    let remainingDiscount = 69;
+    dates.forEach((date, dayIdx) => {
+      const daysLeft = dates.length - dayIdx;
+      const dayOrders = dayIdx === dates.length - 1 ? remainingOrders : Math.floor(751 / 7) + (dayIdx < 751 % 7 ? 1 : 0);
+      for (let i = 0; i < dayOrders; i += 1) {
+        const last = remainingOrders === 1;
+        const covers = last ? remainingCovers : Math.floor(remainingCovers / remainingOrders);
+        const netSales = last ? remainingSales : Number((remainingSales / remainingOrders).toFixed(2));
+        const discount = last ? remainingDiscount : Number((remainingDiscount / remainingOrders).toFixed(2));
+        orders.push(order(date, {
+          id: date + "-" + i,
+          covers,
+          net_sales: netSales,
+          discount,
+        }));
+        remainingOrders -= 1;
+        remainingCovers -= covers;
+        remainingSales = Number((remainingSales - netSales).toFixed(2));
+        remainingDiscount = Number((remainingDiscount - discount).toFixed(2));
+      }
+      void daysLeft;
+    });
+
+    expect(orders).toHaveLength(751);
+    const metric = aggregateOrdersForPeriod(orders, dates);
+    expect(metric.orders).toBe(751);
+    expect(metric.guests).toBe(1608);
+    expect(metric.netSalesMinor).toBe(12842100);
+    expect(metric.discountMinor).toBe(6900);
+    expect(metric.avgGuestMinor).toBe(7986);
+    expect(metric.avgCheckMinor).toBe(17100);
+    expect(metric.coverage.label).toBe("7/7 days covered");
+    expect(metric.coverage.complete).toBe(true);
+
+    const snapshot = buildWeeklySnapshotFromSources({
+      branchId: "khobar",
+      weekEnding: "2026-12-26",
+      sources: { orders },
+    });
+    expect(snapshot.commercial.week.netSalesMinor).toBe(12842100);
+    expect(snapshot.commercial.week.avgGuestMinor).toBe(7986);
+    expect(snapshot.commercial.week.avgCheckMinor).toBe(17100);
+    expect(snapshot.commercial.week.coverage.available).toBe(7);
+    expect(snapshot.commercial.week.coverage.expected).toBe(7);
+  });
+
   test("maps Feb 29 to Feb 28 for matched prior-year dates", () => {
     expect(matchedPriorYearDate("2024-02-29")).toBe("2023-02-28");
     expect(matchedPriorYearDate("2026-12-26")).toBe("2025-12-26");

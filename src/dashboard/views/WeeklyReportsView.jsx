@@ -20,6 +20,7 @@ import {
   downloadPhase1Workbook,
   weeklyManagementPrintJob,
 } from "../services/phase1ExportService";
+import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
 
 function metricDisplay(metric, field, { money = false } = {}) {
@@ -109,7 +110,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
         <div className="nac-p1-controls">
           <label>
             Branch
-            <select value={branch} onChange={(e) => setBranch(e.target.value)} data-testid="weekly-branch-select">
+            <select className="nac-p1-input" value={branch} onChange={(e) => setBranch(e.target.value)} data-testid="weekly-branch-select">
               {(branches.length ? branches : ["khobar"]).map((id) => (
                 <option key={id} value={id}>{id}</option>
               ))}
@@ -118,6 +119,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
           <label>
             Week ending (Saturday)
             <input
+              className="nac-p1-input"
               type="date"
               value={weekEnding}
               onChange={(e) => setWeekEnding(e.target.value)}
@@ -130,21 +132,21 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
         </div>
       </header>
 
-      {loading ? <p>Loading weekly snapshot…</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {loading ? <p className="nac-p1-muted">Loading weekly snapshot…</p> : null}
+      {error ? <p className="nac-p1-card" role="alert">{error}</p> : null}
 
       {snapshot ? (
         <>
           <div className="nac-p1-actions">
-            <button type="button" onClick={() => setPrintJob(weeklyManagementPrintJob(snapshot))}>Print / PDF Weekly Management</button>
-            <button type="button" onClick={exportWeekly}>Export Excel (.xlsx)</button>
-            <button type="button" onClick={() => setPrintJob(bohWeeklyPrintJob(snapshot))}>Print / PDF BOH Weekly Report</button>
-            <button type="button" onClick={exportBoh}>Download BOH Excel</button>
-            <button type="button" onClick={() => setPrintJob(barWeeklyPrintJob(snapshot))}>Print / PDF Bar Weekly Report</button>
-            <button type="button" onClick={exportBar}>Download Bar Excel</button>
-            <button type="button" onClick={exportBoth}>Generate Both Workbooks (BOH + Bar)</button>
+            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(weeklyManagementPrintJob(snapshot))}>Print / PDF Weekly Management</button>
+            <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportWeekly}>Export Excel (.xlsx)</button>
+            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(bohWeeklyPrintJob(snapshot))}>Print / PDF BOH Weekly Report</button>
+            <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportBoh}>Download BOH Excel</button>
+            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(barWeeklyPrintJob(snapshot))}>Print / PDF Bar Weekly Report</button>
+            <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportBar}>Download Bar Excel</button>
+            <button type="button" className="nac-pc-btn" onClick={exportBoth}>Generate Both Workbooks (BOH + Bar)</button>
           </div>
-          {exportStatus ? <p role="status">{exportStatus}</p> : null}
+          {exportStatus ? <p className="nac-p1-muted" role="status">{exportStatus}</p> : null}
 
           <div className="nac-p1-grid">
             <article className="nac-p1-card">
@@ -177,38 +179,46 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             </p>
           ) : null}
 
-          <h2>Departmental packs</h2>
-          <p className="nac-p1-muted">{snapshot.departmental.notice}</p>
-          <div className="nac-p1-actions">
-            {deptIds.map((id) => (
-              <button key={id} type="button" onClick={() => setPrintJob(departmentalPrintJob(snapshot, id))}>
-                Print {snapshot.departmental[id].title}
-              </button>
-            ))}
-          </div>
+          <article className="nac-p1-card nac-p1-section">
+            <h2>Departmental packs</h2>
+            <p className="nac-p1-muted">{snapshot.departmental.notice}</p>
+            <div className="nac-p1-actions">
+              {deptIds.map((id) => (
+                <button key={id} type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={() => setPrintJob(departmentalPrintJob(snapshot, id))}>
+                  Print {snapshot.departmental[id].title}
+                </button>
+              ))}
+            </div>
+          </article>
 
-          <h2>John's Weekly Department Workbooks</h2>
-          <p>Week Start: Sunday · {snapshot.stock.weekStart} · previous completed Sunday–Saturday period</p>
-          <p>{snapshot.stock.coverageLabel}</p>
-          <p>BOH sheets: 6 · Bar sheets: 5 · Unmapped departments stay in exceptions.</p>
+          <article className="nac-p1-card nac-p1-section">
+            <h2>John's Weekly Department Workbooks</h2>
+            <p>Week Start: Sunday · {snapshot.stock.weekStart} · previous completed Sunday–Saturday period</p>
+            <p>{snapshot.stock.coverageLabel}</p>
+            <p>BOH sheets: 6 · Bar sheets: 5 · Unmapped departments stay in exceptions.</p>
+          </article>
 
-          <h2>Unmapped / external feeds</h2>
-          <ul>
-            {snapshot.unmappedFeeds.map((feed) => (
-              <li key={feed.id}>{feed.label}: {feed.status}</li>
-            ))}
-          </ul>
-
-          <h2>Exceptions</h2>
-          {snapshot.exceptions.length ? (
+          <article className="nac-p1-card nac-p1-section">
+            <h2>Unmapped / external feeds</h2>
             <ul>
-              {snapshot.exceptions.map((ex, i) => (
-                <li key={i}>{ex.type}: {JSON.stringify(ex)}</li>
+              {snapshot.unmappedFeeds.map((feed) => (
+                <li key={feed.id}>{feed.label}: {feed.status}</li>
               ))}
             </ul>
-          ) : (
-            <p>No exceptions recorded.</p>
-          )}
+          </article>
+
+          <article className="nac-p1-card nac-p1-section">
+            <h2>Exceptions</h2>
+            {snapshot.exceptions.length ? (
+              <ul>
+                {snapshot.exceptions.map((ex, i) => (
+                  <li key={i}>{ex.type}: {JSON.stringify(ex)}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>No exceptions recorded.</p>
+            )}
+          </article>
         </>
       ) : null}
 
