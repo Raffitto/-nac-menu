@@ -37,7 +37,7 @@ export async function fetchWeeklyDashboardIngestionAudit(supabase, { branchId = 
 
   if (fileIds.length) {
     const { data: facts } = await supabase
-      .from("ask_nac_vault_structured_facts")
+      .from("ask_nac_structured_facts")
       .select("metric_key, dimensions, metric_value, period_start, period_end, file_id")
       .in("file_id", fileIds)
       .in("metric_key", ["executive_summary_line", "operational_commentary_line", "total_sales", "guest_count"])

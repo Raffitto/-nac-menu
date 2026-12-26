@@ -1,3 +1,4 @@
+import "../staff.css";
 import React, { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 import NacAnalyticsSignIn from "../dashboard/components/NacAnalyticsSignIn";
@@ -8,6 +9,9 @@ import ManagerReceivingView from "./ManagerReceivingView";
 import IngredientMasterView from "./IngredientMasterView";
 import FoodBibleView from "./FoodBibleView";
 import InventoryTruthView from "./InventoryTruthView";
+import RecipeReviewWorkspace from "./review/RecipeReviewWorkspace";
+import IngredientVerificationWorkspace from "./review/IngredientVerificationWorkspace";
+import RecipeVersionWorkspace from "./review/RecipeVersionWorkspace";
 import {
   INVENTORY_BRANCHES,
   INVENTORY_TABS,
@@ -102,6 +106,12 @@ export default function InventoryApp({ embedded = false }) {
         <IngredientMasterView branchId={branchId} />
       ) : activeTab === "truth" ? (
         <InventoryTruthView branchId={branchId} />
+      ) : activeTab === "recipe-review" ? (
+        <RecipeReviewWorkspace branchId={branchId} />
+      ) : activeTab === "ingredient-verification" ? (
+        <IngredientVerificationWorkspace branchId={branchId} />
+      ) : activeTab === "recipe-versions" ? (
+        <RecipeVersionWorkspace branchId={branchId} />
       ) : (
         <FoodBibleView
           branchId={branchId}

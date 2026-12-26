@@ -702,16 +702,16 @@ async function extractText(download: { buffer: ArrayBuffer; extension: string; f
   }
 
   if (extension === "xlsx" || extension === "xls" || extension === "xlsm") {
-    const XLSX = await import("npm:xlsx@0.18.5");
-    const workbook = XLSX.read(download.buffer, { type: "array" });
-    const sections = workbook.SheetNames.filter((sheetName: string) => !/^template$/i.test(sheetName)).map((sheetName: string) => {
-      const sheet = workbook.Sheets[sheetName];
-      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }) as unknown[][];
+    const { readExcelMatrices } = await import("./excelMatrix.ts");
+    const sections = (await readExcelMatrices(new Uint8Array(download.buffer)))
+      .filter((sheet) => !/^template$/i.test(sheet.name))
+      .map((sheet) => {
+      const matrix = sheet.matrix;
       const text = matrix
         .map((row) => (Array.isArray(row) ? row.map(String).filter(Boolean).join(" | ") : ""))
         .filter(Boolean)
         .join("\n");
-      return { label: sheetName, text };
+      return { label: sheet.name, text };
     });
     return {
       text: sections.map((section) => `[${section.label}]\n${section.text}`).join("\n\n"),
@@ -721,33 +721,41 @@ async function extractText(download: { buffer: ArrayBuffer; extension: string; f
   }
 
   if (extension === "docx") {
-    const mammoth = await import("npm:mammoth@1.12.0");
-    // Deno npm mammoth accepts Node-style { buffer: Uint8Array }. { arrayBuffer } alone
-    // can throw "Could not find file in options" and stall Logbook catch-up.
+    const loaded = await import("npm:jszip@3.10.1");
+    const JSZip = loaded.default || loaded;
     const bytes = download.buffer instanceof ArrayBuffer
       ? new Uint8Array(download.buffer)
       : new Uint8Array(download.buffer as ArrayBufferLike);
-    let result: { value?: string; messages?: Array<{ message?: string }> };
-    try {
-      result = await mammoth.extractRawText({ buffer: bytes });
-    } catch (err) {
-      const message = String((err as Error)?.message || err);
-      if (!/Could not find file in options/i.test(message)) throw err;
-      result = await mammoth.extractRawText({ arrayBuffer: bytes.buffer });
+    const zip = await JSZip.loadAsync(bytes);
+    const document = zip.file("word/document.xml");
+    if (!document) throw new Error("docx_missing_document");
+    const xml = await document.async("string");
+    if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("docx_entities_refused");
+    const lines: string[] = [];
+    for (const paragraph of xml.split(/<\/w:p>/i)) {
+      const parts: string[] = [];
+      const pattern = /<w:t[^>]*>([^<]*)<\/w:t>/gi;
+      let match = pattern.exec(paragraph);
+      while (match) {
+        parts.push(match[1]);
+        match = pattern.exec(paragraph);
+      }
+      if (parts.length) lines.push(parts.join(""));
     }
+    const text = lines.join("\n").trim();
     return {
-      text: String(result.value || ""),
-      sections: [{ label: "Document text", text: String(result.value || "") }],
-      warnings: (result.messages || []).map((m: { message?: string }) => m.message).filter(Boolean).slice(0, 3),
+      text,
+      sections: [{ label: "Document text", text }],
+      warnings: ["DOCX converted to plain text — table layout may be approximate."],
     };
   }
 
   if (extension === "pdf") {
-    const pdfjs = await import("npm:pdfjs-dist@3.11.174/legacy/build/pdf.js");
-    if (pdfjs.GlobalWorkerOptions) pdfjs.GlobalWorkerOptions.workerSrc = "";
+    const pdfjs = await import("npm:pdfjs-dist@4.10.38/legacy/build/pdf.mjs");
     const task = pdfjs.getDocument({
       data: new Uint8Array(download.buffer),
       disableFontFace: true,
+      disableWorker: true,
       isEvalSupported: false,
       useSystemFonts: true,
     });
@@ -1036,12 +1044,9 @@ async function insertMonthlyLogbookWorkbook(
   if (!download?.buffer) {
     throw new Error("Monthly Logbook workbook parse failed — workbook buffer missing. Existing facts preserved.");
   }
-  const XLSX = await import("npm:xlsx@0.18.5");
-  const workbook = XLSX.read(new Uint8Array(download.buffer), {
-    type: "array",
-    cellFormula: true,
-    bookVBA: false,
-  });
+  // bookVBA: false — ExcelJS reads values and formulas. It does not execute workbook macros.
+  const { readExcelWorkbookModel } = await import("./excelMatrix.ts");
+  const workbook = await readExcelWorkbookModel(new Uint8Array(download.buffer));
   const dates = (workbook.SheetNames || [])
     .map((name: string) => parseWorksheetBusinessDate(name))
     .filter(Boolean);

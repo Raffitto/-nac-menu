@@ -13,7 +13,7 @@ const STEPS = [
   },
   {
     title: "When you're finished, check the status bar at the top.",
-    body: "Most changes update the guest menu when you save. If it shows unpublished changes, press Publish.",
+    body: "Save draft keeps edits private. Review changes before publishing. Live availability is a separate action.",
   },
 ];
 

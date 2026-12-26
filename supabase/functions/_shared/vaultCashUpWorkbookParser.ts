@@ -399,12 +399,8 @@ export function parseCashUpWorkbookMatrices(matrices: unknown[][][]): CashUpWork
 }
 
 export async function parseCashUpWorkbookFromXlsxBuffer(buffer: ArrayBuffer): Promise<CashUpWorkbookParseResult> {
-  const XLSX = await import("npm:xlsx@0.18.5");
-  const workbook = XLSX.read(buffer, { type: "array" });
-  const matrices = workbook.SheetNames.map((sheetName: string) => {
-    const sheet = workbook.Sheets[sheetName];
-    return XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }) as unknown[][];
-  });
+  const { readExcelMatrices } = await import("./excelMatrix.ts");
+  const matrices = (await readExcelMatrices(new Uint8Array(buffer))).map((sheet) => sheet.matrix);
   return parseCashUpWorkbookMatrices(matrices);
 }
 

@@ -2,6 +2,10 @@
  * Lightweight Google Review Tracking coverage for Reports readiness.
  * Staff rows stay on the download path.
  */
+import { isMissingRpcFunctionError } from "../../intelligence/askNac/vault/vaultCashUpRangeRpc";
+
+export const REVIEW_TRACKING_RPC_UNAVAILABLE_NOTICE =
+  "Google review tracking coverage is not enabled on this staging schema; report readiness reflects available sources only.";
 
 export function reviewDatesFromCoverageRpc(payload) {
   const raw = payload?.dates;
@@ -21,11 +25,47 @@ export async function fetchReviewTrackingCoverage(supabase, { branch, from, to }
       p_end_date: to,
     });
     if (error) {
-      return { reviewDates: [], error: error.message || String(error), rpc: null };
+      if (isMissingRpcFunctionError(error, "get_google_review_tracking_coverage")) {
+        return {
+          reviewDates: [],
+          error: null,
+          rpc: null,
+          rpcUnavailable: true,
+          notice: REVIEW_TRACKING_RPC_UNAVAILABLE_NOTICE,
+        };
+      }
+      return {
+        reviewDates: [],
+        error: error.message || String(error),
+        rpc: null,
+        rpcUnavailable: false,
+        notice: null,
+      };
     }
     const reviewDates = reviewDatesFromCoverageRpc(data);
-    return { reviewDates, error: null, rpc: data };
+    return {
+      reviewDates,
+      error: null,
+      rpc: data,
+      rpcUnavailable: false,
+      notice: null,
+    };
   } catch (err) {
-    return { reviewDates: [], error: err?.message || String(err), rpc: null };
+    if (isMissingRpcFunctionError(err, "get_google_review_tracking_coverage")) {
+      return {
+        reviewDates: [],
+        error: null,
+        rpc: null,
+        rpcUnavailable: true,
+        notice: REVIEW_TRACKING_RPC_UNAVAILABLE_NOTICE,
+      };
+    }
+    return {
+      reviewDates: [],
+      error: err?.message || String(err),
+      rpc: null,
+      rpcUnavailable: false,
+      notice: null,
+    };
   }
 }

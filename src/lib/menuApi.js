@@ -1,4 +1,11 @@
 import { supabase } from "./supabase";
+import {
+  applyStagingDraftItemWrite,
+  isStagingCatalogueMode,
+  stagingCatalogueWriteError,
+  stagingGuestVisibleWriteRefusal,
+  stagingPublishRefusal,
+} from "./stagingCatalogueGuard";
 import { BREAKFAST_ICON_EN, BREAKFAST_ICON_AR } from "./menuPresentation";
 import { filterPublicMenuData } from "./menuVisibility";
 import { mapGuestMenuHighlightFields } from "./guestMenuFeatured";
@@ -307,6 +314,16 @@ export function verifyGuestMenuExpectation(menu, expected = null) {
   return { ok: true };
 }
 
+async function refuseStagingCatalogueWrite(itemId = null) {
+  const targetError = stagingCatalogueWriteError();
+  if (targetError) return targetError;
+  if (!isStagingCatalogueMode() || !itemId) return null;
+  const current = await selectMenuItemById(itemId);
+  if (current.error) return current.error;
+  const refusal = stagingGuestVisibleWriteRefusal(current.data);
+  return refusal ? new Error(refusal) : null;
+}
+
 /**
  * Publish the current branch snapshot, fetch the same live payload guests use,
  * verify the expected change, then mark the immutable publication live.
@@ -318,6 +335,8 @@ export async function publishAndVerifyMenuBranch({
   idempotencyKey,
   onStage,
 }) {
+  const publishRefusal = stagingPublishRefusal();
+  if (publishRefusal) return { data: null, error: new Error(publishRefusal) };
   await requireMenuEditorAuth();
   const stage = (value) => onStage?.(value);
   stage(MENU_PUBLISH_STAGES.DATABASE_UPDATED);
@@ -515,8 +534,15 @@ async function mutateMenuItemById(id, payload, operation) {
     return { data: null, error };
   }
 
+  const stagingError = await refuseStagingCatalogueWrite(id);
+  if (stagingError) {
+    logMenuDbError(`${operation}MenuItem`, { table: "menu_items", itemId: id, payload }, stagingError);
+    return { data: null, error: stagingError };
+  }
+
+  const nextPayload = operation === "update" ? applyStagingDraftItemWrite(payload) : payload;
   let query = supabase.from("menu_items");
-  if (operation === "update") query = query.update(payload);
+  if (operation === "update") query = query.update(nextPayload);
   else if (operation === "delete") query = query.delete();
 
   const { data, error: queryError } = await query.eq("id", id).select("*").maybeSingle();
@@ -914,7 +940,9 @@ export async function updateMenuItem(id, updates) {
 
 export async function createMenuItem(item, allergenCodes = [], addonSlugs = []) {
   await requireMenuEditorAuth();
-  const payload = sanitizeMenuItemPayload(item);
+  const stagingError = await refuseStagingCatalogueWrite();
+  if (stagingError) return { data: null, error: stagingError };
+  const payload = applyStagingDraftItemWrite(sanitizeMenuItemPayload(item));
   logMenuMutation("createMenuItem request", payload, null);
   const { data: newItem, error } = await supabase
     .from("menu_items")
@@ -963,7 +991,9 @@ export async function createMenuItem(item, allergenCodes = [], addonSlugs = []) 
 }
 
 async function insertMenuItemRow(payload) {
-  const row = sanitizeMenuItemPayload(payload);
+  const stagingError = await refuseStagingCatalogueWrite();
+  if (stagingError) return { data: null, error: stagingError };
+  const row = applyStagingDraftItemWrite(sanitizeMenuItemPayload(payload));
   const { data, error } = await supabase.from("menu_items").insert(row).select().single();
   return { data, error };
 }
@@ -1362,6 +1392,10 @@ export async function reorderSections(updates) {
 
 export async function reorderItems(updates) {
   await requireMenuEditorAuth();
+  for (const { id } of updates) {
+    const stagingError = await refuseStagingCatalogueWrite(id);
+    if (stagingError) return { data: null, error: stagingError };
+  }
   const results = await Promise.all(
     updates.map(({ id, sort_order }) =>
       supabase.from("menu_items").update({ sort_order }).eq("id", id),
@@ -1639,6 +1673,8 @@ export function getImageUrl(path) {
 
 export async function duplicateMenuItem(id) {
   await requireMenuEditorAuth();
+  const stagingError = await refuseStagingCatalogueWrite(id);
+  if (stagingError) return { data: null, error: stagingError };
   const { data: original, error: fetchErr } = await supabase
     .from("menu_items")
     .select("*")
@@ -1648,13 +1684,13 @@ export async function duplicateMenuItem(id) {
   if (fetchErr || !original) return { data: null, error: fetchErr || new Error("Item not found") };
 
   const { id: _id, created_at: _ca, slug: _slug, placement_group_id: _pg, ...rest } = original;
-  const clone = {
+  const clone = applyStagingDraftItemWrite({
     ...rest,
     name_en: `${rest.name_en} (Copy)`,
     name_ar: `${rest.name_ar} (نسخة)`,
     sort_order: (rest.sort_order || 0) + 1,
     placement_group_id: null,
-  };
+  });
 
   const { data: newItem, error: insertErr } = await supabase
     .from("menu_items")
@@ -1694,6 +1730,10 @@ export async function duplicateMenuItem(id) {
 
 export async function bulkPriceUpdate(itemIds, percentageIncrease) {
   await requireMenuEditorAuth();
+  for (const id of itemIds) {
+    const stagingError = await refuseStagingCatalogueWrite(id);
+    if (stagingError) return { data: null, error: stagingError };
+  }
   const { data: items, error: fetchErr } = await supabase
     .from("menu_items")
     .select("id, price")

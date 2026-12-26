@@ -1,0 +1,18 @@
+-- Repo-only notes for restaurant_set_table_hold.
+-- Not applied to staging or production by this change.
+-- The original function body is not in this repository. It lives in the external
+-- restaurant persistence migrations, which are not available here.
+-- Original permissions, return value, branch checks, grants, and hold-clearing
+-- behavior could not be confirmed. This file does not replace that function and
+-- is not safe to apply.
+-- The live database function itself stays unguarded until the original body is
+-- inspected and a reviewed migration is applied separately.
+-- The local server path in server.mjs checks open sessions, joined open sessions,
+-- and booked, arrived, or seated reservations before calling
+-- restaurant_set_table_hold. Clearing a hold stays allowed on that path.
+
+-- Intended extra checks, to be merged into the original function only after that
+-- original body is confirmed:
+--   refuse a non-empty hold when the table has its own open session, a joined
+--   open session, or a booked, arrived, or seated reservation.
+--   keep the original permission, branch, return, grant, and clear-hold behavior.

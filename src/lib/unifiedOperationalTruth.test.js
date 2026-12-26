@@ -36,13 +36,14 @@ describe("unifiedOperationalTruth", () => {
     expect(allSessionIdsWithEvents).toBe(224);
   });
 
-  it("enforces item_opens <= category_opens <= qr_scans", () => {
+  it("does not clamp a later funnel stage below an earlier one", () => {
     const { funnel } = reconcileSessionCounts({
       total_sessions: 100,
       funnel: { qr_scans: 50, category_opens: 80, item_opens: 90 },
     });
-    expect(funnel.item_opens).toBeLessThanOrEqual(funnel.category_opens);
-    expect(funnel.category_opens).toBeLessThanOrEqual(funnel.qr_scans);
+    expect(funnel.item_opens).toBe(90);
+    expect(funnel.category_opens).toBe(80);
+    expect(funnel.qr_scans).toBe(50);
   });
 
   it("uses canonical visibility formula", () => {

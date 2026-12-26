@@ -195,4 +195,51 @@ describe("FoodBibleView", () => {
     expect(screen.queryByTestId("open-recipe-editor-menu-1")).not.toBeInTheDocument();
     expect(screen.getByTestId("food-bible-result-count")).toHaveTextContent("Read-only access");
   });
+
+  test("displays Unavailable instead of 0% for Recipe coverage and Cost coverage when total items is 0", async () => {
+    fetchFoodBibleOverview.mockResolvedValue({
+      summary: {
+        totalMenuItems: 0,
+        liveKitchenItems: 0,
+        complete: 0,
+        inProgress: 0,
+        incomplete: 0,
+        missing: 0,
+        needsAttention: 0,
+        mapped: 0,
+        coveragePct: 0,
+        fullyCosted: 0,
+        partiallyCosted: 0,
+        uncosted: 0,
+        costCoveragePct: 0,
+      },
+      rows: [],
+      recipes: [],
+      ingredients: [],
+      hasActiveIngredients: false,
+      detailsDeferred: true,
+    });
+
+    render(<FoodBibleView branchId="khobar" />);
+    await waitFor(() => {
+      expect(screen.getByTestId("food-bible-metric-coverage")).toHaveTextContent("Unavailable");
+      expect(screen.getByTestId("food-bible-metric-cost-coverage")).toHaveTextContent("Unavailable");
+    });
+    expect(screen.getByTestId("food-bible-metric-coverage")).not.toHaveTextContent("0%");
+    expect(screen.getByTestId("food-bible-metric-cost-coverage")).not.toHaveTextContent("0%");
+  });
+
+  test("displays Unavailable instead of 0% when Food Bible source data fails to load", async () => {
+    fetchFoodBibleOverview.mockRejectedValue(new Error("column inventory_recipe_versions.updated_at does not exist"));
+
+    render(<FoodBibleView branchId="khobar" />);
+    await waitFor(() => {
+      expect(screen.getByTestId("food-bible-metric-coverage")).toHaveTextContent("Unavailable");
+      expect(screen.getByTestId("food-bible-metric-cost-coverage")).toHaveTextContent("Unavailable");
+    });
+    expect(screen.getByTestId("food-bible-metric-total")).toHaveTextContent("—");
+    expect(screen.getByTestId("food-bible-metric-costed")).toHaveTextContent("—");
+    expect(screen.getByTestId("food-bible-metric-coverage")).not.toHaveTextContent("0%");
+    expect(screen.getByTestId("food-bible-metric-cost-coverage")).not.toHaveTextContent("0%");
+  });
 });

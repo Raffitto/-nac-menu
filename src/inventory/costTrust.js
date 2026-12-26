@@ -26,9 +26,13 @@ export const COST_TRUST_LABELS = Object.freeze({
 });
 
 export function isTrustedProductCost(productCost) {
+  const raw = productCost?.costPerSoldPortion;
+  if (raw == null || raw === "" || typeof raw === "boolean" || typeof raw === "object") return false;
+  const amount = Number(raw);
   return productCost?.costTrustStatus === COST_TRUST.TRUSTED
     && productCost?.profitabilityAvailable === true
-    && Number.isFinite(Number(productCost?.costPerSoldPortion));
+    && Number.isFinite(amount)
+    && amount >= 0;
 }
 
 export function gateMenuEngineeringClassification(item, classification) {
@@ -47,7 +51,7 @@ export function gateMenuEngineeringClassification(item, classification) {
 }
 
 export function formatSar(value) {
-  if (value == null || value === "") return "Unavailable";
+  if (value == null || value === "" || typeof value === "boolean" || typeof value === "object") return "Unavailable";
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "Unavailable";
   return `SAR ${amount.toFixed(2)}`;

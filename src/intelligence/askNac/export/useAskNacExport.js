@@ -58,7 +58,7 @@ export function useAskNacExport({ question, response, filters = {}, onStatus }) 
               notify("Weekly dashboard XLSX unavailable.");
               return;
             }
-            exportWeeklyDashboardXlsx(response.weeklyDashboardPackage);
+            await exportWeeklyDashboardXlsx(response.weeklyDashboardPackage);
             notify("Weekly dashboard XLSX downloaded.");
             break;
           case EXPORT_FORMATS.PDF:

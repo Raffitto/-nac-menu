@@ -6,6 +6,7 @@ import {
   canAccessIntelligenceTab,
   canAccessReviewsTab,
   allowedBranchIds,
+  isBranchAllowed,
   resolveEffectiveBranch,
   filterRowsByBranchScope,
   buildBranchFilterOptions,
@@ -163,6 +164,37 @@ describe("NAC OS RBAC", () => {
       expect(resolveEffectiveBranch(resolveRbacProfile(mockSession("fady@nac.com")), "khobar")).toBe(
         "khobar",
       );
+    });
+  });
+
+  describe("staging owner", () => {
+    const previous = process.env.REACT_APP_NAC_STAGING;
+    beforeEach(() => {
+      process.env.REACT_APP_NAC_STAGING = "1";
+    });
+    afterEach(() => {
+      if (previous === undefined) delete process.env.REACT_APP_NAC_STAGING;
+      else process.env.REACT_APP_NAC_STAGING = previous;
+    });
+
+    test("uses a database role assignment for Khobar, Laysen Valley, and Jeddah", () => {
+      const profile = resolveRbacProfile(mockSession("raffiazarian3@gmail.com"), {
+        role: RBAC_ROLES.BRANCH_GM,
+        branchIds: ["khobar", "riyadh", "jeddah"],
+      });
+      expect(profile.unmapped).toBeUndefined();
+      expect(profile.role).toBe(RBAC_ROLES.BRANCH_GM);
+      expect(profile.allBranches).toBe(false);
+      expect(allowedBranchIds(profile)).toEqual(["khobar", "riyadh", "jeddah"]);
+      expect(resolveEffectiveBranch(profile, "jeddah")).toBe("jeddah");
+      expect(resolveEffectiveBranch(profile, "hettin")).toBe("khobar");
+      expect(isBranchAllowed(profile, "hettin")).toBe(false);
+    });
+
+    test("stays unmapped without a database assignment", () => {
+      const profile = resolveRbacProfile(mockSession("raffiazarian3@gmail.com"));
+      expect(profile.unmapped).toBe(true);
+      expect(allowedBranchIds(profile)).toEqual([]);
     });
   });
 

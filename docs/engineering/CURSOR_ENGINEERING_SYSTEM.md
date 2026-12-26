@@ -17,6 +17,7 @@ Do not paste skill bodies into always-on rules.
 - `nac-os.mdc` — production stability, live-data, RBAC, Company Knowledge, Ask NAC
 - `nac-deploy-budget.mdc` — local first, one deploy max
 - `nac-lifecycle.mdc` — understand → inspect → plan → implement → verify → one deploy
+- `nac-navigation.mdc` — read `docs/engineering/REPOSITORY_MAP.md`, then search with ripgrep
 
 ## Skills
 

@@ -95,18 +95,18 @@ export default function DataHealthPanel() {
     try {
       const [cash, reviews, foodics, snaps] = await Promise.allSettled([
         supabase.from("ask_nac_structured_facts").select("period_end").eq("report_type", "cash_up").order("period_end", { ascending: false }).limit(1),
-        supabase.from("google_review_tracking_entries").select("business_date").order("business_date", { ascending: false }).limit(1),
-        supabase.from("foodics_import_batches").select("period_end,created_at,import_type").order("created_at", { ascending: false }).limit(3),
+        supabase.from("google_review_tracking_entries").select("review_date").order("review_date", { ascending: false }).limit(1),
+        supabase.from("foodics_import_batches").select("period_end,uploaded_at,import_type").order("uploaded_at", { ascending: false }).limit(3),
         supabase.from("google_review_snapshots").select("snapshot_date,branch_id").order("snapshot_date", { ascending: false }).limit(6),
       ]);
       const cashDate = cash.status === "fulfilled" ? cash.value.data?.[0]?.period_end : null;
-      const reviewDate = reviews.status === "fulfilled" ? reviews.value.data?.[0]?.business_date : null;
+      const reviewDate = reviews.status === "fulfilled" ? reviews.value.data?.[0]?.review_date : null;
       const foodicsLatest = foodics.status === "fulfilled" ? foodics.value.data?.[0] : null;
       const snapDate = snaps.status === "fulfilled" ? snaps.value.data?.[0]?.snapshot_date : null;
       setRows([
         { label: "Sales / Cash Up current?", value: freshnessLabel(cashDate), status: statusFromDate(cashDate) },
         { label: "Review tracking current?", value: freshnessLabel(reviewDate), status: statusFromDate(reviewDate) },
-        { label: "Foodics import current?", value: foodicsLatest ? freshnessLabel(foodicsLatest.period_end || foodicsLatest.created_at) : "Unavailable", status: foodicsLatest ? statusFromDate(foodicsLatest.period_end || foodicsLatest.created_at, 10) : "unavailable" },
+        { label: "Foodics import current?", value: foodicsLatest ? freshnessLabel(foodicsLatest.period_end || foodicsLatest.uploaded_at) : "Unavailable", status: foodicsLatest ? statusFromDate(foodicsLatest.period_end || foodicsLatest.uploaded_at, 10) : "unavailable" },
         { label: "Google snapshots current?", value: freshnessLabel(snapDate), status: statusFromDate(snapDate) },
       ]);
       setIntegrity(await loadIntegrityPayload());

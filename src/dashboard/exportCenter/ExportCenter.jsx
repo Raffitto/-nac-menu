@@ -27,6 +27,13 @@ function StatusRow({ item, from, to, onUpload }) {
       <div className="export-center-status" data-testid={`export-status-${item.id}`}>
         {item.status === "ready" ? (
           <p className="export-center-status-line">✓ Cash Up — Ready</p>
+        ) : item.status === "unavailable" ? (
+          <div>
+            <p className="export-center-status-line">Unavailable: Cash Up</p>
+            <p className="export-center-foodics-path">
+              {item.notice || "Vault cash-up data unavailable on this staging schema — missing financial data is not shown as zero."}
+            </p>
+          </div>
         ) : item.status === "partial" ? (
           <div>
             <p className="export-center-status-line">⚠ Cash Up — Partial</p>
@@ -100,6 +107,7 @@ export default function ExportCenter() {
   const [coverage, setCoverage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [statusNote, setStatusNote] = useState("");
   const readinessGen = useRef(0);
   const [payload, setPayload] = useState({
     cashFacts: [],
@@ -160,6 +168,11 @@ export default function ExportCenter() {
 
       const { coverage: next, cashUp, reviewCoverage, timings } = packed;
       const cashDates = cashUp?.cashUpDates || next?.cashUp?.present || [];
+      const notices = [
+        cashUp?.rpcUnavailable && cashUp?.notice ? cashUp.notice : null,
+        reviewCoverage?.rpcUnavailable && reviewCoverage?.notice ? reviewCoverage.notice : null,
+      ].filter(Boolean);
+      setStatusNote(notices.join(" "));
       if (cashUp?.error && !cashDates.length) {
         setError(`Cash Up coverage query failed: ${cashUp.error}`);
       }
@@ -311,13 +324,13 @@ export default function ExportCenter() {
     if (cashUpDownloadable(coverage) && pack.cashFacts.length) {
       files.push({
         name: `${folder}/NAC_${scopedBranch}_Cash_Up_${from}_to_${to}.xlsx`,
-        data: new Uint8Array(buildCashUpWorkbookBuffer(pack.cashFacts, { from, to, branch: scopedBranch })),
+        data: new Uint8Array(await buildCashUpWorkbookBuffer(pack.cashFacts, { from, to, branch: scopedBranch })),
       });
     }
     if (pack.reviewEntries.length) {
       files.push({
         name: `${folder}/NAC_${scopedBranch}_Review_Tracking_${from}_to_${to}.xlsx`,
-        data: new Uint8Array(buildReviewTrackingWorkbookBuffer(pack.reviewEntries, { from, to, branch: scopedBranch })),
+        data: new Uint8Array(await buildReviewTrackingWorkbookBuffer(pack.reviewEntries, { from, to, branch: scopedBranch })),
       });
     }
     if (staffPerformanceReady(coverage)) {
@@ -384,7 +397,7 @@ export default function ExportCenter() {
           <>
             <StatusRow item={coverage.cashUp} from={from} to={to} />
             <div className="export-center-status" data-testid="export-status-reviews">
-              <p className={`export-center-status-line ${coverage.reviews.complete ? "" : "export-center-review-warning"}`}>
+              <p className={`export-center-status-line ${coverage.reviews.complete || coverage.reviews.status === "unavailable" ? "" : "export-center-review-warning"}`}>
                 {coverage.reviews.message}
               </p>
               {coverage.reviews.detail ? (
@@ -397,6 +410,7 @@ export default function ExportCenter() {
         ) : null}
       </section>
 
+      {statusNote ? <p className="export-center-status-note" role="status">{statusNote}</p> : null}
       {error ? <p className="export-center-error" role="alert">{error}</p> : null}
 
       <div className="export-center-actions">

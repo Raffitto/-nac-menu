@@ -82,7 +82,11 @@ export async function fetchReportsReadiness(supabase, { from, to, branch, rbacPr
 
   const acc = {
     cashUpDates: [],
+    cashUpUnavailable: false,
+    cashUpNotice: null,
     reviewDates: [],
+    reviewUnavailable: false,
+    reviewNotice: null,
     creatorBatches: [],
     productByCreatorBatches: [],
   };
@@ -95,10 +99,14 @@ export async function fetchReportsReadiness(supabase, { from, to, branch, rbacPr
 
   cashP.then((cashUp) => {
     acc.cashUpDates = cashUp.cashUpDates || [];
+    acc.cashUpUnavailable = Boolean(cashUp.rpcUnavailable);
+    acc.cashUpNotice = cashUp.notice || null;
     paint();
   }).catch(() => {});
   reviewP.then((reviewCoverage) => {
     acc.reviewDates = reviewCoverage.reviewDates || [];
+    acc.reviewUnavailable = Boolean(reviewCoverage.rpcUnavailable);
+    acc.reviewNotice = reviewCoverage.notice || null;
     paint();
   }).catch(() => {});
   foodicsP.then((foodics) => {
@@ -118,7 +126,11 @@ export async function fetchReportsReadiness(supabase, { from, to, branch, rbacPr
   });
 
   acc.cashUpDates = cashUp.cashUpDates || [];
+  acc.cashUpUnavailable = Boolean(cashUp.rpcUnavailable);
+  acc.cashUpNotice = cashUp.notice || null;
   acc.reviewDates = reviewCoverage.reviewDates || [];
+  acc.reviewUnavailable = Boolean(reviewCoverage.rpcUnavailable);
+  acc.reviewNotice = reviewCoverage.notice || null;
   acc.creatorBatches = foodics.creatorBatches || [];
   acc.productByCreatorBatches = foodics.productBatches || [];
   const coverage = paint();

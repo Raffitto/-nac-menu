@@ -2,15 +2,16 @@
 /** Targeted Black Angus + Peppercorn Sauce source repair. Does not re-ingest the Food Bible. */
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 import { parseFoodBiblePdfExtract, sourceIngredientKey } from "../src/inventory/foodBibleSourceCardParser.js";
 import { normalizeText } from "../src/inventory/inventoryIntelligence.js";
 
-const require = createRequire(import.meta.url);
-const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
-pdfjs.GlobalWorkerOptions.workerSrc = require.resolve("pdfjs-dist/legacy/build/pdf.worker.js");
+let pdfjsPromise;
+function loadPdfjs() {
+  pdfjsPromise ||= import("pdfjs-dist/legacy/build/pdf.mjs");
+  return pdfjsPromise;
+}
 const PDF = "/Users/raffiazarian/Desktop/Work/Nac/Nac menu updated 20 aug 2026/Black Angus, black peppercorn.pdf";
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 
@@ -26,7 +27,8 @@ function loadEnv() {
 
 async function extractPdf(file) {
   const data = new Uint8Array(fs.readFileSync(file));
-  const doc = await pdfjs.getDocument({ data, verbosity: 0 }).promise;
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({ data, verbosity: 0, disableWorker: true, isEvalSupported: false }).promise;
   const pages = [];
   for (let page = 1; page <= doc.numPages; page += 1) {
     const pdfPage = await doc.getPage(page);

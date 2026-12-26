@@ -1,0 +1,26 @@
+import React from "react";
+import {render,screen,fireEvent} from "@testing-library/react";
+import SopReviewPanel from "./SopReviewPanel";
+test("blank template, fictional failed item with issue, printable selected run, no grooming assessment",()=>{
+ render(<SopReviewPanel/>);
+ fireEvent.click(screen.getByText("Operational SOPs"));
+ fireEvent.click(screen.getByRole("button",{name:"Print / Export blank checklist"}));
+ expect(screen.getByRole("dialog")).toHaveTextContent("INACTIVE SOURCE REVIEW TEMPLATE");
+ fireEvent.click(screen.getByRole("button",{name:"Close"}));
+ fireEvent.click(screen.getByRole("button",{name:"Start fictional rehearsal"}));
+ expect(screen.getByRole("button",{name:"Simulate MOD sign-off"})).toBeDisabled();
+ fireEvent.click(screen.getByRole("button",{name:"Fail Entry, faults and main power"}));
+ fireEvent.click(screen.getByRole("button",{name:"Record fictional failure"}));
+ expect(screen.getByRole("alert")).toHaveTextContent("Failed item requires action");
+ fireEvent.change(screen.getByLabelText("Action"),{target:{value:"Synthetic repair"}});
+ fireEvent.change(screen.getByLabelText("Due time (AST)"),{target:{value:"11:50"}});
+ fireEvent.click(screen.getByRole("button",{name:"Record fictional failure"}));
+ expect(screen.getByRole("status")).toHaveTextContent("1 fail");
+ fireEvent.click(screen.getByRole("button",{name:"Print rehearsal results"}));
+ expect(screen.getByRole("dialog")).toHaveTextContent("Synthetic repair");
+ expect(screen.getByRole("dialog")).toHaveTextContent("NOT A REAL SHIFT OR SIGN-OFF");
+ fireEvent.click(screen.getByRole("button",{name:"Close"}));
+ fireEvent.change(screen.getByLabelText("SOP"),{target:{value:"grooming"}});
+ expect(screen.queryByRole("button",{name:"Start fictional rehearsal"})).not.toBeInTheDocument();
+ expect(screen.getByText(/Uniform standards remain reference only/)).toBeInTheDocument();
+});

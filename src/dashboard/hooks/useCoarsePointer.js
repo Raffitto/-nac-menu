@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 
-/** True when the primary pointer is coarse (touch / stylus tablets). */
-export default function useCoarsePointer() {
+/** True for coarse primary pointers; compact phone-width layouts can opt in as well. */
+export default function useCoarsePointer(includeCompactLayout = false) {
+  const query = includeCompactLayout ? "(pointer: coarse), (max-width: 768px)" : "(pointer: coarse)";
   const [coarse, setCoarse] = useState(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return false;
     }
-    return window.matchMedia("(pointer: coarse)").matches;
+    return window.matchMedia(query).matches;
   });
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return undefined;
     }
-    const mq = window.matchMedia("(pointer: coarse)");
+    const mq = window.matchMedia(query);
     const onChange = () => setCoarse(mq.matches);
     onChange();
     if (typeof mq.addEventListener === "function") {
@@ -22,7 +23,7 @@ export default function useCoarsePointer() {
     }
     mq.addListener(onChange);
     return () => mq.removeListener(onChange);
-  }, []);
+  }, [query]);
 
   return coarse;
 }

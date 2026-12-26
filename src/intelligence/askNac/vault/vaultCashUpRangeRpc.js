@@ -60,6 +60,18 @@ export function mapRpcAggregationRow(row = {}) {
   };
 }
 
+export function isMissingRpcFunctionError(error, fnName = "get_vault_cash_up_range_aggregate") {
+  const code = String(error?.code || "").toUpperCase();
+  const status = Number(error?.status || error?.statusCode || 0);
+  const message = String(error?.message || error || "").toLowerCase();
+  if (code === "PGRST202" || code === "42883" || status === 404) return true;
+  const missingMsg = message.includes("could not find the function")
+    || (message.includes("function") && message.includes("does not exist"))
+    || (message.includes("schema cache") && message.includes("function"));
+  if (!missingMsg) return false;
+  return !fnName || message.includes(fnName.toLowerCase()) || message.includes("get_vault_cash_up");
+}
+
 export async function fetchCashUpRangeAggregationViaRpc(
   supabase,
   { branch, startDate, endDate, includeDailyBreakdown = false } = {},
@@ -71,7 +83,14 @@ export async function fetchCashUpRangeAggregationViaRpc(
     p_include_daily_breakdown: Boolean(includeDailyBreakdown),
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    const err = new Error(error.message || "get_vault_cash_up_range_aggregate failed");
+    if (error.code) err.code = error.code;
+    if (error.status) err.status = error.status;
+    if (error.statusCode) err.statusCode = error.statusCode;
+    if (error.details) err.details = error.details;
+    throw err;
+  }
   return mapRpcAggregationRow(data || {});
 }
 

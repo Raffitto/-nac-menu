@@ -36,6 +36,8 @@ import {
   guestMenuStatusLabel,
   recipeTypeLabel,
 } from "./foodBible";
+import PrintPreview from "../dashboard/print/PrintPreview";
+import {recipePrintJob} from "../dashboard/print/printJobs";
 import FoodBibleCard from "./FoodBibleCard";
 import { formatSar } from "./costTrust";
 import { popCardTarget } from "./foodBibleCardNav";
@@ -61,6 +63,7 @@ export default function FoodBibleView({
   branchId,
   onOpenIngredients,
   initialTarget = null,
+  enablePrint = false,
   onInitialTargetHandled,
 }) {
   const [overview, setOverview] = useState(null);
@@ -77,6 +80,10 @@ export default function FoodBibleView({
   const [costAsOf, setCostAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [downloadBusy, setDownloadBusy] = useState("");
+  const [printJob,setPrintJob] = useState(null);
+  const printScopeRef=useRef(null);
+  printScopeRef.current={branchId,enablePrint};
+  useEffect(()=>{setPrintJob(null);},[branchId,enablePrint]);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportType, setExportType] = useState("recipe_book");
   const [exportScope, setExportScope] = useState("selected");
@@ -176,12 +183,33 @@ export default function FoodBibleView({
     missing: 0,
     needsAttention: 0,
     mapped: 0,
-    coveragePct: 0,
+    coveragePct: null,
     fullyCosted: 0,
     partiallyCosted: 0,
     uncosted: 0,
-    costCoveragePct: 0,
+    costCoveragePct: null,
   };
+  const sourceUnavailable = !loading && (Boolean(error) || !overview);
+  const liveKitchenTotal = Number(summary.liveKitchenItems ?? summary.totalMenuItems ?? 0);
+  const recipeCoverageUnavailable = sourceUnavailable
+    || liveKitchenTotal <= 0
+    || summary.coveragePct == null
+    || !Number.isFinite(Number(summary.coveragePct));
+  const costCoverageUnavailable = sourceUnavailable
+    || liveKitchenTotal <= 0
+    || summary.costCoveragePct == null
+    || !Number.isFinite(Number(summary.costCoveragePct));
+  const countMetric = (value) => (loading && !overview ? "…" : sourceUnavailable ? "—" : value);
+  const recipeCoverageLabel = loading && !overview
+    ? "…"
+    : recipeCoverageUnavailable
+      ? "Unavailable"
+      : `${summary.coveragePct}%`;
+  const costCoverageLabel = loading && !overview
+    ? "…"
+    : costCoverageUnavailable
+      ? "Unavailable"
+      : `${summary.costCoveragePct}%`;
 
   const editorTarget = editorStack[editorStack.length - 1] || null;
 
@@ -343,6 +371,19 @@ export default function FoodBibleView({
     }
   };
 
+  const preparePrint = async (roots) => {
+    if(!enablePrint || downloadBusy)return;
+    if(!roots.length){setError("Select at least one documented recipe.");return;}
+    const requested=printScopeRef.current;
+    setDownloadBusy("print");
+    try{
+      const snapshots=await snapshotTreeForRoots(roots);
+      if(!printScopeRef.current.enablePrint || printScopeRef.current.branchId!==requested.branchId)return;
+      setPrintJob({branchId:requested.branchId,job:recipePrintJob(snapshots,requested.branchId)});
+      setExportOpen(false);
+    }catch(err){setError(friendlyRecipeError(err,"Could not prepare recipe print preview."));}
+    finally{setDownloadBusy("");}
+  };
   const handleDownloadSelected = async () => runExport({ mode: exportType, scope: "selected", busyKey: "selected" });
   const handleDownloadFoodBible = async () => runExport({ mode: "food_bible", scope: "book", busyKey: "bible" });
 
@@ -395,50 +436,50 @@ export default function FoodBibleView({
 
       <div className="inv-fb-summary">
         <article data-testid="food-bible-metric-total">
-          <strong>{summary.liveKitchenItems ?? summary.totalMenuItems}</strong>
+          <strong>{countMetric(summary.liveKitchenItems ?? summary.totalMenuItems)}</strong>
           <span>Live kitchen items</span>
         </article>
         <article data-testid="food-bible-metric-mapped">
-          <strong>{summary.mapped}</strong>
+          <strong>{countMetric(summary.mapped)}</strong>
           <span>Mapped</span>
         </article>
         <article data-testid="food-bible-metric-complete">
-          <strong>{summary.complete}</strong>
+          <strong>{countMetric(summary.complete)}</strong>
           <span>Recipe complete</span>
         </article>
         <article data-testid="food-bible-metric-progress">
-          <strong>{summary.needsAttention ?? summary.incomplete ?? summary.inProgress}</strong>
+          <strong>{countMetric(summary.needsAttention ?? summary.incomplete ?? summary.inProgress)}</strong>
           <span>Needs attention</span>
         </article>
         <article data-testid="food-bible-metric-missing">
-          <strong>{summary.missing}</strong>
+          <strong>{countMetric(summary.missing)}</strong>
           <span>Missing recipe</span>
         </article>
         <article data-testid="food-bible-metric-review">
-          <strong>{summary.needsReview || 0}</strong>
+          <strong>{countMetric(summary.needsReview || 0)}</strong>
           <span>Needs review / link</span>
         </article>
         <article data-testid="food-bible-metric-coverage">
-          <strong>{summary.coveragePct}%</strong>
+          <strong>{recipeCoverageLabel}</strong>
           <span>Recipe coverage</span>
         </article>
       </div>
 
       <div className="inv-fb-summary" data-testid="food-bible-cost-health">
         <article data-testid="food-bible-metric-costed">
-          <strong>{summary.fullyCosted || 0}</strong>
+          <strong>{countMetric(summary.fullyCosted || 0)}</strong>
           <span>Fully costed</span>
         </article>
         <article>
-          <strong>{summary.partiallyCosted || 0}</strong>
+          <strong>{countMetric(summary.partiallyCosted || 0)}</strong>
           <span>Partially costed</span>
         </article>
         <article>
-          <strong>{summary.uncosted ?? summary.liveKitchenItems ?? 0}</strong>
+          <strong>{countMetric(summary.uncosted ?? summary.liveKitchenItems ?? 0)}</strong>
           <span>Uncosted / missing cost</span>
         </article>
-        <article>
-          <strong>{summary.costCoveragePct || 0}%</strong>
+        <article data-testid="food-bible-metric-cost-coverage">
+          <strong>{costCoverageLabel}</strong>
           <span>Cost coverage</span>
         </article>
       </div>
@@ -532,6 +573,8 @@ export default function FoodBibleView({
               >
                 {downloadBusy ? "Preparing…" : "Download"}
               </button>
+              {enablePrint&&<button type="button" className="inv-button inv-button--secondary" disabled={Boolean(downloadBusy)} onClick={()=>preparePrint(exportScope==="book"?rootsForScope("book"):rootsForScope(exportScope))}>Print / Export selected scope</button>}
+              {enablePrint&&<button type="button" className="inv-button inv-button--ghost" disabled={Boolean(downloadBusy)} onClick={()=>preparePrint(filtered.filter(row=>row.recipeId))}>Print filtered recipes</button>}
               <button type="button" className="inv-button inv-button--ghost" data-testid="download-selected-recipes-button" onClick={handleDownloadSelected}>Download selected</button>
               <button type="button" className="inv-button inv-button--ghost" data-testid="download-food-bible-button" onClick={handleDownloadFoodBible}>Download Food Bible</button>
             </div>
@@ -549,6 +592,7 @@ export default function FoodBibleView({
         ) : null}
       </div>
 
+      {enablePrint&&printJob?.branchId===branchId&&<PrintPreview job={printJob.job} onClose={()=>setPrintJob(null)}/>}
       <p className="inv-ingredients-count" data-testid="food-bible-result-count">
         {loading ? "Loading Food Bible…" : `${filtered.length} item${filtered.length === 1 ? "" : "s"}`}
         {!loading && !canEdit ? " · Read-only access" : ""}
@@ -678,6 +722,7 @@ export default function FoodBibleView({
                           Download PDF
                         </button>
                       ) : null}
+                      {enablePrint&&row.recipeId?<button type="button" className="inv-button inv-button--ghost inv-ingredients-edit" disabled={Boolean(downloadBusy)} onClick={()=>preparePrint([row])}>Print recipe</button>:null}
                       {canEdit ? (
                         <button
                           type="button"

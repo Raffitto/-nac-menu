@@ -22,6 +22,11 @@ import {
 import { fetchMenuCatalogueForBranch } from "./menuApi";
 import { mustForkNewDraft, validateRecipeVersionForActivation } from "../inventory/truth/recipeActivation";
 import {
+  isMissingColumnError,
+  isMissingRelationError,
+  normalizeLegacyRecipeRow,
+} from "../inventory/truth/readers";
+import {
   invoiceCaptureError,
   storageObjectAlreadyExists,
 } from "../inventory/procurement/captureFailure";
@@ -30,7 +35,9 @@ const FOOD_BIBLE_CATEGORY_SELECT = "id,name_en,name_ar,sort_order,branch_id";
 const FOOD_BIBLE_SECTION_SELECT = "id,category_id,name_en,name_ar,sort_order,branch_id";
 const FOOD_BIBLE_ITEM_SELECT = "id,section_id,name_en,name_ar,sort_order,active,sold_out,hidden_until,placement_group_id,branch_id";
 const FOOD_BIBLE_RECIPE_SELECT = "id,name,normalized_name,name_en,name_ar,internal_name,recipe_type,menu_item_id,placement_group_id,branch_id,output_quantity,output_unit,portion_count,portion_size,portion_unit,hero_image_path,active,updated_at,updated_by,created_at";
+const FOOD_BIBLE_RECIPE_SELECT_LEGACY = "id,name,normalized_name,recipe_type,menu_item_id,branch_id,output_quantity,output_unit,active,updated_at,created_at";
 const FOOD_BIBLE_VERSION_SELECT = "id,recipe_id,version_number,status,updated_at,effective_from,effective_to,approved_by";
+const FOOD_BIBLE_VERSION_SELECT_LEGACY = "id,recipe_id,version_number,status,effective_from,effective_to,approved_by,created_at";
 const FOOD_BIBLE_INGREDIENT_SELECT = "id,canonical_name,active,base_inventory_unit,category,branch_id,scope";
 
 const foodBibleOverviewCache = new Map();
@@ -777,26 +784,35 @@ async function fetchRecipeVersions(recipeIds) {
 
 async function fetchRecipeLines(versionIds) {
   if (!versionIds.length) return [];
-  return unwrap(
-    requireClient()
-      .from("inventory_recipe_version_lines")
-      .select("*")
-      .in("recipe_version_id", versionIds)
-      .order("sort_order"),
-    "Fetch recipe lines",
-  );
+  const { data, error } = await requireClient()
+    .from("inventory_recipe_version_lines")
+    .select("*")
+    .in("recipe_version_id", versionIds)
+    .order("sort_order");
+  if (!error) return data;
+  if (isMissingColumnError(error)) {
+    return unwrap(
+      requireClient()
+        .from("inventory_recipe_version_lines")
+        .select("*")
+        .in("recipe_version_id", versionIds)
+        .order("id"),
+      "Fetch recipe lines",
+    );
+  }
+  throw new Error(`Fetch recipe lines: ${error.message}`);
 }
 
 async function fetchRecipeStages(versionIds) {
   if (!versionIds.length) return [];
-  return unwrap(
-    requireClient()
-      .from("inventory_recipe_stages")
-      .select("*")
-      .in("recipe_version_id", versionIds)
-      .order("sort_order"),
-    "Fetch recipe stages",
-  );
+  const { data, error } = await requireClient()
+    .from("inventory_recipe_stages")
+    .select("*")
+    .in("recipe_version_id", versionIds)
+    .order("sort_order");
+  if (!error) return data;
+  if (isMissingRelationError(error) || isMissingColumnError(error)) return [];
+  throw new Error(`Fetch recipe stages: ${error.message}`);
 }
 
 export function pickWorkingVersion(versions, recipeId) {
@@ -881,15 +897,24 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
       itemSelect: FOOD_BIBLE_ITEM_SELECT,
     })),
     mark("recipes", async () => {
-      const rows = await unwrap(
-        requireClient()
-          .from("inventory_recipes")
-          .select(FOOD_BIBLE_RECIPE_SELECT)
-          .or(`branch_id.is.null,branch_id.eq.${branchId}`)
-          .order("name"),
-        "Fetch recipes",
-      );
-      return rows.map(mapRecipeRow);
+      const { data, error } = await requireClient()
+        .from("inventory_recipes")
+        .select(FOOD_BIBLE_RECIPE_SELECT)
+        .or(`branch_id.is.null,branch_id.eq.${branchId}`)
+        .order("name");
+      if (!error) return (data || []).map(mapRecipeRow);
+      if (isMissingColumnError(error)) {
+        const legacyRows = await unwrap(
+          requireClient()
+            .from("inventory_recipes")
+            .select(FOOD_BIBLE_RECIPE_SELECT_LEGACY)
+            .or(`branch_id.is.null,branch_id.eq.${branchId}`)
+            .order("name"),
+          "Fetch recipes",
+        );
+        return (legacyRows || []).map((row) => mapRecipeRow(normalizeLegacyRecipeRow(row)));
+      }
+      throw new Error(`Fetch recipes: ${error.message}`);
     }),
     mark("ingredients", async () => {
       const rows = await unwrap(
@@ -902,13 +927,27 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
       );
       return rows.map(mapIngredientRow);
     }),
-    mark("versions", () => unwrap(
-      requireClient()
+    mark("versions", async () => {
+      const { data, error } = await requireClient()
         .from("inventory_recipe_versions")
         .select(FOOD_BIBLE_VERSION_SELECT)
-        .order("version_number", { ascending: false }),
-      "Fetch recipe versions",
-    )),
+        .order("version_number", { ascending: false });
+      if (!error) return data;
+      if (isMissingColumnError(error)) {
+        const legacyRows = await unwrap(
+          requireClient()
+            .from("inventory_recipe_versions")
+            .select(FOOD_BIBLE_VERSION_SELECT_LEGACY)
+            .order("version_number", { ascending: false }),
+          "Fetch recipe versions",
+        );
+        return (legacyRows || []).map((row) => ({
+          ...row,
+          updated_at: row.updated_at ?? row.created_at ?? null,
+        }));
+      }
+      throw new Error(`Fetch recipe versions: ${error.message}`);
+    }),
     mark("lineCounts", () => unwrap(
       requireClient()
         .from("inventory_recipe_version_lines")
@@ -995,7 +1034,7 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
       lineCount,
       yieldSummary: recipe ? `${recipe.outputQuantity || "—"} ${recipe.outputUnit || ""}` : "—",
       scope: recipe?.scope || "branch",
-      updatedAt: recipe?.updatedAt || null,
+      updatedAt: recipe?.updatedAt || version?.updatedAt || null,
       requiresKitchenRecipe: kitchen,
       isVerificationFixture: fixture,
       costTrustStatus: null,

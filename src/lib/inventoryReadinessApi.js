@@ -6,9 +6,11 @@ import {
   fetchInventoryTruthSales,
 } from "./inventoryTruthApi";
 import { runInventoryReadinessAudit } from "../inventory/truth/readinessAudit";
+import { isMissingColumnError } from "../inventory/truth/readers";
 
 const MENU_SELECT = "id,name_en,active,branch_id,placement_group_id";
 const VERSION_AUDIT_SELECT = "id,recipe_id,version_number,status,yield_percentage,created_at,updated_at,documentation";
+const VERSION_AUDIT_SELECT_LEGACY = "id,recipe_id,version_number,status,yield_percentage,created_at";
 const COST_HISTORY_SELECT = "id,branch_id,ingredient_id,canonical_unit_cost,weighted_average_cost,canonical_unit,purchase_date,effective_at,costing_method,receipt_id";
 const INVOICE_LINE_SELECT = "id,invoice_id,ingredient_id,original_unit,canonical_unit,unit_price,line_total,pack_size,pack_unit,conversion_factor,canonical_received_quantity,original_quantity";
 const INVOICE_SELECT = "id,branch_id,status";
@@ -24,6 +26,25 @@ async function unwrap(request, context) {
   const { data, error } = await request;
   if (error) throw new Error(`${context}: ${error.message}`);
   return data;
+}
+
+export async function fetchVersionAuditRows(client = requireClient()) {
+  const { data, error } = await client
+    .from("inventory_recipe_versions")
+    .select(VERSION_AUDIT_SELECT);
+  if (!error) return data || [];
+  if (isMissingColumnError(error)) {
+    const legacyRows = await unwrap(
+      client.from("inventory_recipe_versions").select(VERSION_AUDIT_SELECT_LEGACY),
+      "Fetch recipe version audit fields",
+    );
+    return (legacyRows || []).map((row) => ({
+      ...row,
+      updated_at: row.updated_at ?? row.created_at ?? null,
+      documentation: row.documentation ?? {},
+    }));
+  }
+  throw new Error(`Fetch recipe version audit fields: ${error.message}`);
 }
 
 async function fetchPaged(buildQuery, { pageSize = 1000, maxRows = 20000, context = "Fetch rows" } = {}) {
@@ -68,7 +89,7 @@ export async function fetchInventoryReadinessAudit({
         : client.from("menu_items").select(MENU_SELECT),
       "Fetch menu identities",
     ),
-    unwrap(client.from("inventory_recipe_versions").select(VERSION_AUDIT_SELECT), "Fetch recipe version audit fields"),
+    fetchVersionAuditRows(client),
     unwrap(
       clamped
         ? client.from("inventory_ingredient_cost_history").select(COST_HISTORY_SELECT).eq("branch_id", clamped)

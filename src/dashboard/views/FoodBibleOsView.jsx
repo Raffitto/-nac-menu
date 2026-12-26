@@ -4,6 +4,7 @@ import { useRbac } from "../context/RbacContext";
 import { allowedBranchIds } from "../config/rbac";
 import { branchDashboardName } from "../config/branchDisplayConfig";
 import { normalizeBranchId } from "../utils/branchIdentity";
+import {canProfileReadBranch} from "../../lib/rbacIntelligenceScope";
 import FoodBibleView from "../../inventory/FoodBibleView";
 import DrinkBibleView from "../../inventory/DrinkBibleView";
 import "../../inventory/invoice-intake.css";
@@ -48,6 +49,9 @@ export default function FoodBibleOsView() {
   };
 
   const drinks = bibleTab === "drinks";
+  const enablePrint = typeof window !== "undefined"
+    && (typeof rbac.canAccessNav !== "function" || rbac.canAccessNav("food-bible"))
+    && canProfileReadBranch(rbac.profile, branchId);
 
   return (
     <section className="nacos-food-bible" data-testid="nacos-food-bible">
@@ -78,10 +82,11 @@ export default function FoodBibleOsView() {
         <button type="button" role="tab" aria-selected={drinks} onClick={() => switchBible("drinks")}>Drink Bible</button>
       </div>
       {drinks ? (
-        <DrinkBibleView />
+        <DrinkBibleView enablePrint={enablePrint} />
       ) : (
         <FoodBibleView
           branchId={branchId}
+          enablePrint={enablePrint}
           onOpenIngredients={() => {
             window.location.assign(`/inventory?branch=${encodeURIComponent(branchId)}&view=ingredients`);
           }}

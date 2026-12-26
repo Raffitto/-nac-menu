@@ -147,15 +147,10 @@ export function parseReviewTrackingWorkbook(sheets: Record<string, unknown[][]>)
 }
 
 export async function parseReviewTrackingWorkbookFromXlsxBuffer(buffer: ArrayBuffer): Promise<ReviewTrackingParseResult> {
-  const XLSX = await import("npm:xlsx@0.18.5");
-  const workbook = XLSX.read(buffer, { type: "array", cellDates: true });
+  const { readExcelMatrices } = await import("./excelMatrix.ts");
   const sheets: Record<string, unknown[][]> = {};
-  for (const name of workbook.SheetNames) {
-    sheets[name] = XLSX.utils.sheet_to_json(workbook.Sheets[name], {
-      header: 1,
-      raw: true,
-      defval: null,
-    }) as unknown[][];
+  for (const sheet of await readExcelMatrices(new Uint8Array(buffer))) {
+    sheets[sheet.name] = sheet.matrix.map((row) => row.map((cell) => (cell === "" ? null : cell)));
   }
   return parseReviewTrackingWorkbook(sheets);
 }

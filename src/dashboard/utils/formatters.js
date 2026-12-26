@@ -1,3 +1,4 @@
+import { csvCell } from "../../platform/spreadsheet/cellSafety";
 import { formatHourBucketLabel, formatDayBucketLabel } from "./hourlyBucketLabels";
 
 export const CATEGORY_NAMES = {
@@ -47,13 +48,7 @@ export function formatNumber(n) {
 }
 
 export function exportCSV(filename, headers, rows) {
-  const escape = (cell) => {
-    const str = String(cell ?? "");
-    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
+  const escape = (cell) => csvCell(cell);
 
   const lines = [
     headers.map(escape).join(","),

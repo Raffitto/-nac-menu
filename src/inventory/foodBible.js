@@ -292,7 +292,7 @@ export function mapRecipeRow(row) {
     id: row.id,
     name: row.name,
     normalizedName: row.normalized_name,
-    nameEn: row.name_en,
+    nameEn: row.name_en ?? row.name ?? null,
     nameAr: row.name_ar,
     internalName: row.internal_name,
     recipeType: normalizeRecipeType(row.recipe_type),
@@ -308,8 +308,8 @@ export function mapRecipeRow(row) {
     heroImagePath: row.hero_image_path || null,
     active: row.active !== false,
     createdBy: row.created_by,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: row.created_at ?? null,
+    updatedAt: row.updated_at ?? row.created_at ?? null,
     updatedBy: row.updated_by,
   };
 }
@@ -636,10 +636,14 @@ export function buildFoodBibleSummary(rows = []) {
 }
 
 export function foodBibleCostCell(row) {
-  if (row?.cost?.profitabilityAvailable && row.cost.costPerSoldPortion != null) {
+  const portion = row?.cost?.costPerSoldPortion;
+  const parsed = portion != null && portion !== "" && typeof portion !== "boolean" && typeof portion !== "object"
+    ? Number(portion)
+    : NaN;
+  if (row?.cost?.profitabilityAvailable && Number.isFinite(parsed) && parsed >= 0) {
     return {
       trust: null,
-      portion: row.cost.costPerSoldPortion,
+      portion,
       label: "Costed",
     };
   }
@@ -732,16 +736,25 @@ export function computeCanonicalLine(line, ingredientById) {
   if (!areUnitsCompatible(line.unit, targetUnit)) {
     throw new Error("This unit is not compatible with the ingredient base unit yet.");
   }
-  let canonicalQuantity = line.quantity;
+  const qty = Number(line.quantity);
+  if (line.quantity == null || line.quantity === "" || typeof line.quantity === "boolean" || !Number.isFinite(qty) || qty <= 0) {
+    throw new Error("Line quantity must be a positive number.");
+  }
+  const wasteRaw = line.wastePercentage ?? 0;
+  const wastePct = Number(wasteRaw);
+  if (typeof wasteRaw === "boolean" || !Number.isFinite(wastePct) || wastePct < 0 || wastePct > 100) {
+    throw new Error("Waste must be between 0% and 100%.");
+  }
+  let canonicalQuantity = String(line.quantity).trim();
   if (normalizeUnit(line.unit) !== normalizeUnit(targetUnit)) {
     const from = normalizeUnit(line.unit);
     const to = normalizeUnit(targetUnit);
     const factors = { gram: 1, kilogram: 1000, millilitre: 1, litre: 1000, each: 1 };
     canonicalQuantity = String(
-      (Number(line.quantity) * factors[from]) / factors[to],
+      (qty * factors[from]) / factors[to],
     );
   }
-  const wasteFactor = 1 + (Number(line.wastePercentage || 0) / 100);
+  const wasteFactor = 1 + (wastePct / 100);
   return {
     canonicalQuantity,
     canonicalUnit: targetUnit,

@@ -3,9 +3,12 @@ import { applyBranchScopeToSupabaseQuery, filterRowsByRbacProfile, resolveRbacQu
 import { runInventoryTruthEngine } from "../inventory/truth";
 import {
   INGREDIENT_SELECT,
+  isMissingColumnError,
   LINE_SELECT,
+  normalizeLegacyRecipeRow,
   readCanonicalCommerceSales,
   RECIPE_SELECT,
+  RECIPE_SELECT_LEGACY,
   VERSION_SELECT,
 } from "../inventory/truth/readers";
 import {
@@ -87,19 +90,27 @@ export async function fetchInventoryTruthFoundation({
   const clamped = clampInventoryTruthBranch({ requestedBranch: branchId, access, rbacProfile });
   const client = requireClient();
   const ingredientQuery = client.from("inventory_ingredients").select(INGREDIENT_SELECT);
-  const recipeQuery = client.from("inventory_recipes").select(RECIPE_SELECT);
+  const fetchRecipesWithFallback = async () => {
+    const primary = client.from("inventory_recipes").select(RECIPE_SELECT);
+    const { data, error } = await (clamped ? primary.or(`branch_id.is.null,branch_id.eq.${clamped}`) : primary);
+    if (!error) return data;
+    if (isMissingColumnError(error)) {
+      const legacy = client.from("inventory_recipes").select(RECIPE_SELECT_LEGACY);
+      const legacyRows = await unwrap(
+        clamped ? legacy.or(`branch_id.is.null,branch_id.eq.${clamped}`) : legacy,
+        "Fetch inventory recipes",
+      );
+      return (legacyRows || []).map(normalizeLegacyRecipeRow);
+    }
+    throw new Error(`Fetch inventory recipes: ${error.message}`);
+  };
   const ingredientScope = inventoryIngredientBranchFilter(clamped);
   const [ingredients, recipes, versions, lines, costState, catalogue, movementProbe, countProbe] = await Promise.all([
     unwrap(
       ingredientScope.or ? ingredientQuery.or(ingredientScope.or) : ingredientQuery,
       "Fetch inventory ingredients",
     ),
-    unwrap(
-      clamped
-        ? recipeQuery.or(`branch_id.is.null,branch_id.eq.${clamped}`)
-        : recipeQuery,
-      "Fetch inventory recipes",
-    ),
+    fetchRecipesWithFallback(),
     unwrap(client.from("inventory_recipe_versions").select(VERSION_SELECT), "Fetch recipe versions"),
     unwrap(client.from("inventory_recipe_version_lines").select(LINE_SELECT), "Fetch recipe lines"),
     unwrap(

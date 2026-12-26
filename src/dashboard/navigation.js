@@ -169,9 +169,25 @@ export const MOBILE_INTELLIGENCE_DASHBOARD_TAB_IDS = INTELLIGENCE_TABS.filter(
   (tab) => tab.id !== "ask",
 ).map((tab) => tab.id);
 
+export function shellNavItems({ restaurantSection = false } = {}) {
+  if (!restaurantSection) return NAV_ITEMS;
+  const restaurant = {
+    id: "restaurant",
+    label: process.env.REACT_APP_RESTAURANT_MAIN_SITE === "1"
+      ? "Restaurant · development/test"
+      : "Restaurant",
+    legacyViews: ["restaurant", "reception", "kitchen", "cashier"],
+  };
+  const menuAt = NAV_ITEMS.findIndex((item) => item.id === "menu");
+  const items = NAV_ITEMS.slice();
+  items.splice(menuAt < 0 ? items.length : menuAt + 1, 0, restaurant);
+  return items;
+}
+
 export function isScrollableView(view) {
   return [
     "overview",
+    "restaurant",
     "analytics",
     "intelligence",
     "ai-insights",
@@ -190,11 +206,11 @@ export function isScrollableView(view) {
   ].includes(view);
 }
 
-export function adminViewFromLocation(fallback = "overview") {
+export function adminViewFromLocation(fallback = "overview", { restaurantSection = false } = {}) {
   if (typeof window === "undefined") return fallback;
   const view = new URLSearchParams(window.location.search).get("view");
   if (!view) return fallback;
-  const match = NAV_ITEMS.find((item) => item.id === view || item.legacyViews.includes(view));
+  const match = shellNavItems({ restaurantSection }).find((item) => item.id === view || item.legacyViews.includes(view));
   return match?.id || fallback;
 }
 

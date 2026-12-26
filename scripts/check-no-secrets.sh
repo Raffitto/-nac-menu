@@ -31,6 +31,8 @@ fail=0
 while IFS= read -r f; do
   case "$f" in
     *.env.example|*.env.sample|*.env.template) ;;
+    # Public Supabase Root 2021 certificate. It is not a private key.
+    netlify/functions/supabase-root-2021.pem) ;;
     .env|*/.env|.env.*|*/.env.*|*.pem|*.p12|*.pfx|*.key|*service-account*.json|*credentials*.json|.npmrc|*/.npmrc)
       echo "FORBIDDEN-FILE  $f"; fail=1 ;;
   esac
