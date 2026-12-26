@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import PrintCenterView from "./PrintCenterView";
 import { PRINT_CENTER_CATEGORIES, executiveBriefPrintJob } from "../print/commercialPrintJobs";
 import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
+import { supabase } from "../../lib/supabase";
 
 jest.mock("../hooks/useLiveCommercialData", () => ({
   useLiveCommercialData: () => ({
@@ -59,7 +60,29 @@ jest.mock("../exportCenter/ExportCenter", () => function MockExportCenter() {
   return <div data-testid="mock-export-center">Operational Reports Export Center</div>;
 });
 
+jest.mock("../../lib/supabase", () => ({
+  supabase: {
+    from: jest.fn(),
+  },
+}));
+
+const RECIPE_SELECT =
+  "id,name,recipe_type,output_quantity,output_unit,portion_count,portion_size,portion_unit,active";
+
+function mockRecipeQuery(result) {
+  const limit = jest.fn().mockResolvedValue(result);
+  const order = jest.fn(() => ({ limit }));
+  const eq = jest.fn(() => ({ order }));
+  const select = jest.fn(() => ({ eq }));
+  supabase.from.mockReturnValue({ select });
+  return { select, eq, order, limit };
+}
+
 describe("PrintCenterView (Centralized Print Center)", () => {
+  beforeEach(() => {
+    mockRecipeQuery({ data: [], error: null });
+  });
+
   test("renders all 4 commercial document categories and switches between them", async () => {
     render(<PrintCenterView branchId="khobar" />);
 
@@ -114,5 +137,47 @@ describe("PrintCenterView (Centralized Print Center)", () => {
 
     expect(viewSrc).not.toContain("demoPrintJob");
     expect(jobsSrc).not.toContain("demoPrintJob");
+  });
+
+  test("queries inventory_recipes with production column names and maps them for display", async () => {
+    const query = mockRecipeQuery({
+      data: [
+        {
+          id: "r1",
+          name: "Truffle Burger",
+          recipe_type: "menu_item",
+          output_quantity: 1,
+          output_unit: "each",
+          portion_count: null,
+          portion_size: null,
+          portion_unit: null,
+          active: true,
+        },
+      ],
+      error: null,
+    });
+
+    render(<PrintCenterView branchId="khobar" />);
+    fireEvent.click(screen.getByTestId("print-center-tab-recipes"));
+
+    expect(await screen.findByRole("heading", { name: "Truffle Burger" })).toBeInTheDocument();
+    expect(screen.getByText("menu_item")).toBeInTheDocument();
+    expect(screen.getByText(/Yield: 1 each/)).toBeInTheDocument();
+    expect(screen.getByText(/Portions: Unavailable/)).toBeInTheDocument();
+
+    expect(supabase.from).toHaveBeenCalledWith("inventory_recipes");
+    expect(query.select).toHaveBeenCalledWith(RECIPE_SELECT);
+    expect(query.eq).toHaveBeenCalledWith("active", true);
+
+    const viewSrc = fs.readFileSync(path.join(__dirname, "PrintCenterView.jsx"), "utf8");
+    expect(viewSrc).toContain(RECIPE_SELECT);
+    expect(viewSrc).toContain('.eq("active", true)');
+    expect(viewSrc).toContain("recipe.recipe_type");
+    expect(viewSrc).toContain("recipe.output_quantity");
+    expect(viewSrc).toContain("recipe.output_unit");
+    expect(viewSrc).toContain("recipe.active");
+    expect(viewSrc).not.toContain("yield_quantity");
+    expect(viewSrc).not.toContain("yield_unit");
+    expect(viewSrc).not.toContain("is_active");
   });
 });

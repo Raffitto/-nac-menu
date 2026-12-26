@@ -53,8 +53,8 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
       try {
         const { data, error } = await supabase
           .from("inventory_recipes")
-          .select("id,name,category,yield_quantity,yield_unit,portion_count,portion_size,portion_unit,is_active")
-          .eq("is_active", true)
+          .select("id,name,recipe_type,output_quantity,output_unit,portion_count,portion_size,portion_unit,active")
+          .eq("active", true)
           .order("name", { ascending: true })
           .limit(24);
         if (!active) return;
@@ -85,13 +85,13 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
       [
         {
           name: recipe.name,
-          category: recipe.category || UNAVAILABLE_LABEL,
-          yieldQuantity: recipe.yield_quantity,
-          yieldUnit: recipe.yield_unit,
-          portionCount: recipe.portion_count,
-          portionSize: recipe.portion_size,
-          portionUnit: recipe.portion_unit,
-          operationallyActive: Boolean(recipe.is_active),
+          category: recipe.recipe_type || UNAVAILABLE_LABEL,
+          yieldQuantity: recipe.output_quantity ?? null,
+          yieldUnit: recipe.output_unit || null,
+          portionCount: recipe.portion_count ?? null,
+          portionSize: recipe.portion_size ?? null,
+          portionUnit: recipe.portion_unit || null,
+          operationallyActive: Boolean(recipe.active),
           ingredients: [],
           sourceDocument: "NAC Food Bible Catalog",
         },
@@ -233,10 +233,10 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
               ? recipes.slice(0, 8).map((r) => (
                   <article key={r.id} className="nac-pc-card">
                     <div>
-                      <p className="nac-pc-card-kicker">{r.category || "Recipe"}</p>
+                      <p className="nac-pc-card-kicker">{r.recipe_type || "Recipe"}</p>
                       <h3>{r.name}</h3>
                       <p>
-                        Yield: {r.yield_quantity != null ? r.yield_quantity + " " + (r.yield_unit || "") : UNAVAILABLE_LABEL}
+                        Yield: {r.output_quantity != null ? r.output_quantity + " " + (r.output_unit || "") : UNAVAILABLE_LABEL}
                         {" · "}
                         Portions: {r.portion_count != null ? r.portion_count : UNAVAILABLE_LABEL}
                       </p>
