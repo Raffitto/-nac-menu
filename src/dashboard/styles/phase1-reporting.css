@@ -1,0 +1,86 @@
+.nac-p1-report {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+  color: #1a282c;
+}
+
+.nac-p1-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.nac-p1-kicker {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #526368;
+}
+
+.nac-p1-controls,
+.nac-p1-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.nac-p1-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.nac-p1-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.nac-p1-card {
+  background: #fff;
+  border: 1px solid rgba(48, 72, 78, 0.13);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.nac-p1-card h3,
+.nac-p1-card p {
+  margin: 0 0 6px;
+}
+
+.nac-p1-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.nac-p1-table th,
+.nac-p1-table td {
+  border-bottom: 1px solid rgba(48, 72, 78, 0.13);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.nac-p1-muted {
+  color: #526368;
+  font-size: 13px;
+}
+
+.nac-p1-group-toggle {
+  width: 100%;
+  text-align: left;
+  background: #f9f9f7;
+  border: 1px solid rgba(48, 72, 78, 0.13);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+}

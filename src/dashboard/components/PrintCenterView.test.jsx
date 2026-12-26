@@ -7,6 +7,19 @@ import { PRINT_CENTER_CATEGORIES, executiveBriefPrintJob } from "../print/commer
 import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
 import { supabase } from "../../lib/supabase";
 
+jest.mock("../context/RbacContext", () => ({
+  useRbac: () => ({ profile: { authenticated: true, permissions: ["view:reports", "export:data"], allBranches: true, branchIds: ["khobar"] } }),
+}));
+
+jest.mock("../hooks/useWeeklyReporting", () => ({
+  useWeeklyReporting: () => ({
+    loading: false,
+    snapshot: null,
+    error: null,
+    reload: jest.fn(),
+  }),
+}));
+
 jest.mock("../hooks/useLiveCommercialData", () => ({
   useLiveCommercialData: () => ({
     loading: false,

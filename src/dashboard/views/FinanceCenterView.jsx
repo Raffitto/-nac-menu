@@ -1,0 +1,223 @@
+import React, { useMemo, useState } from "react";
+import PrintPreview from "../print/PrintPreview";
+import { useRbac } from "../context/RbacContext";
+import useWeeklyReporting from "../hooks/useWeeklyReporting";
+import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
+import {
+  HISTORICAL_VARIANCE_NOTE,
+  buildLiveFinanceDraft,
+  buildReconciliationPanel,
+  parseHistoricalPnlWorkbook,
+} from "../services/financeCenterService";
+import { formatMinorSar, latestCompletedWeekEnding } from "../services/weeklyReportingService";
+import {
+  buildFinancePnlWorkbook,
+  downloadPhase1Workbook,
+  financePnlPrintJob,
+} from "../services/phase1ExportService";
+import "../styles/phase1-reporting.css";
+
+export default function FinanceCenterView({ branchId = "khobar" }) {
+  const rbac = useRbac();
+  const [weekEnding] = useState(() => latestCompletedWeekEnding());
+  const [expanded, setExpanded] = useState({});
+  const [threshold, setThreshold] = useState("");
+  const [printJob, setPrintJob] = useState(null);
+  const [validator, setValidator] = useState(null);
+  const [validatorError, setValidatorError] = useState("");
+  const { snapshot, loading, error, reload } = useWeeklyReporting({
+    branchId,
+    weekEnding,
+    profile: rbac?.profile,
+    enabled: Boolean(rbac?.profile),
+  });
+
+  const financeDraft = useMemo(() => (snapshot ? buildLiveFinanceDraft(snapshot) : null), [snapshot]);
+  const recon = useMemo(() => {
+    if (!snapshot) return null;
+    return buildReconciliationPanel({
+      rows: snapshot.reconciliation.rows,
+      weekDates: snapshot.windows.week.dates,
+      thresholdPct: threshold,
+    });
+  }, [snapshot, threshold]);
+
+  const groups = useMemo(() => {
+    if (!financeDraft) return [];
+    const map = new Map();
+    for (const line of financeDraft.lines) {
+      if (!map.has(line.group)) map.set(line.group, []);
+      map.get(line.group).push(line);
+    }
+    return [...map.entries()];
+  }, [financeDraft]);
+
+  async function onFile(event) {
+    const file = event.target.files?.[0];
+    setValidator(null);
+    setValidatorError("");
+    if (!file) return;
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = await parseHistoricalPnlWorkbook(buffer);
+      if (!parsed.ok) {
+        setValidatorError(parsed.error || "Unable to parse workbook.");
+        return;
+      }
+      setValidator(parsed);
+    } catch {
+      setValidatorError("Unable to parse the Income Statement locally.");
+    }
+  }
+
+  async function exportPnl() {
+    if (!snapshot || !financeDraft) return;
+    const buffer = await buildFinancePnlWorkbook(snapshot, financeDraft, recon);
+    await downloadPhase1Workbook(buffer, "NAC-Khobar-PnL-" + snapshot.weekEnding + ".xlsx");
+  }
+
+  return (
+    <section className="nac-p1-report" data-testid="finance-center-view" aria-label="Finance Center">
+      <header className="nac-p1-header">
+        <div>
+          <p className="nac-p1-kicker">NAC Hospitality OS · Finance Center</p>
+          <h1>Official 128-line Income Statement</h1>
+          <p className="nac-p1-muted">
+            Draft only. No ledger posting or period closing. Unmapped lines display as Unavailable.
+          </p>
+        </div>
+        <button type="button" onClick={reload}>Refresh Weekly Snapshot</button>
+      </header>
+
+      {loading ? <p>Loading finance snapshot…</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
+
+      {financeDraft ? (
+        <>
+          <article className="nac-p1-card" data-testid="supplementary-connected-revenue">
+            <h3>{financeDraft.supplementaryConnectedRevenue.label}</h3>
+            <p>{financeDraft.supplementaryConnectedRevenue.display}</p>
+            <p className="nac-p1-muted">{financeDraft.supplementaryConnectedRevenue.note}</p>
+            <p>Gross Profit: {UNAVAILABLE_LABEL}</p>
+            <p>EBITDA: {UNAVAILABLE_LABEL}</p>
+            <p>Net Profit/(Loss): {UNAVAILABLE_LABEL}</p>
+          </article>
+
+          <div className="nac-p1-actions">
+            <button type="button" onClick={() => setPrintJob(financePnlPrintJob(snapshot, financeDraft, recon))}>
+              Print / PDF P&amp;L
+            </button>
+            <button type="button" onClick={exportPnl}>Export Excel (.xlsx)</button>
+          </div>
+
+          {groups.map(([group, lines]) => {
+            const total = lines.find((l) => l.kind !== "line") || lines[lines.length - 1];
+            const open = Boolean(expanded[group]);
+            return (
+              <div key={group}>
+                <button
+                  type="button"
+                  className="nac-p1-group-toggle"
+                  aria-expanded={open}
+                  onClick={() => setExpanded((prev) => ({ ...prev, [group]: !prev[group] }))}
+                >
+                  {group} · {total.label} · {total.displayActual}
+                </button>
+                {open ? (
+                  <table className="nac-p1-table">
+                    <thead>
+                      <tr>
+                        <th>Row</th>
+                        <th>Label</th>
+                        <th>Sign</th>
+                        <th>MTD Actual</th>
+                        <th>MTD Budget</th>
+                        <th>YTD Actual</th>
+                        <th>YTD Budget</th>
+                        <th>Prior Year</th>
+                        <th>Mapping</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lines.map((line) => (
+                        <tr key={line.row}>
+                          <td>{line.row}</td>
+                          <td>{line.label}</td>
+                          <td>{line.signConvention}</td>
+                          <td>{line.displayActual}</td>
+                          <td>{UNAVAILABLE_LABEL}</td>
+                          <td>{UNAVAILABLE_LABEL}</td>
+                          <td>{UNAVAILABLE_LABEL}</td>
+                          <td>{UNAVAILABLE_LABEL}</td>
+                          <td>{line.mappingStatus}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : null}
+              </div>
+            );
+          })}
+
+          <h2>Cash-Up vs Foodics Reconciliation</h2>
+          <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
+          <label>
+            Owner threshold % (blank = informational)
+            <input
+              type="number"
+              value={threshold}
+              onChange={(e) => setThreshold(e.target.value)}
+              placeholder="Leave blank"
+              data-testid="recon-threshold-input"
+            />
+          </label>
+          {recon ? (
+            <div className="nac-p1-card">
+              <p>Covered days: {recon.coveredDays}/{recon.expectedDays}</p>
+              <p>Signed delta: {recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</p>
+              <p>Abs variance: {recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</p>
+              <p>Status: {recon.status}</p>
+            </div>
+          ) : null}
+
+          <h2>Historical Income Statement validator</h2>
+          <p className="nac-p1-muted">Parsed locally in the browser. Nothing is uploaded or stored.</p>
+          <input type="file" accept=".xlsx" onChange={onFile} data-testid="pnl-validator-file" />
+          {validatorError ? <p role="alert">{validatorError}</p> : null}
+          {validator ? (
+            <div>
+              <p>
+                Subtotal checks: {validator.verification.passed}/{validator.verification.checkCount} within tolerance.
+                Reported totals are preserved.
+              </p>
+              <table className="nac-p1-table">
+                <thead>
+                  <tr>
+                    <th>Column</th>
+                    <th>Row</th>
+                    <th>Reported</th>
+                    <th>Recomputed</th>
+                    <th>OK</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {validator.verification.checks.slice(0, 56).map((check, i) => (
+                    <tr key={i}>
+                      <td>{check.column}</td>
+                      <td>{check.row}</td>
+                      <td>{check.reportedMinor == null ? UNAVAILABLE_LABEL : check.reportedMinor}</td>
+                      <td>{check.recomputedMinor == null ? UNAVAILABLE_LABEL : check.recomputedMinor}</td>
+                      <td>{check.ok ? "Yes" : "Exception"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {printJob ? <PrintPreview job={printJob} onClose={() => setPrintJob(null)} /> : null}
+    </section>
+  );
+}

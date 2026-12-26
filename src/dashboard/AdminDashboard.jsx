@@ -24,6 +24,8 @@ import {
   Package,
   FileDown,
   Printer,
+  Landmark,
+  CalendarRange,
 } from "lucide-react";
 import useCollapsibleSidebar from "./hooks/useCollapsibleSidebar";
 import useKeepAliveNav from "./hooks/useKeepAliveNav";
@@ -81,6 +83,8 @@ const InventoryApp = lazy(() => import("../inventory/InventoryApp"));
 const RestaurantSim = lazy(() => import("../restaurant/RestaurantSim"));
 const ExportCenter = lazy(() => import("./exportCenter/ExportCenter"));
 const PrintCenterView = lazy(() => import("./components/PrintCenterView"));
+const WeeklyReportsView = lazy(() => import("./views/WeeklyReportsView"));
+const FinanceCenterView = lazy(() => import("./views/FinanceCenterView"));
 const OperationalDashboard = lazy(() => import("./views/OperationalDashboard"));
 const LegacyOverviewPanel = lazy(() => import("./views/LegacyOverviewPanel"));
 
@@ -92,6 +96,8 @@ const VIEW_PREFETCHERS = {
   inventory: () => import("../inventory/InventoryApp"),
   branches: () => import("./views/BranchesView"),
   "print-center": () => import("./components/PrintCenterView"),
+  "weekly-reports": () => import("./views/WeeklyReportsView"),
+  finance: () => import("./views/FinanceCenterView"),
   settings: () => import("./views/SettingsView"),
 };
 
@@ -100,6 +106,8 @@ const NAV_ICONS = {
   intelligence: Brain,
   reviews: Star,
   reports: FileDown,
+  "weekly-reports": CalendarRange,
+  finance: Landmark,
   "print-center": Printer,
   menu: UtensilsCrossed,
   restaurant: Utensils,
@@ -671,6 +679,30 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
                 <ExportCenter />
               ) : (
                 <AccessDeniedPanel message="Reports access is not enabled for your NAC OS role." />
+              )}
+            </Suspense>
+          </div>
+        ) : null}
+
+        {adminView === "weekly-reports" ? (
+          <div className="admin-active-pane" data-testid="pane-weekly-reports">
+            <Suspense fallback={<ViewFallback label="Opening Weekly Reports…" />}>
+              {rbac.canAccessNav("weekly-reports") ? (
+                <WeeklyReportsView branchId={filters?.branch || "khobar"} />
+              ) : (
+                <AccessDeniedPanel message="Weekly Reports access is not enabled for your NAC OS role." />
+              )}
+            </Suspense>
+          </div>
+        ) : null}
+
+        {adminView === "finance" ? (
+          <div className="admin-active-pane" data-testid="pane-finance">
+            <Suspense fallback={<ViewFallback label="Opening Finance Center…" />}>
+              {rbac.canAccessNav("finance") ? (
+                <FinanceCenterView branchId={filters?.branch || "khobar"} />
+              ) : (
+                <AccessDeniedPanel message="Finance Center access is not enabled for your NAC OS role." />
               )}
             </Suspense>
           </div>

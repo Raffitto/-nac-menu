@@ -9,10 +9,23 @@ import {
 } from "../print/commercialPrintJobs";
 import PrintPreview from "../print/PrintPreview";
 import { useLiveCommercialData } from "../hooks/useLiveCommercialData";
+import { useWeeklyReporting } from "../hooks/useWeeklyReporting";
 import { useExecutiveUnifiedExport } from "../hooks/useExecutiveUnifiedExport";
+import { useRbac } from "../context/RbacContext";
 import ExecutiveExportModal from "./ExecutiveExportModal";
 import { BRANCH_OPTIONS } from "../config/foodicsImportTypes";
 import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
+import { buildLiveFinanceDraft, buildReconciliationPanel } from "../services/financeCenterService";
+import {
+  buildFinancePnlWorkbook,
+  buildMarlonStockWorkbook,
+  buildWeeklyManagementWorkbook,
+  departmentalPrintJob,
+  downloadPhase1Workbook,
+  financePnlPrintJob,
+  marlonStockPrintJob,
+  weeklyManagementPrintJob,
+} from "../services/phase1ExportService";
 import "../styles/print-center.css";
 
 const ExportCenter = lazy(() => import("../exportCenter/ExportCenter"));
@@ -25,11 +38,18 @@ const CATEGORY_ICONS = {
 };
 
 export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
+  const rbac = useRbac();
   const [category, setCategory] = useState("management");
   const [activeJob, setActiveJob] = useState(null);
   const [execModalOpen, setExecModalOpen] = useState(false);
   const [recipes, setRecipes] = useState([]);
   const [recipesStatus, setRecipesStatus] = useState("loading");
+  const [phase1Status, setPhase1Status] = useState("");
+  const { snapshot: weeklySnapshot, loading: weeklyLoading } = useWeeklyReporting({
+    branchId,
+    profile: rbac?.profile,
+    enabled: Boolean(rbac?.profile),
+  });
 
   const { snapshot, loading: commercialLoading } = useLiveCommercialData({
     branchId,
@@ -120,6 +140,47 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
     setExecModalOpen(false);
   };
 
+  const exportWeeklyExcel = async () => {
+    if (!weeklySnapshot) return;
+    setPhase1Status("Preparing Weekly Management Excel…");
+    try {
+      const buffer = await buildWeeklyManagementWorkbook(weeklySnapshot);
+      await downloadPhase1Workbook(buffer, "NAC-Weekly-Management-" + weeklySnapshot.weekEnding + ".xlsx");
+      setPhase1Status("Weekly Management workbook downloaded.");
+    } catch {
+      setPhase1Status("Weekly Management Excel export failed.");
+    }
+  };
+
+  const exportStockExcel = async () => {
+    if (!weeklySnapshot) return;
+    setPhase1Status("Preparing Marlon Stock Excel…");
+    try {
+      const buffer = await buildMarlonStockWorkbook(weeklySnapshot);
+      await downloadPhase1Workbook(buffer, "NAC-Marlon-Stock-" + weeklySnapshot.weekEnding + ".xlsx");
+      setPhase1Status("Marlon Stock workbook downloaded.");
+    } catch {
+      setPhase1Status("Marlon Stock Excel export failed.");
+    }
+  };
+
+  const exportFinanceExcel = async () => {
+    if (!weeklySnapshot) return;
+    setPhase1Status("Preparing Finance P&L Excel…");
+    try {
+      const draft = buildLiveFinanceDraft(weeklySnapshot);
+      const recon = buildReconciliationPanel({
+        rows: weeklySnapshot.reconciliation.rows,
+        weekDates: weeklySnapshot.windows.week.dates,
+      });
+      const buffer = await buildFinancePnlWorkbook(weeklySnapshot, draft, recon);
+      await downloadPhase1Workbook(buffer, "NAC-Khobar-PnL-" + weeklySnapshot.weekEnding + ".xlsx");
+      setPhase1Status("Finance P&L workbook downloaded.");
+    } catch {
+      setPhase1Status("Finance Excel export failed.");
+    }
+  };
+
   return (
     <section className="nac-print-center" data-testid="print-center-view" aria-label="Centralized Print Center">
       <header className="nac-pc-header">
@@ -178,6 +239,89 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
               </button>
             </div>
           </article>
+
+          <article className="nac-pc-card">
+            <div>
+              <p className="nac-pc-card-kicker">Weekly Management · Same immutable snapshot</p>
+              <h3>Weekly Management Report (GM)</h3>
+              <p>Sunday–Saturday draft pack with MTD, YTD, matched prior year, coverage, and exceptions.</p>
+            </div>
+            <div className="nac-pc-actions">
+              <button type="button" className="nac-pc-btn" disabled={!weeklySnapshot || weeklyLoading} onClick={() => setActiveJob(weeklyManagementPrintJob(weeklySnapshot))}>
+                <Printer size={14} /> Print / PDF
+              </button>
+              <button type="button" className="nac-pc-btn nac-pc-btn--secondary" disabled={!weeklySnapshot || weeklyLoading} onClick={exportWeeklyExcel}>
+                Export Excel (.xlsx)
+              </button>
+            </div>
+          </article>
+
+          <article className="nac-pc-card">
+            <div>
+              <p className="nac-pc-card-kicker">Marlon Weekly Stock Pack · 3 sheets</p>
+              <h3>Wastage / Transfer / Staff Food</h3>
+              <p>Week Start Sunday with seven day columns. VERIFY candidates stay in exceptions only.</p>
+            </div>
+            <div className="nac-pc-actions">
+              <button type="button" className="nac-pc-btn" disabled={!weeklySnapshot || weeklyLoading} onClick={() => setActiveJob(marlonStockPrintJob(weeklySnapshot))}>
+                <Printer size={14} /> Print / PDF
+              </button>
+              <button type="button" className="nac-pc-btn nac-pc-btn--secondary" disabled={!weeklySnapshot || weeklyLoading} onClick={exportStockExcel}>
+                Export Excel (.xlsx)
+              </button>
+            </div>
+          </article>
+
+          <article className="nac-pc-card">
+            <div>
+              <p className="nac-pc-card-kicker">Departmental Packs · pending owner/Finance KPI signoff</p>
+              <h3>GM, FOH, BOH, Bar, Reception</h3>
+              <p>Proposed departmental packs from the same weekly snapshot.</p>
+            </div>
+            <div className="nac-pc-actions">
+              {["gm", "foh", "boh", "bar", "reception"].map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="nac-pc-btn nac-pc-btn--secondary"
+                  disabled={!weeklySnapshot || weeklyLoading}
+                  onClick={() => setActiveJob(departmentalPrintJob(weeklySnapshot, id))}
+                >
+                  Print {id.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </article>
+
+          <article className="nac-pc-card">
+            <div>
+              <p className="nac-pc-card-kicker">Finance Center · Official 128-line P&amp;L</p>
+              <h3>Income Statement &amp; Reconciliation</h3>
+              <p>Rows 9–136. Unmapped lines stay Unavailable. No profit inferred from revenue alone.</p>
+            </div>
+            <div className="nac-pc-actions">
+              <button
+                type="button"
+                className="nac-pc-btn"
+                disabled={!weeklySnapshot || weeklyLoading}
+                onClick={() => {
+                  const draft = buildLiveFinanceDraft(weeklySnapshot);
+                  const recon = buildReconciliationPanel({
+                    rows: weeklySnapshot.reconciliation.rows,
+                    weekDates: weeklySnapshot.windows.week.dates,
+                  });
+                  setActiveJob(financePnlPrintJob(weeklySnapshot, draft, recon));
+                }}
+              >
+                <Printer size={14} /> Print / PDF
+              </button>
+              <button type="button" className="nac-pc-btn nac-pc-btn--secondary" disabled={!weeklySnapshot || weeklyLoading} onClick={exportFinanceExcel}>
+                Export Excel (.xlsx)
+              </button>
+            </div>
+          </article>
+
+          {phase1Status ? <p className="nac-pc-sub" role="status">{phase1Status}</p> : null}
 
           <article className="nac-pc-card">
             <div>

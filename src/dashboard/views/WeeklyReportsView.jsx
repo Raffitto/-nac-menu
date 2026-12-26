@@ -1,0 +1,186 @@
+import React, { useMemo, useState } from "react";
+import PrintPreview from "../print/PrintPreview";
+import { useRbac } from "../context/RbacContext";
+import { allowedBranchIds } from "../config/rbac";
+import useWeeklyReporting from "../hooks/useWeeklyReporting";
+import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
+import {
+  formatMinorSar,
+  latestCompletedWeekEnding,
+} from "../services/weeklyReportingService";
+import {
+  buildMarlonStockWorkbook,
+  buildWeeklyManagementWorkbook,
+  departmentalPrintJob,
+  downloadPhase1Workbook,
+  marlonStockPrintJob,
+  weeklyManagementPrintJob,
+} from "../services/phase1ExportService";
+import "../styles/phase1-reporting.css";
+
+function metricDisplay(metric, field, { money = false } = {}) {
+  if (!metric) return UNAVAILABLE_LABEL;
+  const value = metric[field];
+  if (value === null || value === undefined) return metric.incompleteLabel || UNAVAILABLE_LABEL;
+  return money ? formatMinorSar(value) : String(value);
+}
+
+export default function WeeklyReportsView({ branchId = "khobar" }) {
+  const rbac = useRbac();
+  const branches = allowedBranchIds(rbac?.profile);
+  const [branch, setBranch] = useState(branchId || "khobar");
+  const [weekEnding, setWeekEnding] = useState(() => latestCompletedWeekEnding());
+  const [printJob, setPrintJob] = useState(null);
+  const [exportStatus, setExportStatus] = useState("");
+  const { snapshot, loading, error, reload } = useWeeklyReporting({
+    branchId: branch,
+    weekEnding,
+    profile: rbac?.profile,
+    enabled: Boolean(rbac?.profile),
+  });
+
+  const week = snapshot?.commercial?.week;
+  const deptIds = useMemo(() => ["gm", "foh", "reception", "boh", "bar"], []);
+
+  async function exportWeekly() {
+    if (!snapshot) return;
+    setExportStatus("Preparing Excel…");
+    try {
+      const buffer = await buildWeeklyManagementWorkbook(snapshot);
+      await downloadPhase1Workbook(buffer, "NAC-Weekly-Management-" + snapshot.weekEnding + ".xlsx");
+      setExportStatus("Weekly Management workbook downloaded.");
+    } catch {
+      setExportStatus("Excel export failed.");
+    }
+  }
+
+  async function exportStock() {
+    if (!snapshot) return;
+    setExportStatus("Preparing stock workbook…");
+    try {
+      const buffer = await buildMarlonStockWorkbook(snapshot);
+      await downloadPhase1Workbook(buffer, "NAC-Marlon-Stock-" + snapshot.weekEnding + ".xlsx");
+      setExportStatus("Marlon Weekly Stock workbook downloaded.");
+    } catch {
+      setExportStatus("Stock Excel export failed.");
+    }
+  }
+
+  return (
+    <section className="nac-p1-report" data-testid="weekly-reports-view" aria-label="Weekly Management Reports">
+      <header className="nac-p1-header">
+        <div>
+          <p className="nac-p1-kicker">NAC Hospitality OS · Phase 1 reporting</p>
+          <h1>Weekly Management & Departmental Reports</h1>
+          <p className="nac-p1-muted">
+            Sunday–Saturday draft snapshot. Missing coverage displays as Unavailable, never 0. publishAllowed=false.
+          </p>
+        </div>
+        <div className="nac-p1-controls">
+          <label>
+            Branch
+            <select value={branch} onChange={(e) => setBranch(e.target.value)} data-testid="weekly-branch-select">
+              {(branches.length ? branches : ["khobar"]).map((id) => (
+                <option key={id} value={id}>{id}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Week ending (Saturday)
+            <input
+              type="date"
+              value={weekEnding}
+              onChange={(e) => setWeekEnding(e.target.value)}
+              data-testid="weekly-week-ending"
+            />
+          </label>
+          <button type="button" className="nac-pc-btn" onClick={reload} data-testid="weekly-refresh-btn">
+            Refresh Weekly Snapshot
+          </button>
+        </div>
+      </header>
+
+      {loading ? <p>Loading weekly snapshot…</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
+
+      {snapshot ? (
+        <>
+          <div className="nac-p1-actions">
+            <button type="button" onClick={() => setPrintJob(weeklyManagementPrintJob(snapshot))}>Print / PDF Weekly Management</button>
+            <button type="button" onClick={exportWeekly}>Export Excel (.xlsx)</button>
+            <button type="button" onClick={() => setPrintJob(marlonStockPrintJob(snapshot))}>Print / PDF Marlon Stock Pack</button>
+            <button type="button" onClick={exportStock}>Export Marlon Stock Excel</button>
+          </div>
+          {exportStatus ? <p role="status">{exportStatus}</p> : null}
+
+          <div className="nac-p1-grid">
+            <article className="nac-p1-card">
+              <h3>Selected Week</h3>
+              <p>{snapshot.weekStart} to {snapshot.weekEnding}</p>
+              <p>Net Sales: {metricDisplay(week, "netSalesMinor", { money: true })}</p>
+              <p>Coverage: {week?.coverage?.label || UNAVAILABLE_LABEL}</p>
+            </article>
+            <article className="nac-p1-card">
+              <h3>Weighted averages</h3>
+              <p>Avg/Guest: {formatMinorSar(week?.avgGuestMinor)}</p>
+              <p>Avg/Check: {formatMinorSar(week?.avgCheckMinor)}</p>
+            </article>
+            <article className="nac-p1-card">
+              <h3>MTD / YTD / LY</h3>
+              <p>MTD: {metricDisplay(snapshot.commercial.mtd, "netSalesMinor", { money: true })}</p>
+              <p>YTD: {metricDisplay(snapshot.commercial.ytd, "netSalesMinor", { money: true })}</p>
+              <p>LY YTD: {metricDisplay(snapshot.commercial.lyYtd, "netSalesMinor", { money: true })}</p>
+            </article>
+            <article className="nac-p1-card">
+              <h3>Budget Variance</h3>
+              <p>{UNAVAILABLE_LABEL}</p>
+              <p className="nac-p1-muted">Finance-approved daily budget schedule not connected.</p>
+            </article>
+          </div>
+
+          {week?.partial ? (
+            <p className="nac-p1-muted">
+              Partial covered sum only: {formatMinorSar(week.partial.netSalesMinor)} · {week.partial.label}
+            </p>
+          ) : null}
+
+          <h2>Departmental packs</h2>
+          <p className="nac-p1-muted">{snapshot.departmental.notice}</p>
+          <div className="nac-p1-actions">
+            {deptIds.map((id) => (
+              <button key={id} type="button" onClick={() => setPrintJob(departmentalPrintJob(snapshot, id))}>
+                Print {snapshot.departmental[id].title}
+              </button>
+            ))}
+          </div>
+
+          <h2>Marlon Weekly Stock Pack</h2>
+          <p>Week Start: Sunday · {snapshot.stock.weekStart} · 7 day columns Sun–Sat</p>
+          <p>Wastage: {snapshot.stock.wastage.label}</p>
+          <p>Transfer: {snapshot.stock.transfer.label}</p>
+          <p>Staff Food: {snapshot.stock.staffFood.label}</p>
+
+          <h2>Unmapped / external feeds</h2>
+          <ul>
+            {snapshot.unmappedFeeds.map((feed) => (
+              <li key={feed.id}>{feed.label}: {feed.status}</li>
+            ))}
+          </ul>
+
+          <h2>Exceptions</h2>
+          {snapshot.exceptions.length ? (
+            <ul>
+              {snapshot.exceptions.map((ex, i) => (
+                <li key={i}>{ex.type}: {JSON.stringify(ex)}</li>
+              ))}
+            </ul>
+          ) : (
+            <p>No exceptions recorded.</p>
+          )}
+        </>
+      ) : null}
+
+      {printJob ? <PrintPreview job={printJob} onClose={() => setPrintJob(null)} /> : null}
+    </section>
+  );
+}
