@@ -1,6 +1,6 @@
 // Local rehearsal only. No database client, storage, or Foodics adapter.
 // This is a synthetic story, not a restaurant order or a live inventory count.
-import { isRestaurantLoopback } from "../demoMode";
+import { unifiedRehearsalHostAllowed } from "../stagingMode";
 import { canProfileReadBranch } from "../../lib/rbacIntelligenceScope";
 import { addDecimal, subtractDecimal } from "../../inventory/inventoryIntelligence";
 import { planEligibleKitchenConsumption, resolveConsumptionSource } from "../inventory/consumptionEligibility";
@@ -12,9 +12,8 @@ export const DEMO_VIEWS = Object.freeze(["overview", "food-bible", "inventory", 
 const SOURCE = "synthetic_approved_fixture";
 const BRANCH = "khobar";
 const PREFIX = "nac-demo-";
-export function demoEvidenceAllowed({ hostname, search, profile, view, canAccessNav } = {}) {
-  return isRestaurantLoopback(hostname)
-    && new URLSearchParams(search || "").get("demo-evidence") === "1"
+export function demoEvidenceAllowed({ hostname, search, production = false, profile, view, canAccessNav } = {}) {
+  return unifiedRehearsalHostAllowed({ hostname, search, production })
     && profile?.assignmentPending !== true
     && canProfileReadBranch(profile, BRANCH)
     && DEMO_VIEWS.includes(view)

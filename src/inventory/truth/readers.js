@@ -48,6 +48,23 @@ export async function readAllPages(buildQuery, {
   return { rows, complete: false, pages: maxPages, error: null, reason: "page_cap_reached" };
 }
 
+export function isMissingColumnError(error) {
+  const code = String(error?.code || "").toUpperCase();
+  const message = String(error?.message || error || "").toLowerCase();
+  return code === "42703"
+    || code === "PGRST204"
+    || (message.includes("column") && message.includes("does not exist"))
+    || (message.includes("could not find") && message.includes("column"));
+}
+
+export function normalizeLegacyRecipeRow(row) {
+  if (!row || typeof row !== "object") return row;
+  return {
+    ...row,
+    name_en: row.name_en ?? row.name ?? null,
+  };
+}
+
 export function isMissingRelationError(error) {
   const code = String(error?.code || "");
   const message = String(error?.message || error || "").toLowerCase();
@@ -205,6 +222,7 @@ export async function readLegacyFoodicsSales(client, {
 /** Food Bible read contract (shared with Inventory Truth). */
 export const INGREDIENT_SELECT = "id,canonical_name,active,base_inventory_unit,category,branch_id,scope";
 export const RECIPE_SELECT = "id,name,normalized_name,name_en,recipe_type,menu_item_id,branch_id,output_quantity,output_unit,active";
+export const RECIPE_SELECT_LEGACY = "id,name,normalized_name,recipe_type,menu_item_id,branch_id,output_quantity,output_unit,active";
 export const VERSION_SELECT = "id,recipe_id,version_number,status,yield_percentage,effective_from,effective_to";
 /**
  * Graph reads for Ask NAC consumption also carry the version documentation
@@ -230,10 +248,14 @@ export async function readRecipeGraphInputs(client, {
   const branchOr = branchId ? `branch_id.is.null,branch_id.eq.${branchId}` : null;
   const scoped = (query) => (branchOr ? query.or(branchOr) : query);
   const options = { orderBy: ["id"], pageSize, maxPages };
-  const [recipes, ingredients] = await Promise.all([
+  let [recipes, ingredients] = await Promise.all([
     readAllPages(() => scoped(client.from("inventory_recipes").select(RECIPE_SELECT)), options),
     readAllPages(() => scoped(client.from("inventory_ingredients").select(INGREDIENT_SELECT)), options),
   ]);
+  if (recipes.error && isMissingColumnError(recipes.error)) {
+    const legacy = await readAllPages(() => scoped(client.from("inventory_recipes").select(RECIPE_SELECT_LEGACY)), options);
+    recipes = { ...legacy, rows: (legacy.rows || []).map(normalizeLegacyRecipeRow) };
+  }
   const firstError = recipes.error || ingredients.error;
   if (firstError) return { recipes: [], versions: [], lines: [], ingredients: [], complete: false, error: firstError };
   const recipeIds = recipes.rows.map((row) => row.id);
@@ -241,10 +263,20 @@ export async function readRecipeGraphInputs(client, {
   let complete = recipes.complete && ingredients.complete;
   for (let i = 0; i < recipeIds.length; i += IN_CHUNK) {
     const chunk = recipeIds.slice(i, i + IN_CHUNK);
-    const read = await readAllPages(
+    let read = await readAllPages(
       () => client.from("inventory_recipe_versions").select(GRAPH_VERSION_SELECT).in("recipe_id", chunk).in("status", ["active", "retired"]),
       options,
     );
+    if (read.error && isMissingColumnError(read.error)) {
+      const legacyVersions = await readAllPages(
+        () => client.from("inventory_recipe_versions").select(VERSION_SELECT).in("recipe_id", chunk).in("status", ["active", "retired"]),
+        options,
+      );
+      read = {
+        ...legacyVersions,
+        rows: (legacyVersions.rows || []).map((row) => ({ ...row, documentation: row.documentation ?? {} })),
+      };
+    }
     if (read.error) return { recipes: [], versions: [], lines: [], ingredients: [], complete: false, error: read.error };
     versions.push(...read.rows);
     complete = complete && read.complete;

@@ -82,6 +82,8 @@ export async function fetchReportsReadiness(supabase, { from, to, branch, rbacPr
 
   const acc = {
     cashUpDates: [],
+    cashUpUnavailable: false,
+    cashUpNotice: null,
     reviewDates: [],
     creatorBatches: [],
     productByCreatorBatches: [],
@@ -95,6 +97,10 @@ export async function fetchReportsReadiness(supabase, { from, to, branch, rbacPr
 
   cashP.then((cashUp) => {
     acc.cashUpDates = cashUp.cashUpDates || [];
+  acc.cashUpUnavailable = Boolean(cashUp.rpcUnavailable);
+  acc.cashUpNotice = cashUp.notice || null;
+    acc.cashUpUnavailable = Boolean(cashUp.rpcUnavailable);
+    acc.cashUpNotice = cashUp.notice || null;
     paint();
   }).catch(() => {});
   reviewP.then((reviewCoverage) => {

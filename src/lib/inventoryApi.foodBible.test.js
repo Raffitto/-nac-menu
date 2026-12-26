@@ -170,4 +170,80 @@ describe("fetchFoodBibleOverview", () => {
     expect(overview.rows.some((row) => /TEMP VERIFY/i.test(row.displayName))).toBe(false);
     expect(overview.rows.find((row) => row.displayName === "Big NAC")?.placementSummary).toMatch(/Brunch/);
   });
+
+  test("falls back cleanly when staging inventory_recipes lacks name_en (Postgres 42703) without fabricating zero portions", async () => {
+    fetchMenuCatalogueForBranch.mockResolvedValue({
+      data: {
+        categories: [{ id: "cat-1", name_en: "Mains" }],
+        sections: [{ id: "sec-1", category_id: "cat-1", name_en: "Plates" }],
+        items: [{ id: "menu-1", section_id: "sec-1", name_en: "Burrata", active: true, sold_out: false }],
+      },
+      error: null,
+    });
+
+    mockFrom.mockImplementation((table) => {
+      if (table === "inventory_recipes") {
+        return {
+          select: jest.fn((cols) => {
+            const chain = {
+              or: jest.fn(() => chain),
+              order: jest.fn(() => {
+                if (cols.includes("name_en")) {
+                  return Promise.resolve({
+                    data: null,
+                    error: { code: "42703", message: "column inventory_recipes.name_en does not exist" },
+                  });
+                }
+                return Promise.resolve({
+                  data: [
+                    {
+                      id: "rec-1",
+                      name: "Burrata",
+                      normalized_name: "burrata",
+                      recipe_type: "menu_item",
+                      menu_item_id: "menu-1",
+                      branch_id: "khobar",
+                      output_quantity: 1,
+                      output_unit: "each",
+                      active: true,
+                    },
+                  ],
+                  error: null,
+                });
+              }),
+            };
+            return chain;
+          }),
+        };
+      }
+      if (table === "inventory_recipe_versions") {
+        return {
+          select: jest.fn((cols) => ({
+            order: jest.fn(() => {
+              if (cols.includes("updated_at")) {
+                return Promise.resolve({
+                  data: null,
+                  error: { code: "42703", message: "column inventory_recipe_versions.updated_at does not exist" },
+                });
+              }
+              return Promise.resolve({
+                data: [{ id: "ver-1", recipe_id: "rec-1", version_number: 1, status: "active" }],
+                error: null,
+              });
+            }),
+          })),
+        };
+      }
+      return emptyQuery();
+    });
+
+    const overview = await fetchFoodBibleOverview({ branchId: "khobar" });
+    const menuRow = overview.rows.find((row) => row.kind === "menu_item");
+    expect(menuRow).toBeTruthy();
+    expect(menuRow.recipeId).toBe("rec-1");
+    const mappedRecipe = overview.recipes.find((r) => r.id === "rec-1");
+    expect(mappedRecipe?.nameEn).toBe("Burrata");
+    expect(mappedRecipe?.portionCount ?? null).toBeNull();
+    expect(mappedRecipe?.portionSize ?? null).toBeNull();
+  });
 });

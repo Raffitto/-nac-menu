@@ -1,11 +1,26 @@
 import { advanceDemo, createDemoRun, demoEvidenceAllowed, demoEvidenceReport } from "./demoEvidence";
 const profile={authenticated:true,branchScope:"khobar"};
 const good={hostname:"localhost",search:"?demo-evidence=1",profile,view:"inventory",canAccessNav:()=>true};
-test("local explicit opt-in, signed in, scoped and existing role navigation only",()=>{
+test("local explicit opt-in and staging preview host, signed in, scoped and existing role navigation only",()=>{
   expect(demoEvidenceAllowed(good)).toBe(true);
-  for(const override of [{hostname:"nac-os.netlify.app"},{hostname:"preview--nac-os.netlify.app"},{search:"?demo-evidence=0"},
-    {profile:{authenticated:false,branchScope:"khobar"}},{profile:{...profile,branchScope:"riyadh"}},{view:"menu"},{canAccessNav:()=>false},
-    {profile:{...profile,assignmentPending:true}}]) expect(demoEvidenceAllowed({...good,...override})).toBe(false);
+  expect(demoEvidenceAllowed({...good,hostname:"6b2ee8fefdde2da2015d4c34--nac-os.netlify.app",search:"",production:false})).toBe(true);
+  expect(demoEvidenceAllowed({...good,hostname:"preview--nac-os.netlify.app",search:"?demo-evidence=1",production:false})).toBe(true);
+  for(const override of [
+    {hostname:"nac-os.netlify.app"},
+    {hostname:"nac-os.netlify.app",search:"?demo-evidence=1",production:false},
+    {hostname:"preview--nac-os.netlify.app",production:true},
+    {hostname:"preview--nac-os.netlify.app",search:"?demo-evidence=0"},
+    {hostname:"preview.netlify.app"},
+    {search:"?demo-evidence=0"},
+    {hostname:"preview--nac-os.netlify.app",search:"",profile:{authenticated:false,branchScope:"khobar"}},
+    {profile:{authenticated:false,branchScope:"khobar"}},
+    {profile:{...profile,branchScope:"riyadh"}},
+    {hostname:"preview--nac-os.netlify.app",search:"",profile:{...profile,branchScope:"riyadh"}},
+    {view:"menu"},
+    {canAccessNav:()=>false},
+    {hostname:"preview--nac-os.netlify.app",search:"",canAccessNav:()=>false},
+    {profile:{...profile,assignmentPending:true}},
+  ]) expect(demoEvidenceAllowed({...good,...override})).toBe(false);
 });
 test("one synthetic order flows from ordered to accepted and discounted, with stable identities",()=>{
   const run=createDemoRun();

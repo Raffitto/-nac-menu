@@ -95,17 +95,22 @@ export function assessExportCoverage({
   from,
   to,
   cashUpDates = [],
+  cashUpUnavailable = false,
+  cashUpNotice = null,
   reviewDates = [],
   creatorBatches = [],
   productByCreatorBatches = [],
 } = {}) {
-  const cashMissing = missingDates(new Set(cashUpDates), from, to);
   const cashPresent = (cashUpDates || []).filter((d) => d >= from && d <= to);
-  const cashStatus = cashMissing.length === 0
-    ? "ready"
-    : cashPresent.length
-      ? "partial"
-      : "missing";
+  const cashSourceUnavailable = Boolean(cashUpUnavailable) && cashPresent.length === 0;
+  const cashMissing = cashSourceUnavailable ? [] : missingDates(new Set(cashUpDates), from, to);
+  const cashStatus = cashSourceUnavailable
+    ? "unavailable"
+    : cashMissing.length === 0
+      ? "ready"
+      : cashPresent.length
+        ? "partial"
+        : "missing";
   const creator = assessFoodicsImportCoverage({
     from,
     to,
@@ -133,6 +138,8 @@ export function assessExportCoverage({
       label: "Cash Up",
       complete: cashStatus === "ready",
       status: cashStatus,
+      unavailable: cashSourceUnavailable,
+      notice: cashSourceUnavailable ? (cashUpNotice || "Vault cash-up data unavailable on this schema.") : null,
       present: cashPresent,
       missing: cashMissing,
     },

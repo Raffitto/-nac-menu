@@ -1,6 +1,6 @@
 // Read-only presentation tour and release-readiness metadata.
 // Strictly loopback ?demo-evidence=1 + fail-closed RBAC; zero live writes.
-import { isRestaurantLoopback } from "../demoMode";
+import { unifiedRehearsalHostAllowed } from "../stagingMode";
 import { canProfileReadBranch } from "../../lib/rbacIntelligenceScope";
 
 const BRANCH = "khobar";
@@ -144,10 +144,9 @@ export const READINESS_TIERS = Object.freeze([
   }),
 ]);
 
-export function presentationTourAllowed({ hostname, search, profile, canAccessNav } = {}) {
+export function presentationTourAllowed({ hostname, search, production = false, profile, canAccessNav } = {}) {
   return (
-    isRestaurantLoopback(hostname)
-    && new URLSearchParams(search || "").get("demo-evidence") === "1"
+    unifiedRehearsalHostAllowed({ hostname, search, production })
     && profile?.assignmentPending !== true
     && canProfileReadBranch(profile, BRANCH)
     && typeof canAccessNav === "function"

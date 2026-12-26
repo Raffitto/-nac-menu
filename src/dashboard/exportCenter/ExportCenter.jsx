@@ -27,6 +27,13 @@ function StatusRow({ item, from, to, onUpload }) {
       <div className="export-center-status" data-testid={`export-status-${item.id}`}>
         {item.status === "ready" ? (
           <p className="export-center-status-line">✓ Cash Up — Ready</p>
+        ) : item.status === "unavailable" ? (
+          <div>
+            <p className="export-center-status-line">Unavailable: Cash Up</p>
+            <p className="export-center-foodics-path">
+              {item.notice || "Vault cash-up data unavailable on this staging schema — missing financial data is not shown as zero."}
+            </p>
+          </div>
         ) : item.status === "partial" ? (
           <div>
             <p className="export-center-status-line">⚠ Cash Up — Partial</p>
@@ -100,6 +107,7 @@ export default function ExportCenter() {
   const [coverage, setCoverage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [statusNote, setStatusNote] = useState("");
   const readinessGen = useRef(0);
   const [payload, setPayload] = useState({
     cashFacts: [],
@@ -160,6 +168,7 @@ export default function ExportCenter() {
 
       const { coverage: next, cashUp, reviewCoverage, timings } = packed;
       const cashDates = cashUp?.cashUpDates || next?.cashUp?.present || [];
+      setStatusNote(cashUp?.rpcUnavailable && cashUp?.notice ? cashUp.notice : "");
       if (cashUp?.error && !cashDates.length) {
         setError(`Cash Up coverage query failed: ${cashUp.error}`);
       }
@@ -397,6 +406,7 @@ export default function ExportCenter() {
         ) : null}
       </section>
 
+      {statusNote ? <p className="export-center-status-note" role="status">{statusNote}</p> : null}
       {error ? <p className="export-center-error" role="alert">{error}</p> : null}
 
       <div className="export-center-actions">

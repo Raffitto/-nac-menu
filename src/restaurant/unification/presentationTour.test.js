@@ -14,17 +14,25 @@ const validCtx = {
   canAccessNav: () => true,
 };
 
-test("presentationTourAllowed enforces loopback, demo-evidence=1, authenticated Khobar scope, and overview nav", () => {
+test("presentationTourAllowed enforces loopback or non-production staging preview host, authenticated Khobar scope, and overview nav", () => {
   expect(presentationTourAllowed(validCtx)).toBe(true);
+  expect(presentationTourAllowed({ ...validCtx, hostname: "6b2ee8fefdde2da2015d4c34--nac-os.netlify.app", search: "", production: false })).toBe(true);
+  expect(presentationTourAllowed({ ...validCtx, hostname: "preview--nac-os.netlify.app", search: "?demo-evidence=1", production: false })).toBe(true);
   for (const override of [
     { hostname: "nac-os.netlify.app" },
-    { hostname: "preview--nac-os.netlify.app" },
+    { hostname: "nac-os.netlify.app", search: "?demo-evidence=1", production: false },
+    { hostname: "preview--nac-os.netlify.app", production: true },
+    { hostname: "preview--nac-os.netlify.app", search: "?demo-evidence=0" },
+    { hostname: "preview.netlify.app" },
     { search: "?demo-evidence=0" },
     { search: "" },
+    { hostname: "preview--nac-os.netlify.app", search: "", profile: { ...profile, authenticated: false } },
     { profile: { ...profile, authenticated: false } },
     { profile: { ...profile, assignmentPending: true } },
     { profile: { ...profile, branchScope: "riyadh" } },
+    { hostname: "preview--nac-os.netlify.app", search: "", profile: { ...profile, branchScope: "riyadh" } },
     { canAccessNav: () => false },
+    { hostname: "preview--nac-os.netlify.app", search: "", canAccessNav: () => false },
   ]) {
     expect(presentationTourAllowed({ ...validCtx, ...override })).toBe(false);
   }

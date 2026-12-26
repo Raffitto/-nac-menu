@@ -134,13 +134,13 @@ export async function collectWeeklyDashboardData(
       startDate,
       endDate,
       includeDailyBreakdown: true,
-    }).catch((err) => ({ dayCount: 0, error: err.message, dailyBreakdown: [] })),
+    }).catch((err) => ({ dayCount: null, totalSales: null, totalGuests: null, totalOrders: null, averageSpend: null, totalDeliverySales: null, totalDeliveryOrders: null, unavailable: true, error: err.message, dailyBreakdown: [] })),
     fetchCashUpRangeAggregationViaRpc(supabase, {
       branch,
       startDate: ninetyStart,
       endDate,
       includeDailyBreakdown: true,
-    }).catch((err) => ({ dayCount: 0, error: err.message, dailyBreakdown: [] })),
+    }).catch((err) => ({ dayCount: null, totalSales: null, totalGuests: null, totalOrders: null, averageSpend: null, totalDeliverySales: null, totalDeliveryOrders: null, unavailable: true, error: err.message, dailyBreakdown: [] })),
     getVaultFacts(supabase, {
       branch,
       startDate,

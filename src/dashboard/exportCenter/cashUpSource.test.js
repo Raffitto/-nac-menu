@@ -1,3 +1,4 @@
+import { assessExportCoverage } from "./coverage";
 import { cashUpBusinessDate, fetchCanonicalCashUpForExport, fetchCashUpCoverage } from "./cashUpSource";
 
 describe("canonical Cash Up source", () => {
@@ -56,5 +57,58 @@ describe("canonical Cash Up source", () => {
       to: "2026-08-01",
     });
     expect(coverage.cashUpDates).toEqual(["2026-08-01"]);
+  });
+
+  test("missing get_vault_cash_up_range_aggregate RPC falls back cleanly without crashing or fabricating zero totals", async () => {
+    const supabase = {
+      rpc: async () => ({
+        data: null,
+        error: {
+          code: "PGRST202",
+          message: "Could not find the function public.get_vault_cash_up_range_aggregate(p_branch_id, p_end_date, p_include_daily_breakdown, p_start_date) in the schema cache",
+        },
+      }),
+      from: () => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          lte: () => q,
+          gte: () => q,
+          is: () => q,
+          order: () => q,
+          range: async () => ({ data: [], error: null }),
+        };
+        return q;
+      },
+    };
+    const coverage = await fetchCashUpCoverage(supabase, {
+      branch: "khobar",
+      from: "2026-12-20",
+      to: "2026-12-26",
+    });
+    expect(coverage.error).toBeNull();
+    expect(coverage.rpcUnavailable).toBe(true);
+    expect(coverage.rpcAgg).toBeNull();
+    expect(coverage.notice).toMatch(/staging schema/i);
+
+    const readiness = assessExportCoverage({
+      from: "2026-12-20",
+      to: "2026-12-26",
+      cashUpDates: coverage.cashUpDates,
+      cashUpUnavailable: coverage.rpcUnavailable,
+      cashUpNotice: coverage.notice,
+    });
+    expect(readiness.cashUp.status).toBe("unavailable");
+    expect(readiness.cashUp.unavailable).toBe(true);
+    expect(readiness.cashUp.complete).toBe(false);
+
+    const exported = await fetchCanonicalCashUpForExport(supabase, {
+      branch: "khobar",
+      from: "2026-12-20",
+      to: "2026-12-26",
+    });
+    expect(exported.error).toBeNull();
+    expect(exported.rpcUnavailable).toBe(true);
+    expect(exported.rpcAgg).toBeNull();
   });
 });

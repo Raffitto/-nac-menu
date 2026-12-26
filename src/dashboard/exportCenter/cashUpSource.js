@@ -2,7 +2,7 @@
  * Canonical Cash Up for Reports — same Vault facts Ask NAC uses.
  */
 
-import { fetchCashUpRangeAggregationViaRpc } from "../../intelligence/askNac/vault/vaultCashUpRangeRpc";
+import { fetchCashUpRangeAggregationViaRpc, isMissingRpcFunctionError } from "../../intelligence/askNac/vault/vaultCashUpRangeRpc";
 
 const PAGE = 1000;
 
@@ -66,7 +66,19 @@ export function cashUpDatesFromRpc(rpcAgg) {
     .map((row) => row.date);
 }
 
-/** Lightweight coverage only — no fact-table scan. */
+const VAULT_RPC_UNAVAILABLE_NOTICE =
+  "Vault cash-up range aggregate is not enabled on this staging schema; report readiness reflects available sources only.";
+
+function isMissingTableOrRelation(error) {
+  const code = String(error?.code || "").toUpperCase();
+  const message = String(error?.message || error || "").toLowerCase();
+  return code === "42P01"
+    || code === "PGRST205"
+    || message.includes("does not exist")
+    || message.includes("could not find the table");
+}
+
+/** Lightweight coverage only — falls back cleanly if the staging RPC is not deployed. */
 export async function fetchCashUpCoverage(supabase, { branch, from, to }) {
   try {
     const rpcAgg = await fetchCashUpRangeAggregationViaRpc(supabase, {
@@ -76,9 +88,35 @@ export async function fetchCashUpCoverage(supabase, { branch, from, to }) {
       includeDailyBreakdown: true,
     });
     const cashUpDates = [...new Set(cashUpDatesFromRpc(rpcAgg))].sort();
-    return { cashUpDates, rpcAgg, error: null };
+    return { cashUpDates, rpcAgg, error: null, rpcUnavailable: false, notice: null };
   } catch (err) {
-    return { cashUpDates: [], rpcAgg: null, error: err?.message || String(err) };
+    if (isMissingRpcFunctionError(err)) {
+      let factDates = [];
+      if (typeof supabase?.from === "function") {
+        try {
+          const facts = await fetchCashUpFactsPaged(supabase, { branch, from, to });
+          factDates = [...new Set(facts.map(cashUpBusinessDate).filter(Boolean))].sort();
+        } catch (factsErr) {
+          if (!isMissingTableOrRelation(factsErr)) {
+            return {
+              cashUpDates: [],
+              rpcAgg: null,
+              error: null,
+              rpcUnavailable: true,
+              notice: VAULT_RPC_UNAVAILABLE_NOTICE,
+            };
+          }
+        }
+      }
+      return {
+        cashUpDates: factDates,
+        rpcAgg: null,
+        error: null,
+        rpcUnavailable: true,
+        notice: VAULT_RPC_UNAVAILABLE_NOTICE,
+      };
+    }
+    return { cashUpDates: [], rpcAgg: null, error: err?.message || String(err), rpcUnavailable: false, notice: null };
   }
 }
 
@@ -89,6 +127,7 @@ export async function fetchCashUpCoverage(supabase, { branch, from, to }) {
 export async function fetchCanonicalCashUpForExport(supabase, { branch, from, to }) {
   let rpcAgg = null;
   let rpcError = null;
+  let rpcUnavailable = false;
   try {
     rpcAgg = await fetchCashUpRangeAggregationViaRpc(supabase, {
       branch,
@@ -97,7 +136,11 @@ export async function fetchCanonicalCashUpForExport(supabase, { branch, from, to
       includeDailyBreakdown: true,
     });
   } catch (err) {
-    rpcError = err?.message || String(err);
+    if (isMissingRpcFunctionError(err)) {
+      rpcUnavailable = true;
+    } else {
+      rpcError = err?.message || String(err);
+    }
   }
 
   let facts = [];
@@ -105,7 +148,9 @@ export async function fetchCanonicalCashUpForExport(supabase, { branch, from, to
   try {
     facts = await fetchCashUpFactsPaged(supabase, { branch, from, to });
   } catch (err) {
-    factsError = err?.message || String(err);
+    if (!isMissingTableOrRelation(err)) {
+      factsError = err?.message || String(err);
+    }
   }
 
   const rpcDates = cashUpDatesFromRpc(rpcAgg);
@@ -120,6 +165,8 @@ export async function fetchCanonicalCashUpForExport(supabase, { branch, from, to
     facts,
     cashUpDates,
     rpcAgg,
+    rpcUnavailable,
+    notice: rpcUnavailable ? VAULT_RPC_UNAVAILABLE_NOTICE : null,
     error: !cashUpDates.length ? (rpcError || factsError || null) : null,
   };
 }

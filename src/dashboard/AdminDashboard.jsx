@@ -41,6 +41,7 @@ import AdminBootShell from "./components/AdminBootShell";
 import NacActionPresenter from "./components/NacActionPresenter";
 import { isScrollableView, OVERVIEW_TABS, adminViewFromLocation, shellNavItems, syncAdminViewLocation } from "./navigation";
 import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
+import { isProductionHost } from "../restaurant/stagingMode";
 import { nacStagingEnabled, STAGING_LABEL, stagingPinEntryRequested } from "../restaurant/stagingMode";
 import { isUnifiedOverviewEnabled } from "./config/unifiedOverview";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
@@ -237,9 +238,11 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const [trainingReviewed, setTrainingReviewed] = useState({});
   const [tourStep, setTourStep] = useState(0);
   const [tourBarVisible, setTourBarVisible] = useState(false);
+  const currentHost = typeof window === "undefined" ? "" : window.location.hostname;
   const demoContext = {
-    hostname: typeof window === "undefined" ? "" : window.location.hostname,
+    hostname: currentHost,
     search: typeof window === "undefined" ? "" : window.location.search,
+    production: isProductionHost(currentHost),
     profile: rbac.profile, view: adminView, canAccessNav,
   };
   const demoAllowed = demoEvidenceAllowed(demoContext);

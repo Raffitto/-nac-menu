@@ -292,7 +292,7 @@ export function mapRecipeRow(row) {
     id: row.id,
     name: row.name,
     normalizedName: row.normalized_name,
-    nameEn: row.name_en,
+    nameEn: row.name_en ?? row.name ?? null,
     nameAr: row.name_ar,
     internalName: row.internal_name,
     recipeType: normalizeRecipeType(row.recipe_type),
