@@ -21,6 +21,7 @@ import {
 import { supabase } from "../../lib/supabase";
 import { useOperationalDashboard } from "../hooks/useOperationalDashboard";
 import PlatformStatusBanner from "../components/PlatformStatusBanner";
+import ExecutiveCommercialOverview from "../components/ExecutiveCommercialOverview";
 import OperationalTrustBadge from "../components/OperationalTrustBadge";
 import SessionStabilizationDiagnostics from "../components/SessionStabilizationDiagnostics";
 import LiveActivity from "../components/LiveActivity";
@@ -343,6 +344,7 @@ function OperationalDashboardBody(props) {
       </div>
 
       <PlatformStatusBanner platformStatus={platformStatus} />
+      <ExecutiveCommercialOverview branchId={filters?.branch || "khobar"} enabled={Boolean(session) && active} />
       {error ? (
         <div className="nac-ops-user-note nac-ops-range-note--warn" role="alert">
           <p>{error}</p>

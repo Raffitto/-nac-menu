@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import HubTabs from "../components/HubTabs";
 import GlobalFilterBar from "../components/GlobalFilterBar";
 import ExecutiveExportButton from "../components/ExecutiveExportButton";
+import { DataAvailabilityTrigger } from "../components/ExecutiveCommercialOverview";
 import IntelligenceDataStatus from "../components/IntelligenceDataStatus";
 import {
   INTELLIGENCE_NAV_COMMANDS,
@@ -181,6 +182,7 @@ function IntelligenceHubDesktop() {
           </div>
           <div className="nac-platform-header-actions">
             <IntelligenceTrustStrip />
+            <DataAvailabilityTrigger />
             {showExecutiveExport ? <ExecutiveExportButton /> : null}
           </div>
         </div>
