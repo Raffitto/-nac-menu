@@ -497,6 +497,10 @@
     grid-template-columns: 1fr;
   }
 
+  .nac-overview-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .nac-ent-kpi {
     min-height: 96px;
   }
@@ -509,6 +513,22 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px 0;
+}
+
+.nac-ent-shell-chrome__left,
+.nac-ent-shell-chrome__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nac-overview-hero {
+  margin-bottom: 16px;
+}
+
+.nac-overview-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .nac-ent-branch-switcher {

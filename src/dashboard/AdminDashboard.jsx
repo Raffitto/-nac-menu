@@ -989,14 +989,14 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
               <HubTabs tabs={OVERVIEW_TABS} active={overviewTab} onChange={setOverviewTab} />
             ) : null}
 
-            {session && (
+            {session && !unifiedOverview ? (
               <GlobalFilterBar
                 variant="extended"
                 onRefresh={loadDashboard}
                 onExport={handleExport}
                 loading={loading}
               />
-            )}
+            ) : null}
 
             {unifiedOverview ? (
               <Suspense fallback={<ViewFallback label="Loading operational dashboard…" />}>
