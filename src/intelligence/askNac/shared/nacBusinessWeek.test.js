@@ -5,6 +5,7 @@ import {
   nacLikeForLikePriorWeek,
   nacPreviousBusinessWeekRange,
   nacThisWeekPeriod,
+  parseNacWeekPhrase,
 } from "./nacBusinessWeek";
 
 const SUN6 = new Date("2026-09-06T12:00:00+03:00");
@@ -27,6 +28,17 @@ describe("NAC Sunday-start business week", () => {
     });
     expect(nacLastWeekPeriod(SUN6).startDate).toBe("2026-08-30");
     expect(nacLastWeekPeriod(SUN6).endDate).toBe("2026-09-05");
+  });
+
+  test("parses last completed Sunday-Saturday week phrases", () => {
+    expect(parseNacWeekPhrase("last completed Sunday–Saturday week", SUN6)).toMatchObject({
+      startDate: "2026-08-30",
+      endDate: "2026-09-05",
+    });
+    expect(parseNacWeekPhrase("this week", WED9)).toMatchObject({
+      startDate: "2026-09-06",
+      endDate: "2026-09-12",
+    });
   });
 
   test("partial week like-for-like uses same weekday positions", () => {

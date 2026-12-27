@@ -25,6 +25,7 @@ import {
 } from "./canonicalSalesBasis";
 import { classifyDataState } from "./dataStateTaxonomy";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
+import { cachedDashboardQuery } from "./dashboardQueryCache";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
 
@@ -785,7 +786,20 @@ function buildDataAvailabilityMatrix({
 /**
  * Fetches a unified, read-only commercial snapshot for Overview, Intelligence & Print Center.
  */
-export async function fetchLiveCommercialSnapshot({
+export async function fetchLiveCommercialSnapshot(options = {}) {
+  const branchId = options.branchId || "khobar";
+  const days = options.days || 30;
+  const supabaseClient = options.supabaseClient === undefined ? supabase : options.supabaseClient;
+  if (!supabaseClient || supabaseClient === supabase) {
+    return cachedDashboardQuery(
+      ["commercial", branchId, days],
+      () => fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient }),
+    );
+  }
+  return fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient });
+}
+
+async function fetchLiveCommercialSnapshotUncached({
   branchId = "khobar",
   days = 30,
   supabaseClient = supabase,

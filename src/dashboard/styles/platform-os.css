@@ -128,7 +128,12 @@
   font-size: 0.65rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: rgba(249, 249, 247, 0.4);
+  color: #c5d0d2;
+}
+
+[data-theme="light"] .nac-filter-pill-label,
+.admin-shell[data-theme="light"] .nac-filter-pill-label {
+  color: #3d5258;
 }
 
 .nac-filter-pill select {

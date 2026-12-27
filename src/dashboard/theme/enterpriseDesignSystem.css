@@ -318,9 +318,10 @@
   border-radius: 999px;
   border: 1px solid var(--nac-ent-teal);
   background: var(--nac-ent-teal);
-  color: #fff;
+  color: #f9f9f7;
   padding: 8px 14px;
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -409,9 +410,10 @@
 
 .admin-shell .nac-pc-btn,
 .admin-shell .nac-ent-btn {
-  background: #8f7a57;
-  border-color: #8f7a57;
-  color: #1a282c;
+  background: #30484e;
+  border-color: #30484e;
+  color: #f9f9f7;
+  font-weight: 600;
 }
 
 .admin-shell .nac-pc-btn--secondary,
@@ -588,6 +590,19 @@
   overflow-y: auto;
   display: grid;
   gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.nac-ent-drawer__footer {
+  flex-shrink: 0;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--nac-ent-hairline);
+  background: var(--nac-ent-surface);
+}
+
+.nac-ent-coverage-grid.is-stacked {
+  grid-template-columns: 1fr;
 }
 
 .nac-ent-drawer-card {

@@ -318,9 +318,18 @@ body {
 .glass-pill {
   padding: 12px 18px;
   border-radius: 999px;
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
+  background: #30484e;
+  border: 1px solid rgba(244, 241, 234, 0.28);
+  color: #f9f9f7;
+  font-weight: 600;
   backdrop-filter: none;
+}
+
+[data-theme="light"] .glass-pill,
+.admin-shell[data-theme="light"] .glass-pill {
+  background: #ffffff;
+  border-color: rgba(48, 72, 78, 0.28);
+  color: #1a282c;
 }
 
 .stats-grid {

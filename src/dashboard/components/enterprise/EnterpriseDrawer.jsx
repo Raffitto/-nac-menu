@@ -7,6 +7,7 @@ export default function EnterpriseDrawer({
   kicker = "On demand",
   onClose,
   children,
+  footer = null,
   testId = "enterprise-drawer",
   labelledBy,
 }) {
@@ -47,6 +48,7 @@ export default function EnterpriseDrawer({
           </button>
         </header>
         <div className="nac-ent-drawer__body">{children}</div>
+        {footer ? <footer className="nac-ent-drawer__footer">{footer}</footer> : null}
       </aside>
     </div>
   );

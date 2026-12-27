@@ -24,6 +24,16 @@ export default function DataSourceHealthDrawer({
       title="Data & Source Health"
       kicker="Progressive disclosure"
       testId="data-source-health-drawer"
+      footer={(
+        <div className="nac-ent-drill">
+          {onRefresh ? (
+            <button type="button" className="nac-ent-btn" onClick={onRefresh} data-testid="source-health-refresh">
+              Refresh connected sources
+            </button>
+          ) : null}
+          <DriveReconnectButton label="Reconnect Google Drive" />
+        </div>
+      )}
     >
       <p className="nac-ent-muted">
         Reconciliation evidence, Drive sync, folder status, and manual refresh stay here so manager dashboards remain calm.
@@ -64,16 +74,8 @@ export default function DataSourceHealthDrawer({
         loading={loading}
         error={error}
         showReconnect={false}
+        stacked
       />
-
-      <div className="nac-ent-drill">
-        {onRefresh ? (
-          <button type="button" className="nac-ent-btn" onClick={onRefresh} data-testid="source-health-refresh">
-            Refresh connected sources
-          </button>
-        ) : null}
-        <DriveReconnectButton label="Reconnect Google Drive" />
-      </div>
     </EnterpriseDrawer>
   );
 }

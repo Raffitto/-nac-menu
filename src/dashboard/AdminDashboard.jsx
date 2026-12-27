@@ -476,7 +476,11 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     const branch = filters?.branch && filters.branch !== "all" ? filters.branch : "khobar";
     const run = () => {
       import("./services/dashboardPrefetch")
-        .then((mod) => mod.prefetchManagementSnapshots({ branchId: branch, profile: rbac.profile }))
+        .then((mod) => mod.prefetchManagementSnapshots({
+          branchId: branch,
+          profile: rbac.profile,
+          includeWeekly: adminView === "weekly-reports" || adminView === "finance",
+        }))
         .catch(() => {});
     };
     const idle = window.requestIdleCallback

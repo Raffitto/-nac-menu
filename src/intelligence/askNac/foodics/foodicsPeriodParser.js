@@ -2,6 +2,8 @@
  * Parse Foodics date ranges from natural language (calendar months / relative periods).
  */
 
+import { parseNacWeekPhrase } from "../shared/nacBusinessWeek";
+
 const MONTH_MAP = Object.freeze({
   january: 0,
   jan: 0,
@@ -82,10 +84,13 @@ export function parseFoodicsPeriodFromQuestion(question = "", referenceDate = ne
     return monthBounds(shifted.year, shifted.monthIndex);
   }
 
+  const week = parseNacWeekPhrase(question, referenceDate);
+  if (week) return week;
+
   const named = parseNamedMonth(q, referenceDate);
   if (named) return named;
 
-  if (/\b(last 7|7d|7 days|past week|this week)\b/.test(q)) {
+  if (/\b(last 7|7d|7 days|past week)\b/.test(q)) {
     const end = referenceDate.toISOString().slice(0, 10);
     const startDate = new Date(referenceDate.getTime() - 6 * 86400000).toISOString().slice(0, 10);
     return { startDate, endDate: end, label: "Last 7 days" };

@@ -8,14 +8,15 @@ import { fetchLiveCommercialSnapshot } from "./liveCommercialDataService";
 import { fetchOperationalCoverage } from "./operationalCoverageService";
 import { fetchWeeklyReportingSnapshot, latestCompletedWeekEnding } from "./weeklyReportingService";
 
-export function prefetchManagementSnapshots({ branchId = "khobar", profile } = {}) {
+export function prefetchManagementSnapshots({ branchId = "khobar", profile, includeWeekly = false } = {}) {
   const branch = branchId && branchId !== "all" ? branchId : "khobar";
-  const weekEnding = latestCompletedWeekEnding();
   cachedDashboardQuery(
     ["commercial", branch, 30],
     () => fetchLiveCommercialSnapshot({ branchId: branch, days: 30 }),
   ).catch(() => {});
   fetchOperationalCoverage({ branchId: branch }).catch(() => {});
+  if (!includeWeekly) return;
+  const weekEnding = latestCompletedWeekEnding();
   cachedDashboardQuery(
     ["weekly", branch, weekEnding],
     () => fetchWeeklyReportingSnapshot({
