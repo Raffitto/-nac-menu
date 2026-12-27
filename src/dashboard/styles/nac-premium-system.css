@@ -328,6 +328,20 @@
   border-color: rgba(212, 189, 146, 0.16);
 }
 
+.admin-shell[data-theme="light"] .nac-exec-insight-card,
+.admin-shell[data-theme="light"] .nac-exec-insight-title,
+.admin-shell[data-theme="light"] .nac-exec-insight-detail,
+.admin-shell[data-theme="light"] .nac-exec-insight-cat {
+  background: #ffffff;
+  color: #1b2a2e;
+  border-color: rgba(48, 72, 78, 0.16);
+}
+
+.admin-shell[data-theme="light"] .nac-exec-insight-cat,
+.admin-shell[data-theme="light"] .nac-exec-insight-detail {
+  color: #3d5258;
+}
+
 .nac-exec-chart-wrap,
 .nac-mini-bars {
   min-height: 140px;

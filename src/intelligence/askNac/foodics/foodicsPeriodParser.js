@@ -3,6 +3,7 @@
  */
 
 import { parseNacWeekPhrase } from "../shared/nacBusinessWeek";
+import { parseExplicitDateRangeFromText } from "../vault/vaultPeriodParser";
 
 const MONTH_MAP = Object.freeze({
   january: 0,
@@ -86,6 +87,11 @@ export function parseFoodicsPeriodFromQuestion(question = "", referenceDate = ne
 
   const week = parseNacWeekPhrase(question, referenceDate);
   if (week) return week;
+
+  const explicit = parseExplicitDateRangeFromText(question, referenceDate);
+  if (explicit?.startDate && explicit?.endDate) {
+    return { startDate: explicit.startDate, endDate: explicit.endDate, label: explicit.label };
+  }
 
   const named = parseNamedMonth(q, referenceDate);
   if (named) return named;

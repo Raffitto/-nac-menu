@@ -62,5 +62,11 @@ describe("foodicsPeriodParser", () => {
       .toMatchObject({ startDate: "2026-12-27", endDate: "2027-01-02" });
     expect(parseFoodicsPeriodFromQuestion("sales last week", sunday))
       .toMatchObject({ startDate: "2026-12-20", endDate: "2026-12-26" });
+    expect(parseFoodicsPeriodFromQuestion("weekly sales", sunday))
+      .toMatchObject({ startDate: "2026-12-20", endDate: "2026-12-26" });
+    expect(parseFoodicsPeriodFromQuestion("sales Dec 20-26", sunday))
+      .toMatchObject({ startDate: "2026-12-20", endDate: "2026-12-26" });
+    expect(parseFoodicsPeriodFromQuestion("sales this week", sunday))
+      .toMatchObject({ startDate: "2026-12-27", endDate: "2027-01-02" });
   });
 });

@@ -2094,7 +2094,7 @@ async function act(client, email, action, payload, branchId, role, session = nul
     const station = action === "setKitchenStatus" ? payload[2] : null;
     const actorRole = await stationActorRole(client, grant.branch_id, grant.role);
     if (action === "setKitchenStatus") {
-      if (!["accepted", "preparing", "ready", "cancelled"].includes(status)) {
+      if (!["accepted", "preparing", "ready", "served", "cancelled"].includes(status)) {
         throw new Error("status_invalid");
       }
       if (!["kitchen", "chef", "bar", "barista", "supervisor", "manager", "administrator"].includes(actorRole)) {

@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { salesQueryDenied } from "./salesBranchAuthorization.ts";
+import { parseExplicitDateRangeFromText } from "./vaultPeriodParser.ts";
 
 export const DEFAULT_IMPORT_TYPE = "waiter_product_sales";
 
@@ -84,7 +85,8 @@ function parseNacWeekPhrase(question = "", referenceDate = new Date()): FoodicsP
   const lastCompleted =
     /\blast completed sunday-saturday week\b/.test(q)
     || /\blast sunday-saturday week\b/.test(q)
-    || /\blast week\b/.test(q);
+    || /\blast week\b/.test(q)
+    || (/\bweekly\b/.test(q) && !/\bthis week\b/.test(q));
   const thisWeek = /\bthis sunday-saturday week\b/.test(q) || (/\bthis week\b/.test(q) && !lastCompleted);
   const today = riyadhIsoDate(referenceDate);
   if (lastCompleted) return sundaySaturdayWeek(today, true);
@@ -103,6 +105,10 @@ export function parseFoodicsPeriodFromQuestion(question = "", referenceDate = ne
   }
   const week = parseNacWeekPhrase(question, referenceDate);
   if (week) return week;
+  const explicit = parseExplicitDateRangeFromText(question, referenceDate);
+  if (explicit?.startDate && explicit?.endDate) {
+    return { startDate: explicit.startDate, endDate: explicit.endDate, label: explicit.label };
+  }
   const named = parseNamedMonth(q, referenceDate);
   if (named) return named;
   if (/\b(last 7|7d|7 days|past week)\b/.test(q)) {

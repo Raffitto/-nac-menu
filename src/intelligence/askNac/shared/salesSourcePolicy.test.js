@@ -64,6 +64,18 @@ test("a today versus yesterday comparison stays two sources", () => {
   expect(routeAskNacIntent("compare foodics sales this week vs last week").salesSource).toBe(SALES_SOURCE.FOODICS_COMPARISON);
 });
 
+test("weekly commercial sales stay on Foodics completed-order rollups", () => {
+  for (const question of ["weekly sales", "sales last week", "sales this week", "sales Dec 20-26"]) {
+    expect(selectSalesSource(question)).toBe(SALES_SOURCE.FOODICS_LIVE);
+    expect(routeAskNacIntent(question).intent).toBe(ASK_NAC_INTENTS.SALES_TOTAL);
+    expect(routeAskNacIntent(question).salesSource).toBe(SALES_SOURCE.FOODICS_LIVE);
+  }
+  expect(routeAskNacIntent("sales last week").foodicsPeriod?.startDate)
+    .toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(routeAskNacIntent("sales last week").foodicsPeriod.startDate)
+    .not.toBe(routeAskNacIntent("sales last week").foodicsPeriod.endDate);
+});
+
 test("order count wording stays on Foodics", () => {
   for (const question of [
     "order count yesterday",

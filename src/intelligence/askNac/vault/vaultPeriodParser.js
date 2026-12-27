@@ -451,7 +451,7 @@ export function parseVaultPeriodFromQuestion(question = "", referenceDate = new 
     return previousCalendarWeekBounds(referenceDate);
   }
 
-  if (/\blast\s+week\b/.test(q)) {
+  if (/\blast\s+week\b/.test(q) || (/\bweekly\b/.test(q) && !/\bthis week\b/.test(q))) {
     return nacLastWeekPeriod(referenceDate);
   }
 

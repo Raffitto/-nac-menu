@@ -108,7 +108,8 @@ export function parseNacWeekPhrase(question = "", referenceDate = new Date()) {
   const lastCompleted =
     /\blast completed sunday-saturday week\b/.test(q)
     || /\blast sunday-saturday week\b/.test(q)
-    || /\blast week\b/.test(q);
+    || /\blast week\b/.test(q)
+    || (/\bweekly\b/.test(q) && !/\bthis week\b/.test(q));
   const thisWeek =
     /\bthis sunday-saturday week\b/.test(q)
     || (/\bthis week\b/.test(q) && !lastCompleted);
