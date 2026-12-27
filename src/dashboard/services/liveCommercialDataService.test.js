@@ -167,8 +167,11 @@ describe("liveCommercialDataService", () => {
     const snap = await fetchLiveCommercialSnapshot({ branchId: "khobar", days: 30, supabaseClient: mockClient });
 
     expect(snap.orders.status).toBe("live");
-    expect(snap.orders.netSales).toBe(6400); // voided row excluded
+    expect(snap.orders.grossSales).toBe(6400); // voided row excluded
+    expect(snap.orders.netSales).toBe(5565.22); // Ex-VAT: 6400 / 1.15
+    expect(snap.orders.vatAmount).toBe(834.78);
     expect(snap.orders.covers).toBe(57);
+    expect(snap.orders.orderCount).toBe(4);
     expect(snap.orders.latestDate).toBe("2026-12-25");
 
     expect(snap.menuEngineering.topItems[0].label).toBe("truffle burger");

@@ -255,7 +255,7 @@
   justify-content: center;
   padding: 1.25rem;
   background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(4px);
+  backdrop-filter: none;
 }
 
 .rev-export-modal {

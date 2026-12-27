@@ -8,7 +8,7 @@ import "../styles/platform-os.css";
  */
 export default function AdminBootShell({ message = "Opening NAC Hospitality OS…" }) {
   return (
-    <div className="admin-shell" data-testid="admin-boot-shell">
+    <div className="admin-shell" data-theme="dark" data-testid="admin-boot-shell">
       <div className="admin-bg-glow" />
       <aside className="admin-sidebar" aria-label="Primary navigation" aria-busy="true">
         <div>

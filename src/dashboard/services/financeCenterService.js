@@ -196,10 +196,12 @@ export function buildLiveFinanceDraft(weeklySnapshot) {
     branchId: weeklySnapshot?.branchId || "khobar",
     lines,
     supplementaryConnectedRevenue: {
-      label: "Supplementary Connected Revenue (Pending Finance VAT/Tender Signoff)",
+      label: "Supplementary Connected Revenue · Ex-VAT Net",
       netSalesMinor: connectedRevenueMinor,
+      grossSalesMinor: weeklySnapshot?.commercial?.mtd?.grossSalesMinor ?? null,
+      vatMinor: weeklySnapshot?.commercial?.mtd?.vatMinor ?? null,
       display: formatMinorSar(connectedRevenueMinor),
-      note: "Connected Foodics/commerce revenue is shown separately. Tender splits, Gross Profit, EBITDA, and Net Profit/(Loss) are not inferred from revenue alone.",
+      note: "Primary connected revenue is Ex-VAT Net Sales from completed orders (net_sales / 1.15). VAT-inclusive gross and 15% VAT stay in the audit breakdown. Tender splits, Gross Profit, EBITDA, and Net Profit/(Loss) are not inferred from revenue alone.",
     },
     inferredProfit: {
       grossProfit: null,

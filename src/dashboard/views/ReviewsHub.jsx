@@ -57,7 +57,7 @@ export default function ReviewsHub() {
           <div>
             <p className="nac-platform-kicker">{tab === "supernova" ? "Supernova Reviews" : "NAC Reviews"}</p>
             <h1>Reviews</h1>
-            <p className="nac-platform-sub">{tab === "supernova" ? "Supernova review QR scans" : "Staff performance, live activity, and branch competition"}</p>
+            <p className="nac-platform-sub">{tab === "supernova" ? "Supernova review QR scans from connected review sources" : "Live review_events, Google snapshots, staff performance, and branch competition"}</p>
           </div>
           {tab !== "supernova" && (
             <button type="button" className="nac-filter-action" onClick={openLeaderboard}>

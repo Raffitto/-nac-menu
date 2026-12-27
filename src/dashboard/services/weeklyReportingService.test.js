@@ -26,7 +26,7 @@ function order(date, extras = {}) {
     covers: extras.covers ?? 2,
     discount: extras.discount ?? 0,
     net_sales: extras.net_sales ?? 100,
-    status: extras.status || "closed",
+    status: extras.status || "completed",
   };
 }
 
@@ -78,19 +78,19 @@ describe("weeklyReportingService", () => {
       WEEK_DATES,
     );
     expect(metric.conflicts).toHaveLength(1);
-    expect(metric.netSalesMinor).toBe(toHalalas(80) + toHalalas(100) * 6);
+    expect(metric.grossSalesMinor).toBe(toHalalas(80) + toHalalas(100) * 6);
+    expect(metric.netSalesMinor).toBe(Math.round((toHalalas(80) + toHalalas(100) * 6) / 1.15));
   });
 
-  test("aggregates the exact Dec 20-26 commerce_orders week into minor units and weighted averages", () => {
+  test("aggregates the exact Dec 20-26 completed commerce_orders week on the Ex-VAT basis", () => {
     const dates = WEEK_DATES;
     const orders = [];
-    let remainingOrders = 751;
-    let remainingCovers = 1608;
-    let remainingSales = 128421;
+    let remainingOrders = 728;
+    let remainingCovers = 1570;
+    let remainingSales = 128214;
     let remainingDiscount = 69;
     dates.forEach((date, dayIdx) => {
-      const daysLeft = dates.length - dayIdx;
-      const dayOrders = dayIdx === dates.length - 1 ? remainingOrders : Math.floor(751 / 7) + (dayIdx < 751 % 7 ? 1 : 0);
+      const dayOrders = dayIdx === dates.length - 1 ? remainingOrders : 104;
       for (let i = 0; i < dayOrders; i += 1) {
         const last = remainingOrders === 1;
         const covers = last ? remainingCovers : Math.floor(remainingCovers / remainingOrders);
@@ -107,17 +107,27 @@ describe("weeklyReportingService", () => {
         remainingSales = Number((remainingSales - netSales).toFixed(2));
         remainingDiscount = Number((remainingDiscount - discount).toFixed(2));
       }
-      void daysLeft;
     });
+    for (let i = 0; i < 28; i += 1) {
+      orders.push(order("2026-12-26", {
+        id: "open-" + i,
+        status: "open",
+        covers: 1,
+        net_sales: 50,
+        discount: 0,
+      }));
+    }
 
-    expect(orders).toHaveLength(751);
+    expect(orders.filter((row) => row.status === "completed")).toHaveLength(728);
     const metric = aggregateOrdersForPeriod(orders, dates);
-    expect(metric.orders).toBe(751);
-    expect(metric.guests).toBe(1608);
-    expect(metric.netSalesMinor).toBe(12842100);
+    expect(metric.orders).toBe(728);
+    expect(metric.guests).toBe(1570);
+    expect(metric.grossSalesMinor).toBe(12821400);
+    expect(metric.netSalesMinor).toBe(11149043);
+    expect(metric.vatMinor).toBe(1672357);
     expect(metric.discountMinor).toBe(6900);
-    expect(metric.avgGuestMinor).toBe(7986);
-    expect(metric.avgCheckMinor).toBe(17100);
+    expect(metric.discountExVatMinor).toBe(6000);
+    expect(metric.openOrders).toBe(28);
     expect(metric.coverage.label).toBe("7/7 days covered");
     expect(metric.coverage.complete).toBe(true);
 
@@ -126,9 +136,9 @@ describe("weeklyReportingService", () => {
       weekEnding: "2026-12-26",
       sources: { orders },
     });
-    expect(snapshot.commercial.week.netSalesMinor).toBe(12842100);
-    expect(snapshot.commercial.week.avgGuestMinor).toBe(7986);
-    expect(snapshot.commercial.week.avgCheckMinor).toBe(17100);
+    expect(snapshot.commercial.week.netSalesMinor).toBe(11149043);
+    expect(snapshot.commercial.week.grossSalesMinor).toBe(12821400);
+    expect(snapshot.commercial.week.vatMinor).toBe(1672357);
     expect(snapshot.commercial.week.coverage.available).toBe(7);
     expect(snapshot.commercial.week.coverage.expected).toBe(7);
   });

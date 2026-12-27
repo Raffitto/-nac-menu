@@ -320,7 +320,6 @@ function OperationalDashboardBody(props) {
       <div className="nac-ops-dash__toolbar">
         <div>
           <p className="topbar-label">LIVE OPERATIONS</p>
-          <h2 className="nac-ops-dash__title">Operational Dashboard</h2>
           {refreshing ? (
             <p className="nac-platform-sub" style={{ marginTop: 4 }}>Refreshing…</p>
           ) : null}
@@ -378,6 +377,8 @@ function OperationalDashboardBody(props) {
         </p>
       </details>
 
+      <details className="nac-ops-secondary" data-testid="secondary-menu-diagnostics">
+        <summary>Secondary Menu &amp; Session Diagnostics</summary>
       <p className="bi-section-title">
         <Crown size={14} /> Executive Summary
       </p>
@@ -726,6 +727,7 @@ function OperationalDashboardBody(props) {
       )}
       </>
       ) : null}
+      </details>
     </section>
   );
 }

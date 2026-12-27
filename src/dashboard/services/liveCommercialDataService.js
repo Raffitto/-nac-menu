@@ -16,6 +16,14 @@
  */
 
 import { supabase } from "../../lib/supabase";
+import { fetchDriveSyncStatus } from "../../lib/askNacVaultApi";
+import {
+  SALES_BASIS,
+  aggregateCanonicalSales,
+  compareWindowTotals,
+  fourWeekNorm,
+} from "./canonicalSalesBasis";
+import { classifyDataState } from "./dataStateTaxonomy";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
 
@@ -125,124 +133,104 @@ function computeDeltaPct(current, previous) {
   return ((c - p) / Math.abs(p)) * 100;
 }
 
-function aggregateCommerceOrders(rows) {
-  if (!Array.isArray(rows) || rows.length === 0) {
+function sliceSeriesToWindow(dailySeries, windowDays) {
+  if (!Array.isArray(dailySeries) || dailySeries.length === 0) return [];
+  if (!windowDays || dailySeries.length <= windowDays) return dailySeries;
+  return dailySeries.slice(-windowDays);
+}
+
+function aggregateCommerceOrders(rows, { windowDays = null } = {}) {
+  const canonical = aggregateCanonicalSales(rows);
+  if (canonical.status !== "live") {
     return {
       status: "unavailable",
-      reason: "No live commerce_orders rows returned for the selected window.",
+      reason: canonical.reason,
       netSales: null,
+      grossSales: null,
+      vatAmount: null,
       covers: null,
       orderCount: null,
       avgCheck: null,
+      avgTicket: null,
       discountTotal: null,
+      discountExVat: null,
       taxTotal: null,
       dailySeries: [],
+      weekdayBreakdown: [],
+      orderTypeBreakdown: [],
       latestDate: null,
       earliestDate: null,
       deltas: { netSalesPct: null, coversPct: null, avgCheckPct: null },
-      rowCount: 0,
+      wow: { current: null, prior: null, deltaPct: null },
+      fourWeekNorm: { currentWeek: null, norm: null, deltaPct: null },
+      openOrders: canonical.openOrders,
+      openCovers: canonical.openCovers,
+      zeroValueCompletedOrders: canonical.zeroValueCompletedOrders,
+      zeroValueCompleted: canonical.zeroValueCompleted || [],
+      rowCount: canonical.rowCount,
+      basis: SALES_BASIS,
     };
   }
 
-  const byDate = new Map();
-  let netSales = 0;
-  let covers = 0;
-  let discountTotal = 0;
-  let taxTotal = 0;
-  let orderCount = 0;
+  const fullSeries = canonical.dailySeries;
+  const dailySeries = sliceSeriesToWindow(fullSeries, windowDays);
+  const windowCanonical = windowDays
+    ? aggregateCanonicalSales(
+        (rows || []).filter((row) => {
+          const date = String(row.business_date || "").slice(0, 10);
+          const allowed = new Set(dailySeries.map((d) => d.date));
+          return allowed.has(date);
+        }),
+      )
+    : canonical;
 
-  for (const row of rows) {
-    const status = String(row.status || "").toLowerCase();
-    if (status === "voided" || status === "cancelled" || status === "canceled") continue;
-    const dateKey = String(row.business_date || "").slice(0, 10);
-    if (!dateKey) continue;
-
-    const ns = toFiniteNumber(row.net_sales) ?? 0;
-    const cv = toFiniteNumber(row.covers) ?? 0;
-    const dc = toFiniteNumber(row.discount) ?? 0;
-    const tx = toFiniteNumber(row.tax) ?? 0;
-
-    netSales += ns;
-    covers += cv;
-    discountTotal += dc;
-    taxTotal += tx;
-    orderCount += 1;
-
-    const entry = byDate.get(dateKey) || {
-      date: dateKey,
-      netSales: 0,
-      covers: 0,
-      orders: 0,
-    };
-    entry.netSales += ns;
-    entry.covers += cv;
-    entry.orders += 1;
-    byDate.set(dateKey, entry);
-  }
-
-  const dailySeries = Array.from(byDate.values())
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((d) => ({
-      ...d,
-      netSales: Math.round(d.netSales * 100) / 100,
-      avgCheck: d.covers > 0 ? Math.round((d.netSales / d.covers) * 100) / 100 : null,
-    }));
-
-  if (orderCount === 0 || dailySeries.length === 0) {
-    return {
-      status: "unavailable",
-      reason: "No completed orders in the selected window.",
-      netSales: null,
-      covers: null,
-      orderCount: null,
-      avgCheck: null,
-      discountTotal: null,
-      taxTotal: null,
-      dailySeries: [],
-      latestDate: null,
-      earliestDate: null,
-      deltas: { netSalesPct: null, coversPct: null, avgCheckPct: null },
-      rowCount: 0,
-    };
-  }
-
-  // Period-over-period delta: second half vs first half of available daily series
-  const mid = Math.floor(dailySeries.length / 2);
-  let netSalesPct = null;
-  let coversPct = null;
-  let avgCheckPct = null;
-  if (mid >= 2) {
-    const prev = dailySeries.slice(0, mid);
-    const curr = dailySeries.slice(dailySeries.length - mid);
-    const prevSales = prev.reduce((s, d) => s + d.netSales, 0);
-    const currSales = curr.reduce((s, d) => s + d.netSales, 0);
-    const prevCovers = prev.reduce((s, d) => s + d.covers, 0);
-    const currCovers = curr.reduce((s, d) => s + d.covers, 0);
-    const prevAvg = prevCovers > 0 ? prevSales / prevCovers : null;
-    const currAvg = currCovers > 0 ? currSales / currCovers : null;
-    netSalesPct = computeDeltaPct(currSales, prevSales);
-    coversPct = computeDeltaPct(currCovers, prevCovers);
-    avgCheckPct = computeDeltaPct(currAvg, prevAvg);
-  }
+  const wow = compareWindowTotals(fullSeries, 7, 7);
+  const norm = fourWeekNorm(fullSeries);
+  const netSalesPct = wow.deltaPct;
+  const coversPct =
+    wow.prior && wow.prior.covers
+      ? computeDeltaPct(wow.current.covers, wow.prior.covers)
+      : null;
+  const avgCheckPct =
+    wow.current && wow.prior && wow.prior.orders
+      ? computeDeltaPct(
+          wow.current.orders ? wow.current.exVatNetSales / wow.current.orders : null,
+          wow.prior.exVatNetSales / wow.prior.orders,
+        )
+      : null;
 
   return {
     status: "live",
     reason: null,
-    netSales: Math.round(netSales * 100) / 100,
-    covers: Math.round(covers),
-    orderCount,
-    avgCheck: covers > 0 ? Math.round((netSales / covers) * 100) / 100 : null,
-    discountTotal: Math.round(discountTotal * 100) / 100,
-    taxTotal: Math.round(taxTotal * 100) / 100,
+    netSales: windowCanonical.exVatNetSales,
+    grossSales: windowCanonical.grossSales,
+    vatAmount: windowCanonical.vatAmount,
+    covers: windowCanonical.covers,
+    orderCount: windowCanonical.completedOrders,
+    avgCheck: windowCanonical.avgGuest,
+    avgTicket: windowCanonical.avgTicket,
+    discountTotal: windowCanonical.discountVatInc,
+    discountExVat: windowCanonical.discountExVat,
+    taxTotal: windowCanonical.vatAmount,
     dailySeries,
-    earliestDate: dailySeries[0].date,
-    latestDate: dailySeries[dailySeries.length - 1].date,
+    weekdayBreakdown: windowCanonical.weekdayBreakdown,
+    orderTypeBreakdown: windowCanonical.orderTypeBreakdown,
+    earliestDate: dailySeries[0]?.date || windowCanonical.earliestDate,
+    latestDate: dailySeries[dailySeries.length - 1]?.date || windowCanonical.latestDate,
     deltas: {
       netSalesPct,
       coversPct,
       avgCheckPct,
     },
-    rowCount: rows.length,
+    wow,
+    fourWeekNorm: norm,
+    openOrders: windowCanonical.openOrders,
+    openCovers: windowCanonical.openCovers,
+    openGrossSales: windowCanonical.openGrossSales,
+    zeroValueCompletedOrders: windowCanonical.zeroValueCompletedOrders,
+    zeroValueCompleted: windowCanonical.zeroValueCompleted,
+    rowCount: windowCanonical.rowCount,
+    basis: SALES_BASIS,
   };
 }
 
@@ -516,7 +504,7 @@ function buildActionableInsights({ orders, menuEngineering, creatorSales, reconc
     const peakDay = [...orders.dailySeries].sort((a, b) => b.netSales - a.netSales)[0];
     const deltaText =
       orders.deltas.netSalesPct !== null
-        ? " (" + formatPercentMetric(orders.deltas.netSalesPct, { decimals: 1, signed: true }) + " vs. prior half-window)"
+        ? " (" + formatPercentMetric(orders.deltas.netSalesPct, { decimals: 1, signed: true }) + " vs. prior week)"
         : "";
     insights.push({
       id: "sales-momentum",
@@ -661,6 +649,9 @@ function buildDataAvailabilityMatrix({
   reviewTracking,
   freshnessRows,
   syncStateRows,
+  googleSnapshots,
+  driveSync,
+  inventoryMovementsThrough,
 }) {
   const orderFreshness = (freshnessRows || []).find((r) => r.dataset === "orders");
   const menuSync = (syncStateRows || []).find((r) => r.report_type === "menu_engineering");
@@ -673,8 +664,13 @@ function buildDataAvailabilityMatrix({
       source: "commerce_orders",
       status: orders.status === "live" ? "live" : "unavailable",
       freshThrough: orderFreshness?.data_through || orders.latestDate || UNAVAILABLE_LABEL,
-      coverage: orders.rowCount ? orders.rowCount + " orders in window" : UNAVAILABLE_LABEL,
-      note: "Authenticated read-only branch-scoped Foodics POS orders.",
+      coverage: orders.orderCount != null ? orders.orderCount + " completed orders in window" : UNAVAILABLE_LABEL,
+      note: "Completed orders only. Primary revenue is Ex-VAT Net (net_sales / 1.15). Open orders stay in the operational alert.",
+      dataState: classifyDataState({
+        value: orders.netSales,
+        available: orders.status === "live",
+        lastUpdated: orders.latestDate,
+      }).state,
     },
     {
       id: "foodics_menu_engineering",
@@ -707,10 +703,13 @@ function buildDataAvailabilityMatrix({
       id: "commerce_reconciliation",
       domain: "Cash-Up vs. Foodics",
       source: "commerce_reconciliation",
-      status: reconciliation.status === "lagged" ? "lagged" : "unavailable",
+      status: reconciliation.latestDate ? "stale" : "unavailable",
       freshThrough: reconciliation.latestDate || UNAVAILABLE_LABEL,
       coverage: reconciliation.daysCount ? reconciliation.daysCount + " reconciled days" : UNAVAILABLE_LABEL,
-      note: "Drive Cash-Up workbook sync stopped Nov 12, 2026; awaiting approved sync refresh.",
+      note: reconciliation.latestDate
+        ? "Stale · last reconciled " + reconciliation.latestDate + ". Drive Cash-Up sync is awaiting reconnect."
+        : "Drive Cash-Up workbook sync stopped; awaiting approved sync refresh.",
+      dataState: reconciliation.latestDate ? "stale" : "unavailable",
     },
     {
       id: "google_review_tracking",
@@ -748,6 +747,37 @@ function buildDataAvailabilityMatrix({
       coverage: "VERIFY test rows excluded",
       note: "Inventory invoice/movement VERIFY rows filtered out; no live P&L/payroll feed connected yet.",
     },
+    {
+      id: "google_review_snapshots",
+      domain: "Google Review Snapshots",
+      source: "google_review_snapshots",
+      status: googleSnapshots?.latestDate ? "live" : "unavailable",
+      freshThrough: googleSnapshots?.latestDate || UNAVAILABLE_LABEL,
+      coverage: googleSnapshots?.rowCount ? googleSnapshots.rowCount + " snapshots" : UNAVAILABLE_LABEL,
+      note: "Published Google rating snapshots. Missing snapshots stay Unavailable.",
+    },
+    {
+      id: "drive_sync",
+      domain: "Drive Sync",
+      source: "ask_nac_drive_connections",
+      status: driveSync?.reconnectRequired ? "stale" : driveSync?.connected ? "live" : "unavailable",
+      freshThrough: driveSync?.label || UNAVAILABLE_LABEL,
+      coverage: driveSync?.label || UNAVAILABLE_LABEL,
+      note: driveSync?.reconnectRequired
+        ? "Drive Sync: Reconnect Required"
+        : driveSync?.connected
+          ? "Drive connection is active."
+          : "Drive sync status is Unavailable until the vault status endpoint responds.",
+    },
+    {
+      id: "inventory_movements",
+      domain: "Live Inventory Movements",
+      source: "inventory_movements",
+      status: "stale",
+      freshThrough: inventoryMovementsThrough || "2026-09-30",
+      coverage: "Live stock inactive",
+      note: "Stale · last movement " + (inventoryMovementsThrough || "2026-09-30") + ". Live inventory is inactive; VERIFY rows are excluded.",
+    },
   ];
 }
 
@@ -761,6 +791,7 @@ export async function fetchLiveCommercialSnapshot({
 } = {}) {
   const branch = normalizeBranch(branchId);
   const windowDays = Math.max(7, Math.min(90, Number(days) || 30));
+  const fetchDays = Math.max(windowDays, 28);
 
   if (!supabaseClient) {
     return {
@@ -812,7 +843,7 @@ export async function fetchLiveCommercialSnapshot({
     freshnessRows.find((r) => r.dataset === "orders")?.data_through ||
     syncStateRows[0]?.last_success_date ||
     new Date().toISOString().slice(0, 10);
-  const sinceDate = isoDateDaysAgo(orderAnchor, windowDays);
+  const sinceDate = isoDateDaysAgo(orderAnchor, fetchDays);
 
   const [
     ordersRes,
@@ -822,15 +853,16 @@ export async function fetchLiveCommercialSnapshot({
     reconciliationRes,
     rollupRes,
     reviewTrackingRes,
+    googleSnapshotsRes,
   ] = await Promise.all([
     safeQuery("commerce_orders", () =>
       supabaseClient
         .from("commerce_orders")
-        .select("business_date,covers,subtotal,discount,tax,net_sales,status,order_type")
+        .select("source_order_id,business_date,covers,subtotal,discount,tax,net_sales,status,order_type")
         .eq("branch_id", branch)
         .gte("business_date", sinceDate)
         .order("business_date", { ascending: true })
-        .limit(5000),
+        .limit(20000),
     ),
     safeQuery("commerce_published_snapshots", () =>
       supabaseClient
@@ -885,14 +917,56 @@ export async function fetchLiveCommercialSnapshot({
         .order("review_date", { ascending: false })
         .limit(500),
     ),
+    safeQuery("google_review_snapshots", () =>
+      supabaseClient
+        .from("google_review_snapshots")
+        .select("snapshot_date,branch_id,rating,review_count")
+        .eq("branch_id", branch)
+        .order("snapshot_date", { ascending: false })
+        .limit(60),
+    ),
   ]);
 
-  const orders = aggregateCommerceOrders(ordersRes.ok ? ordersRes.data : []);
+  const orders = aggregateCommerceOrders(ordersRes.ok ? ordersRes.data : [], { windowDays });
   const menuEngineering = aggregateMenuEngineering(menuObsRes.ok ? menuObsRes.data : []);
   const creatorSales = aggregateCreatorSales(creatorObsRes.ok ? creatorObsRes.data : []);
   const reconciliation = aggregateReconciliation(reconciliationRes.ok ? reconciliationRes.data : []);
   const menuRollup = aggregateMenuRollup(rollupRes.ok ? rollupRes.data : null);
   const reviewTracking = aggregateReviewTracking(reviewTrackingRes.ok ? reviewTrackingRes.data : []);
+  const snapshotRows = googleSnapshotsRes.ok && Array.isArray(googleSnapshotsRes.data) ? googleSnapshotsRes.data : [];
+  const googleSnapshots = {
+    rowCount: snapshotRows.length || null,
+    latestDate: snapshotRows[0]?.snapshot_date ? String(snapshotRows[0].snapshot_date).slice(0, 10) : null,
+    rating: toFiniteNumber(snapshotRows[0]?.rating),
+    reviewCount: toFiniteNumber(snapshotRows[0]?.review_count),
+  };
+
+  let driveSync = { connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL };
+  try {
+    if (typeof supabaseClient.auth?.getSession === "function") {
+      const sessionRes = await supabaseClient.auth.getSession();
+      const session = sessionRes?.data?.session || null;
+      if (session) {
+        const status = await fetchDriveSyncStatus(supabaseClient, session);
+        const connectionStatus = String(status?.connection?.status || status?.status || "");
+        const reconnectRequired =
+          connectionStatus === "reconnect_required" ||
+          Boolean(status?.connection?.reconnect_required) ||
+          /reconnect/i.test(String(status?.connection?.last_error || status?.error || ""));
+        driveSync = {
+          connected: Boolean(status?.connected) && !reconnectRequired,
+          reconnectRequired,
+          label: reconnectRequired
+            ? "Drive Sync: Reconnect Required"
+            : status?.connected
+              ? "Drive Sync: Connected"
+              : UNAVAILABLE_LABEL,
+        };
+      }
+    }
+  } catch {
+    driveSync = { connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL };
+  }
 
   const latestSnapshot = snapshotsRes.ok && Array.isArray(snapshotsRes.data) ? snapshotsRes.data[0] : null;
   const sessionMix = latestSnapshot
@@ -922,7 +996,36 @@ export async function fetchLiveCommercialSnapshot({
     reviewTracking,
     freshnessRows,
     syncStateRows,
+    googleSnapshots,
+    driveSync,
+    inventoryMovementsThrough: "2026-09-30",
   });
+
+  const alerts = [];
+  if (orders.openOrders) {
+    alerts.push({
+      id: "open-orders",
+      severity: "attention",
+      label: orders.openOrders + " open unclosed orders",
+      detail: "Open orders are excluded from Ex-VAT Net Sales, completed orders, and covers.",
+    });
+  }
+  if (reconciliation.latestDate) {
+    alerts.push({
+      id: "stale-recon",
+      severity: "attention",
+      label: "Reconciliation stale · " + reconciliation.latestDate,
+      detail: "Cash-Up vs Foodics is last reconciled on " + reconciliation.latestDate + ".",
+    });
+  }
+  if (driveSync.reconnectRequired) {
+    alerts.push({
+      id: "drive-reconnect",
+      severity: "attention",
+      label: "Drive Sync: Reconnect Required",
+      detail: "Google Drive authorization must be reconnected before Cash-Up sync can resume.",
+    });
+  }
 
   const errors = [
     freshnessRes,
@@ -934,6 +1037,7 @@ export async function fetchLiveCommercialSnapshot({
     reconciliationRes,
     rollupRes,
     reviewTrackingRes,
+    googleSnapshotsRes,
   ]
     .filter((r) => !r.ok)
     .map((r) => r.label + ": " + r.error);
@@ -951,9 +1055,13 @@ export async function fetchLiveCommercialSnapshot({
     reconciliation,
     menuRollup,
     reviewTracking,
+    googleSnapshots,
+    driveSync,
     sessionMix,
     insights,
+    alerts,
     availabilityMatrix,
     errors,
+    salesBasis: SALES_BASIS,
   };
 }

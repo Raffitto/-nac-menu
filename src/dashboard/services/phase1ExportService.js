@@ -45,7 +45,9 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
     ["Weekly Management Report (GM)", snapshot.branchId, snapshot.weekStart + " to " + snapshot.weekEnding],
     ["Status", snapshot.status, "publishAllowed=" + snapshot.publishAllowed],
     ["Metric", "Value", "Coverage"],
-    metricRow("Week Net Sales (SAR)", week, "netSalesMinor"),
+    metricRow("Week Ex-VAT Net Sales (SAR)", week, "netSalesMinor"),
+    metricRow("Week VAT-Inclusive Gross (SAR)", week, "grossSalesMinor"),
+    metricRow("Week 15% VAT (SAR)", week, "vatMinor"),
     metricRow("Week Guests", week, "guests"),
     metricRow("Week Checks", week, "orders"),
     ["Weighted Avg/Guest", week.avgGuestMinor == null ? UNAVAILABLE_LABEL : week.avgGuestMinor / 100, "halala-rounded"],
@@ -206,26 +208,41 @@ function applyTransferSheet(workbook, { name, headers, mergeLabel, days, rows })
   return ws;
 }
 
+function staffFoodExportQtyPrice(row) {
+  const unit = String(row.unit || "").trim().toLowerCase();
+  let qty = row.qty;
+  let unitPrice = row.unitPrice;
+  if ((unit === "gram" || unit === "gm" || unit === "g") && qty != null) {
+    qty = qty / 1000;
+    if (unitPrice != null) unitPrice = unitPrice * 1000;
+  } else if ((unit === "millilitre" || unit === "ml") && qty != null) {
+    qty = qty / 1000;
+    if (unitPrice != null) unitPrice = unitPrice * 1000;
+  }
+  return { qty, unitPrice };
+}
+
 function applyStaffFoodSheet(workbook, rows) {
   const ws = workbook.addWorksheet("Staff Food");
-  ["Item", "SKU", "Unit Price", "Qty", "Cost"].forEach((header, idx) => {
+  ["Item", "SKU", "Unit Price", "Qty (kg/L)", "Cost"].forEach((header, idx) => {
     ws.getRow(1).getCell(idx + 1).value = header;
   });
   rows.forEach((row, idx) => {
     const r = idx + 2;
+    const exported = staffFoodExportQtyPrice(row);
     ws.getRow(r).getCell(1).value = row.item || "";
     ws.getRow(r).getCell(2).value = row.sku || "";
-    ws.getRow(r).getCell(3).value = row.unitPrice == null ? null : row.unitPrice;
-    ws.getRow(r).getCell(4).value = row.qty;
-    if (row.unitPrice == null) {
+    ws.getRow(r).getCell(3).value = exported.unitPrice == null ? null : exported.unitPrice;
+    ws.getRow(r).getCell(4).value = exported.qty == null || exported.qty === 0 ? null : exported.qty;
+    if (exported.unitPrice == null || exported.qty == null || exported.qty === 0) {
       ws.getRow(r).getCell(5).value = null;
     } else {
-      ws.getRow(r).getCell(5).value = { formula: `D${r}*C${r}` };
+      ws.getRow(r).getCell(5).value = { formula: `IF(D${r}="","",IF(C${r}="","",D${r}*C${r}))` };
     }
   });
   if (rows.length) {
     const totalRow = rows.length + 2;
-    ws.getRow(totalRow).getCell(1).value = "Total";
+    ws.getRow(totalRow).getCell(1).value = "Known cost (partial)";
     ws.getRow(totalRow).getCell(5).value = { formula: `SUM(E2:E${rows.length + 1})` };
   }
   return ws;
@@ -406,10 +423,13 @@ export function weeklyManagementPrintJob(snapshot) {
   return {
     title: branchDashboardName(snapshot.branchId) + " · Weekly Management Report",
     context: snapshot.weekStart + " to " + snapshot.weekEnding + " · " + snapshot.status,
-    notice: "Draft requires review · publishAllowed=false · Missing values are Unavailable, never 0.",
+    notice: "Draft snapshot · Read-only · Missing values are Unavailable, never 0.",
     sections: [
       facts("week-kpis", "Selected Week", [
-        ["Net Sales", week.netSalesMinor == null ? week.incompleteLabel || UNAVAILABLE_LABEL : formatMinorSar(week.netSalesMinor)],
+        ["Ex-VAT Net Sales", week.netSalesMinor == null ? week.incompleteLabel || UNAVAILABLE_LABEL : formatMinorSar(week.netSalesMinor)],
+        ["VAT-Inclusive Gross", week.grossSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(week.grossSalesMinor)],
+        ["15% VAT", week.vatMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(week.vatMinor)],
+        ["Open orders excluded", week.openOrders == null ? UNAVAILABLE_LABEL : String(week.openOrders)],
         ["Guests", week.guests == null ? UNAVAILABLE_LABEL : String(week.guests)],
         ["Checks", week.orders == null ? UNAVAILABLE_LABEL : String(week.orders)],
         ["Avg/Guest", formatMinorSar(week.avgGuestMinor)],
@@ -481,7 +501,7 @@ export function bohWeeklyPrintJob(snapshot) {
       {
         id: "staff-food",
         title: "Staff Food",
-        columns: ["Item", "SKU", "Unit Price", "Qty", "Cost"],
+        columns: ["Item", "SKU", "Unit Price", "Qty (kg/L)", "Cost"],
         rows: john.boh_staff_food.length
           ? john.boh_staff_food.map((row) => [
               row.item,

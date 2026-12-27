@@ -63,7 +63,7 @@ export default function InventoryApp({ embedded = false }) {
         <div>
           <p className="inv-kicker">NAC Hospitality OS</p>
           <h1>Inventory</h1>
-          <p>Review supplier invoices, manage ingredients, document the Food Bible, and inspect inventory truth for this branch.</p>
+          <p>Review supplier invoices, manage ingredients, document the Food Bible, and inspect inventory truth for this branch. Live stock remains inactive and read-only; VERIFY test rows stay excluded from KPIs.</p>
           <nav className="inv-tabs" aria-label="Inventory sections">
             {INVENTORY_TABS.map((tab) => (
               <button

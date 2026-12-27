@@ -217,6 +217,7 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
         <div>
           <p className="nac-pc-kicker">NAC Hospitality OS · Centralized Print Center</p>
           <h1>Print &amp; Document Hub</h1>
+          <p className="nac-pc-sub">Primary commercial figures use completed-order Ex-VAT Net Sales.</p>
           <p className="nac-pc-sub">
             Print-ready recipes, operational checklists, departmental reports, and executive documents from connected sources.
           </p>

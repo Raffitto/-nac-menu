@@ -493,6 +493,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     <ActiveViewProvider activeView={adminView}>
     <motion.div
       className={`admin-shell ${intelligenceFullscreen ? "admin-shell--intelligence-fullscreen" : ""} ${globalSidebarCollapsed ? "admin-shell--nav-collapsed" : ""} ${isMenuPage ? "admin-shell--menu-page" : ""} ${adminView === "restaurant" ? "admin-shell--restaurant-workspace" : ""}`.trim()}
+      data-theme="dark"
       style={scrollable && !intelligenceFullscreen ? { overflow: "auto", minHeight: "100vh" } : undefined}
     >
       <RbacBranchConstraint activeView={adminView} />
@@ -793,15 +794,15 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
         {adminView === "overview" ? (
           <div className="admin-active-pane" data-testid="pane-overview">
           <>
+            {unifiedOverview ? null : (
             <header className="nac-platform-header">
               <p className="nac-platform-kicker">NAC Hospitality OS</p>
-              <h1>{unifiedOverview ? "Operational Dashboard" : "Overview"}</h1>
+              <h1>Overview</h1>
               <p className="nac-platform-sub">
-                {unifiedOverview
-                  ? "One source of truth — live guests, journey, and menu intelligence"
-                  : "Operational pulse — menu, sessions, and live performance"}
+                Operational pulse — menu, sessions, and live performance
               </p>
             </header>
+            )}
 
             {OVERVIEW_TABS.length > 0 ? (
               <HubTabs tabs={OVERVIEW_TABS} active={overviewTab} onChange={setOverviewTab} />
