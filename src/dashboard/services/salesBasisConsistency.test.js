@@ -76,7 +76,8 @@ describe("canonical sales basis consistency", () => {
     expect(snapshot.commercial.week.vatMinor).toBe(overview.vatAmount * 100);
 
     const finance = buildLiveFinanceDraft(snapshot);
-    expect(finance.supplementaryConnectedRevenue.netSalesMinor).toBe(snapshot.commercial.mtd.netSalesMinor);
+    expect(finance.supplementaryConnectedRevenue.netSalesMinor).toBe(snapshot.commercial.week.netSalesMinor);
+    expect(finance.supplementaryConnectedRevenue.display).toMatch(/111,490.43/);
 
     const printJob = weeklyManagementPrintJob(snapshot);
     const weekRows = printJob.sections[0].rows;

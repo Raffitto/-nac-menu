@@ -20,12 +20,17 @@ export const SCHEDULED_MAX_LOOP_ATTEMPTS = 1;
 export const SCHEDULED_MAX_FILES_DEFAULT = 5;
 export const SCHEDULED_STUCK_RUN_MINUTES = 15;
 /** Nightly job only guarantees these registered report types (folder IDs stay authoritative). */
-export const SCHEDULED_PRIORITY_REPORT_TYPES = ["cash_up", "daily_logbook", "google_review_tracking"] as const;
+export const SCHEDULED_PRIORITY_REPORT_TYPES = ["cash_up", "daily_logbook", "wastage_v3", "google_review_tracking"] as const;
+/** Logbook 2026 monthly workbooks exceed the Edge worker at maxFilesPerRun=5. */
+export const SCHEDULED_MAX_FILES_BY_REPORT_TYPE: Record<string, number> = {
+  daily_logbook: 1,
+};
 
 const REPORT_TYPE_PRIORITY: Record<string, number> = {
   cash_up: 0,
   daily_logbook: 1,
-  google_review_tracking: 2,
+  wastage_v3: 2,
+  google_review_tracking: 3,
 };
 
 export type ScheduledIngestFolderResult = {
@@ -89,10 +94,26 @@ export function scheduledFolderPriority(reportType: string): number {
   return REPORT_TYPE_PRIORITY[reportType] ?? 99;
 }
 
-export function sortScheduledFolders<T extends { report_type?: string | null; label?: string | null; folder_name?: string | null }>(
+export function scheduledMaxFilesForReportType(reportType: string, requestedMaxFiles: number): number {
+  const cap = SCHEDULED_MAX_FILES_BY_REPORT_TYPE[String(reportType || "")];
+  const requested = Number(requestedMaxFiles) > 0 ? Number(requestedMaxFiles) : SCHEDULED_MAX_FILES_DEFAULT;
+  if (cap && cap > 0) return Math.min(requested, cap);
+  return requested;
+}
+
+function lastSyncMs(value: unknown): number {
+  if (!value) return 0;
+  const ms = Date.parse(String(value));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function sortScheduledFolders<T extends { report_type?: string | null; label?: string | null; folder_name?: string | null; last_sync_at?: string | null }>(
   folders: T[],
 ): T[] {
   return [...folders].sort((a, b) => {
+    const aSync = lastSyncMs(a.last_sync_at);
+    const bSync = lastSyncMs(b.last_sync_at);
+    if (aSync !== bSync) return aSync - bSync;
     const pa = scheduledFolderPriority(String(a.report_type || ""));
     const pb = scheduledFolderPriority(String(b.report_type || ""));
     if (pa !== pb) return pa - pb;
@@ -377,7 +398,7 @@ export async function runScheduledDriveIngestion(
   const { data: folders, error: folderError } = await admin
     .from("ask_nac_drive_sync_folders")
     .select(
-      "id,connection_id,drive_folder_id,folder_name,label,default_branch_id,default_department,branch_id,department,report_type,sensitivity,auto_ingest,enabled,schedule",
+      "id,connection_id,drive_folder_id,folder_name,label,default_branch_id,default_department,branch_id,department,report_type,sensitivity,auto_ingest,enabled,schedule,last_sync_at",
     )
     .eq("enabled", true)
     .eq("auto_ingest", true)
@@ -512,7 +533,7 @@ export async function runScheduledDriveIngestion(
           folder,
           runId,
           email,
-          maxFilesToProcess: maxFilesPerRun,
+          maxFilesToProcess: scheduledMaxFilesForReportType(String(folder.report_type || ""), maxFilesPerRun),
           deadlineMs: startedAt + budgetMs,
         });
 

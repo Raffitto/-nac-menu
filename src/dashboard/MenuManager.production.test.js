@@ -178,6 +178,16 @@ describe("MenuManager production layout and loading contract", () => {
     expect(componentSource).toContain("useKeyboardInset");
   });
 
+  test("mobile Menu Manager category heading stays dark on the light canvas", () => {
+    const enterpriseCss = fs.readFileSync(
+      path.join(dashboardDir, "theme/enterpriseDesignSystem.css"),
+      "utf8",
+    );
+    expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.admin-shell \.mm h2\.mm-topbar-title[\s\S]*color:\s*#1d2c30/);
+    expect(enterpriseCss).toMatch(/admin-shell--menu-page \.mm h2/);
+    expect(enterpriseCss).toMatch(/color:\s*#1d2c30/);
+  });
+
   test("iPhone Menu Manager hides the collapsed Nav reveal so the list can start higher", () => {
     const adminCss = fs.readFileSync(
       path.join(dashboardDir, "styles/admin-dashboard.css"),

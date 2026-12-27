@@ -91,6 +91,31 @@ describe("WeeklyReportsView v3 binding", () => {
     mockSnapshot = snapshotFor();
   });
 
+  test("defaults departmental BOH and Bar dates to Sunday-Saturday", () => {
+    render(<WeeklyReportsView />);
+    expect(screen.getByTestId("dept-start-date")).toHaveValue("2026-12-20");
+    expect(screen.getByTestId("dept-end-date")).toHaveValue("2026-12-26");
+    expect(screen.getByText(/Departmental BOH and Bar workbooks default to the same Sunday–Saturday range/)).toBeInTheDocument();
+  });
+
+  test("loads a synced wastage_v3 dataset without requiring a manual upload", async () => {
+    mockSnapshot = {
+      ...snapshotFor(),
+      v3Wastage: {
+        ok: true,
+        records: [
+          { date: "2026-12-21", item: "Tomato", qty: 12, unit: "gram", department: "BOH", type: "Waste", sheetKey: "boh_raw_waste", movementKind: "waste", sku: "RM-1", unitCost: 0.05, estCost: 0.6 },
+        ],
+        pendingExcludedCount: 0,
+        unverifiedBlankStatusCount: 0,
+        exceptions: [],
+      },
+    };
+    render(<WeeklyReportsView />);
+    await waitFor(() => expect(screen.getByTestId("v3-binding-status")).toHaveTextContent("khobar"));
+    expect(screen.getByText(/latest synced wastage_v3 dataset/)).toBeInTheDocument();
+  });
+
   test("changing branch or departmental range rebinds or clears the loaded workbook", async () => {
     render(<WeeklyReportsView />);
     const file = new File(["v3"], "v3.xlsx", {

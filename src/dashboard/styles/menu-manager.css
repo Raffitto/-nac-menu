@@ -3555,6 +3555,10 @@
     display: none;
   }
   .mm-topbar-title, .mm-item-name, .mm-field-label { color: #1d2c30; }
+  .admin-shell .mm h2.mm-topbar-title,
+  .admin-shell .mm .mm-topbar-title,
+  .admin-shell .mm h2,
+  .admin-shell .mm h3 { color: #1d2c30; }
   .mm-top-shell {
     position: sticky;
     top: 0;

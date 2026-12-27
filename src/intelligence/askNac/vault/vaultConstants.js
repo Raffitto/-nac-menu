@@ -52,6 +52,7 @@ export const VAULT_REPORT_TYPES = [
   { value: "food_safety_calibration", label: "Thermometer Calibration" },
   { value: "food_safety_audit", label: "Food Safety Audit" },
   { value: "food_safety_incident", label: "Food Safety Incident" },
+  { value: "wastage_v3", label: "Wastage Control System v3" },
   { value: "waste_report", label: "Waste / Spoilage Report" },
   { value: "waste_recycling", label: "Recycling Report" },
   { value: "supplier_evaluation", label: "Supplier Evaluation" },

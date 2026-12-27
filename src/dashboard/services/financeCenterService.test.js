@@ -171,4 +171,33 @@ describe("financeCenterService", () => {
     expect(financeWeekRevenue({ commercial: { week: { netSalesMinor: null } } }).netSalesMinor).toBeNull();
     expect(financeWeekRevenue(null).grossSalesMinor).toBeNull();
   });
+
+  test("supplementary connected revenue matches the canonical week KPI and stays Unavailable only when week revenue is missing", () => {
+    const snapshot = buildWeeklySnapshotFromSources({
+      branchId: "khobar",
+      weekEnding: "2026-12-26",
+      sources: {
+        orders: eachIsoDateInclusive("2026-12-20", "2026-12-26").map((date) => ({
+          source: "foodics",
+          source_order_id: date,
+          source_revision: "1",
+          business_date: date,
+          covers: 2,
+          net_sales: 115,
+          discount: 0,
+          status: "completed",
+        })),
+      },
+    });
+    expect(snapshot.commercial.week.netSalesMinor).not.toBeNull();
+    expect(snapshot.commercial.mtd.netSalesMinor).toBeNull();
+    const draft = buildLiveFinanceDraft(snapshot);
+    expect(draft.supplementaryConnectedRevenue.netSalesMinor).toBe(snapshot.commercial.week.netSalesMinor);
+    expect(draft.supplementaryConnectedRevenue.display).not.toBe("Unavailable");
+    expect(draft.inferredProfit).toEqual({ grossProfit: null, ebitda: null, netProfit: null });
+
+    const missing = buildLiveFinanceDraft({ commercial: { week: { netSalesMinor: null }, mtd: { netSalesMinor: null } } });
+    expect(missing.supplementaryConnectedRevenue.display).toBe("Unavailable");
+    expect(missing.supplementaryConnectedRevenue.netSalesMinor).toBeNull();
+  });
 });

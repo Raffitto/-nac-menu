@@ -5,7 +5,6 @@ import { allowedBranchIds } from "../config/rbac";
 import useWeeklyReporting from "../hooks/useWeeklyReporting";
 import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
 import {
-  addDaysIso,
   applyV3WastageToSnapshot,
   formatMinorSar,
   latestCompletedWeekEnding,
@@ -46,14 +45,14 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   const [branch, setBranch] = useState(branchId || "khobar");
   const [weekEnding, setWeekEnding] = useState(() => latestCompletedWeekEnding());
   const weekStart = sundayWeekStart(weekEnding);
-  const departmentalMonday = addDaysIso(weekStart, 1);
-  const [deptStartDate, setDeptStartDate] = useState(departmentalMonday);
+  const [deptStartDate, setDeptStartDate] = useState(weekStart);
   const [deptEndDate, setDeptEndDate] = useState(weekEnding);
   const [printJob, setPrintJob] = useState(null);
   const [exportStatus, setExportStatus] = useState("");
   const [v3Status, setV3Status] = useState("");
   const [v3Parsed, setV3Parsed] = useState(null);
   const [v3LoadedBranch, setV3LoadedBranch] = useState(null);
+  const [v3Source, setV3Source] = useState(null);
   const v3ParseReqIdRef = useRef(0);
   const { coverage } = useOperationalCoverage({ branchId: branch, enabled: Boolean(rbac?.profile) });
   const { syncState } = useDriveSyncState({ enabled: Boolean(rbac?.profile) });
@@ -73,7 +72,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   }, [reload]);
 
   useEffect(() => {
-    setDeptStartDate(addDaysIso(sundayWeekStart(weekEnding), 1));
+    setDeptStartDate(sundayWeekStart(weekEnding));
     setDeptEndDate(weekEnding);
   }, [weekEnding]);
 
@@ -86,9 +85,28 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
     if (v3Parsed && v3LoadedBranch && v3LoadedBranch !== branch) {
       setV3Parsed(null);
       setV3LoadedBranch(null);
+      setV3Source(null);
       setV3Status("Loaded workbook was cleared because the branch changed.");
     }
   }, [branch, v3Parsed, v3LoadedBranch]);
+
+  useEffect(() => {
+    if (v3Source === "manual") return;
+    if (snapshot?.v3Wastage?.ok && snapshot.branchId === branch) {
+      setV3Parsed(snapshot.v3Wastage);
+      setV3LoadedBranch(branch);
+      setV3Source("synced");
+      setV3Status(
+        (snapshot.v3Wastage.records?.length || 0) + " synced v3 DAILY ENTRY rows loaded from Vault. Live stock remains inactive.",
+      );
+      return;
+    }
+    if (v3Source === "synced") {
+      setV3Parsed(null);
+      setV3LoadedBranch(null);
+      setV3Source(null);
+    }
+  }, [snapshot, branch, v3Source]);
 
   const managementSnapshot = snapshot;
   const departmentalSnapshot = v3Snapshot || snapshot;
@@ -157,7 +175,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             <span className="nac-status-pill">Read-Only</span>
           </p>
           <p className="nac-p1-muted">
-            Previous completed Sunday–Saturday management week is selected automatically. Departmental BOH and Bar workbooks default to Monday–Saturday.
+            Previous completed Sunday–Saturday management week is selected automatically. Departmental BOH and Bar workbooks default to the same Sunday–Saturday range.
           </p>
         </div>
         <div className="nac-p1-controls">
@@ -289,13 +307,18 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             ) : null}
             <DataStateBadge state={departmentalSnapshot.stock.source === "v3_wastage_workbook" ? "live" : "stale"} lastUpdated="2026-09-30" />
             <p className="nac-p1-muted">
-              Google Drive: {syncState.label}{syncState.reason ? " · " + syncState.reason : ""}. You can still load a read-only workbook.
+              Google Drive: {syncState.label}{syncState.reason ? " · " + syncState.reason : ""}.
+              {v3Source === "synced"
+                ? " Weekly Reports loaded the latest synced wastage_v3 dataset for this branch."
+                : " No synced v3 dataset is available yet. You can still load a read-only workbook."}
             </p>
             <DriveReconnectButton />
             <DataSourceCoverageSummary branchId={branch} compact coverage={coverage} />
             <div className="nac-v3-dropzone">
               <label className="nac-file-picker">
-                <span className="nac-pc-btn nac-pc-btn--secondary">Load v3 Operational Wastage Workbook (read-only)</span>
+                <span className="nac-pc-btn nac-pc-btn--secondary">
+                  {v3Source === "synced" ? "Replace with a read-only v3 workbook" : "Load v3 Operational Wastage Workbook (read-only fallback)"}
+                </span>
                 <input
                   type="file"
                   accept=".xlsx"
@@ -322,6 +345,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
                       }
                       setV3Parsed(parsed);
                       setV3LoadedBranch(branch);
+                      setV3Source("manual");
                       setV3Status(parsed.records.length + " DAILY ENTRY rows loaded. Live stock remains inactive.");
                     } catch {
                       if (reqId !== v3ParseReqIdRef.current) return;

@@ -345,6 +345,30 @@
   color: var(--nac-ent-ink);
 }
 
+/* Mobile Menu Manager uses a light #f9f9f7 canvas while admin-shell stays data-theme=dark. */
+@media (max-width: 768px) {
+  .admin-shell.admin-shell--menu-page .mm,
+  .admin-shell.admin-shell--menu-page .mm h1,
+  .admin-shell.admin-shell--menu-page .mm h2,
+  .admin-shell.admin-shell--menu-page .mm h3,
+  .admin-shell.admin-shell--menu-page .mm .mm-topbar-title {
+    color: #1d2c30;
+  }
+
+  .admin-shell.admin-shell--menu-page .mm .mm-topbar-subtitle,
+  .admin-shell.admin-shell--menu-page .mm .mm-sidebar-title,
+  .admin-shell.admin-shell--menu-page .mm .mm-section-badge {
+    color: #3d5258;
+  }
+
+  .admin-shell.admin-shell--menu-page .mm .mm-cat-item.active,
+  .admin-shell.admin-shell--menu-page .mm .mm-cat-item.active .mm-cat-item-name,
+  .admin-shell.admin-shell--menu-page .mm .mm-filter-pill.active,
+  .admin-shell.admin-shell--menu-page .mm .mm-tab.active {
+    color: #f9f9f7;
+  }
+}
+
 .admin-shell .nac-ent-muted,
 .admin-shell .nac-p1-muted,
 .admin-shell .nac-pc-sub,

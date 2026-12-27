@@ -24,6 +24,7 @@ import {
   fourWeekNorm,
 } from "./canonicalSalesBasis";
 import { classifyDataState } from "./dataStateTaxonomy";
+import { fetchAllPagedRows } from "./postgrestPagedQuery";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
 
@@ -889,13 +890,15 @@ export async function fetchLiveCommercialSnapshot({
     googleSnapshotsRes,
   ] = await Promise.all([
     safeQuery("commerce_orders", () =>
-      supabaseClient
-        .from("commerce_orders")
-        .select("source_order_id,business_date,covers,subtotal,discount,tax,net_sales,status,order_type")
-        .eq("branch_id", branch)
-        .gte("business_date", sinceDate)
-        .order("business_date", { ascending: true })
-        .limit(20000),
+      fetchAllPagedRows(() =>
+        supabaseClient
+          .from("commerce_orders")
+          .select("source_order_id,business_date,covers,subtotal,discount,tax,net_sales,status,order_type")
+          .eq("branch_id", branch)
+          .gte("business_date", sinceDate)
+          .order("business_date", { ascending: true })
+          .order("source_order_id", { ascending: true }),
+      ),
     ),
     safeQuery("commerce_published_snapshots", () =>
       supabaseClient
