@@ -29,12 +29,21 @@
 
 [data-theme="dark"],
 .dark,
-.admin-shell {
+.admin-shell[data-theme="dark"] {
   --nac-prem-canvas: #1b2a2e;
   --nac-prem-surface: #223439;
   --nac-prem-ink: #f4f1ea;
   --nac-prem-border: rgba(244, 241, 234, 0.12);
-  --nac-prem-slate: #a9b9bc;
+  --nac-prem-slate: #c5d0d2;
+}
+
+[data-theme="light"],
+.admin-shell[data-theme="light"] {
+  --nac-prem-canvas: #f9f9f7;
+  --nac-prem-surface: #ffffff;
+  --nac-prem-ink: #1a282c;
+  --nac-prem-border: rgba(48, 72, 78, 0.16);
+  --nac-prem-slate: #3d5258;
 }
 
 .admin-shell,
@@ -216,11 +225,20 @@
   color: #f9f9f7;
 }
 
-.nac-exec-window-btn.is-active,
 .nac-pc-tab.is-active,
 .inv-tab--active {
-  background: var(--nac-prem-gold);
-  color: #1b2a2e;
+  background: #243b40;
+  color: #ffffff;
+}
+
+.admin-shell .nac-exec-window-btn.is-active {
+  background: #243b40;
+  color: #ffffff;
+}
+
+.admin-shell[data-theme="dark"] .nac-exec-window-btn.is-active {
+  background: #d8c39e;
+  color: #0f1a1d;
 }
 
 .nac-p1-input,

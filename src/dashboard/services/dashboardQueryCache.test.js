@@ -1,10 +1,19 @@
 import {
   cachedDashboardQuery,
+  cachedRpcQuery,
   invalidateDashboardQueryCache,
   peekDashboardQueryCache,
 } from "./dashboardQueryCache";
 
 describe("dashboardQueryCache", () => {
+  beforeAll(() => {
+    process.env.NAC_QUERY_CACHE = "1";
+  });
+
+  afterAll(() => {
+    process.env.NAC_QUERY_CACHE = "0";
+  });
+
   beforeEach(() => {
     invalidateDashboardQueryCache();
   });
@@ -28,6 +37,21 @@ describe("dashboardQueryCache", () => {
     await expect(first).resolves.toEqual({ netSales: 40 });
     await expect(second).resolves.toEqual({ netSales: 40 });
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  test("shares one in-flight rollup RPC across Overview callers", async () => {
+    let resolveRpc;
+    const supabase = {
+      rpc: jest.fn(() => new Promise((resolve) => { resolveRpc = resolve; })),
+    };
+    const params = { p_branch: "khobar", p_hours: 24 };
+    const first = cachedRpcQuery(supabase, "get_bi_dashboard_from_rollup", params);
+    const second = cachedRpcQuery(supabase, "get_bi_dashboard_from_rollup", params);
+    await Promise.resolve();
+    resolveRpc({ data: { total_sessions: 4 }, error: null });
+    await expect(first).resolves.toEqual({ data: { total_sessions: 4 }, error: null });
+    await expect(second).resolves.toEqual({ data: { total_sessions: 4 }, error: null });
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
   });
 
   test("does not invent a cached value after invalidation", async () => {

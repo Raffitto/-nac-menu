@@ -4,11 +4,13 @@ import SourceHealthPill from "./SourceHealthPill";
 import { navigateAdminView } from "../lib/adminNavigate";
 import { useRbacOptional } from "../context/RbacContext";
 import { usePlatformFiltersOptional } from "../context/PlatformFiltersContext";
+import { useAdminTheme } from "../theme/adminTheme";
 
 export default function AdminShellChrome({ branchId = "khobar", enabled = true }) {
   const rbac = useRbacOptional();
   const filters = usePlatformFiltersOptional();
   const canNetwork = Boolean(rbac?.canAccessAllBranches?.());
+  const { theme, toggleTheme } = useAdminTheme();
 
   return (
     <div className="nac-ent-shell-chrome" data-testid="admin-shell-chrome">
@@ -26,6 +28,16 @@ export default function AdminShellChrome({ branchId = "khobar", enabled = true }
         ) : null}
       </div>
       <div className="nac-ent-shell-chrome__right">
+        <button
+          type="button"
+          className="nac-ent-btn nac-ent-btn--secondary"
+          onClick={toggleTheme}
+          aria-pressed={theme === "dark"}
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          data-testid="admin-theme-toggle"
+        >
+          {theme === "dark" ? "Light" : "Dark"}
+        </button>
         <button type="button" className="nac-ent-btn nac-ent-btn--secondary" onClick={() => navigateAdminView("intelligence")}>
           Ask NAC
         </button>

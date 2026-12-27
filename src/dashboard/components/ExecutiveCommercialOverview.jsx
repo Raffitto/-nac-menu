@@ -32,6 +32,7 @@ import {
   channelMixFromOrders,
   periodComparison,
   wastageDepartmentBreakdown,
+  wastageKpiMeta,
   wastageShareOfSales,
 } from "../services/executiveChartData";
 import "../styles/executive-commercial-overview.css";
@@ -357,7 +358,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
   const [bomDrawerOpen, setBomDrawerOpen] = useState(false);
 
   const rbac = useRbacOptional();
-  const { snapshot, loading, refreshing, reload } = useLiveCommercialData({
+  const { snapshot, loading, refreshing, error, reload } = useLiveCommercialData({
     branchId,
     days,
     enabled,
@@ -434,7 +435,9 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
               ? "Loading completed-order performance…"
               : orders?.latestDate
                 ? "Completed orders through " + orders.latestDate + " · Ex-VAT is the primary sales figure"
-                : "Missing feeds stay Unavailable"}
+                : error
+                  ? "Completed-order performance is Unavailable"
+                  : "Completed-order performance is Unavailable for this window"}
           </p>
         </div>
 
@@ -522,9 +525,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
             {coverage?.wastage?.value == null ? UNAVAILABLE_LABEL : formatSarMetric(coverage.wastage.value, { decimals: 2 })}
           </span>
           <span className="nac-ent-kpi-meta">
-            BOH {wastageSplit.boh == null ? UNAVAILABLE_LABEL : wastageSplit.boh}
-            {" · "}
-            Bar {wastageSplit.bar == null ? UNAVAILABLE_LABEL : wastageSplit.bar}
+            {wastageKpiMeta({ coverage, split: wastageSplit })}
           </span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => navigateAdminView("reviews")}>
@@ -556,7 +557,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
             <div>
               <h3 className="nac-exec-panel-title">Daily Ex-VAT Net &amp; Covers ({days === 7 ? "7" : "14"}D)</h3>
               <p className="nac-exec-panel-sub">
-                Completed <code>commerce_orders</code> · {orders?.earliestDate || "—"} to {orders?.latestDate || "—"}
+                Completed orders · {orders?.earliestDate || "Unavailable"} to {orders?.latestDate || "Unavailable"}
               </p>
             </div>
             <button type="button" className="nac-exec-pill-btn" onClick={() => openEvidence("orders")}>
@@ -641,7 +642,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         <div className="nac-exec-panel">
           <div className="nac-exec-panel-head">
             <h3 className="nac-exec-panel-title">Channel mix</h3>
-            <p className="nac-exec-panel-sub">Completed commerce_orders by order type</p>
+            <p className="nac-exec-panel-sub">Sales by order type</p>
           </div>
           <CategoryMixChart
             parts={channelMix.map((row) => ({ label: row.label, value: row.value }))}

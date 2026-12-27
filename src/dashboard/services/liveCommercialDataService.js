@@ -25,7 +25,7 @@ import {
 } from "./canonicalSalesBasis";
 import { classifyDataState } from "./dataStateTaxonomy";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
-import { cachedDashboardQuery } from "./dashboardQueryCache";
+import { cachedDashboardQuery, cachedRpcQuery } from "./dashboardQueryCache";
 import { enrichReconciliationRows } from "./cashUpReconciliation";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
@@ -960,7 +960,7 @@ async function fetchLiveCommercialSnapshotUncached({
         .limit(180),
     ),
     safeQuery("get_bi_dashboard_from_rollup", () =>
-      supabaseClient.rpc("get_bi_dashboard_from_rollup", {
+      cachedRpcQuery(supabaseClient, "get_bi_dashboard_from_rollup", {
         p_branch: branch,
         p_hours: windowDays * 24,
       }),

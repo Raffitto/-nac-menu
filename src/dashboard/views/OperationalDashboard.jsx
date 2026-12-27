@@ -177,37 +177,14 @@ export default function OperationalDashboard({
     ],
   );
 
-  if (loading && !data) {
-    return (
-      <section className="nac-ops-dash">
-        <div className="stats-grid" style={{ marginTop: 28 }}>
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="nac-bi-skeleton" style={{ height: 140 }} />
-          ))}
-        </div>
-      </section>
-    );
-  }
-
-  if (error && !data) {
-    return (
-      <motion.div className="big-glass-card" style={{ marginTop: 28, borderColor: "rgba(220,80,80,0.3)" }}>
-        <p style={{ color: "#f5c4c4" }}>{error}</p>
-        <button type="button" className="glass-pill" style={{ marginTop: 12 }} onClick={reload}>
-          Retry
-        </button>
-      </motion.div>
-    );
-  }
-
-  if (!data) return null;
+  const overviewData = data || {};
 
   const busy = Boolean(loading || refreshing);
 
   return (
     <OperationalDashboardBody
       session={session}
-      data={data}
+      data={overviewData}
       busy={busy}
       refreshing={refreshing}
       reload={reload}

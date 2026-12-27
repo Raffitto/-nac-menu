@@ -7,6 +7,10 @@ const TTL_MS = 60_000;
 const store = new Map();
 const inflight = new Map();
 
+function cacheEnabled() {
+  return process.env.NAC_QUERY_CACHE !== "0";
+}
+
 function cacheKey(parts) {
   return parts.map((part) => String(part ?? "")).join("|");
 }
@@ -26,14 +30,31 @@ export function invalidateDashboardQueryCache(prefix = "") {
 }
 
 export function peekDashboardQueryCache(keyParts) {
+  if (!cacheEnabled()) return undefined;
   const key = cacheKey(keyParts);
   const hit = store.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
   return undefined;
 }
 
+export function rpcCacheKey(name, params = {}) {
+  return ["rpc", name, JSON.stringify(params || {})];
+}
+
+export async function cachedRpcQuery(supabaseClient, name, params = {}, { bypass = false } = {}) {
+  if (!supabaseClient || typeof supabaseClient.rpc !== "function") {
+    return { data: null, error: { message: "RPC client unavailable" } };
+  }
+  return cachedDashboardQuery(
+    rpcCacheKey(name, params),
+    () => supabaseClient.rpc(name, params),
+    { bypass },
+  );
+}
+
 export async function cachedDashboardQuery(keyParts, loader, { bypass = false } = {}) {
   const key = cacheKey(keyParts);
+  if (!cacheEnabled()) return Promise.resolve().then(loader);
   if (!bypass) {
     const hit = store.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;

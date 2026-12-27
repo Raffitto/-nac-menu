@@ -4,6 +4,7 @@ import {
   paymentMixFromFacts,
   periodComparison,
   wastageDepartmentBreakdown,
+  wastageKpiMeta,
   wastageShareOfSales,
 } from "./executiveChartData";
 
@@ -12,6 +13,15 @@ describe("executiveChartData", () => {
     expect(channelMixFromOrders({ status: "unavailable", orderTypeBreakdown: [{ orderType: "dine_in", exVatNetSales: 10 }] })).toEqual([]);
     expect(paymentMixFromFacts([])).toEqual([]);
     expect(wastageShareOfSales({ wastageValue: null, netSales: 100 })).toBeNull();
+    expect(wastageDepartmentBreakdown({
+      source: "v3_wastage_workbook",
+      wastage: { status: "unavailable" },
+      john: { boh_raw_waste: [], bar_raw_waste: [] },
+    })).toEqual({ boh: null, bar: null, source: "v3_wastage_workbook" });
+    expect(wastageKpiMeta({ coverage: { wastage: { value: null, state: "unavailable" } }, split: { boh: 0, bar: 0 } }))
+      .toBe("No connected wastage feed");
+    expect(wastageKpiMeta({ coverage: { wastage: { value: null, state: "stale" } }, split: { boh: 0, bar: 0 } }))
+      .toBe("Awaiting wastage sync");
     expect(wastageShareOfSales({ wastageValue: 10, netSales: null })).toBeNull();
     expect(periodComparison({ wow: { current: null, prior: null, deltaPct: null } }).current).toBeNull();
   });

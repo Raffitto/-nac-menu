@@ -6,6 +6,18 @@ import {
   peekDashboardQueryCache,
 } from "../services/dashboardQueryCache";
 
+const COMMERCIAL_LOAD_DEADLINE_MS = 12000;
+
+function withDeadline(promise, ms, fallback) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled = true } = {}) {
   const cacheKey = ["commercial", branchId, days];
   const peeked = enabled ? peekDashboardQueryCache(cacheKey) : undefined;
@@ -30,13 +42,21 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
       }
       setError(null);
       try {
-        const result = await cachedDashboardQuery(
-          ["commercial", branchId, days],
-          () => fetchLiveCommercialSnapshot({ branchId, days }),
-          { bypass: silent },
+        const result = await withDeadline(
+          cachedDashboardQuery(
+            ["commercial", branchId, days],
+            () => fetchLiveCommercialSnapshot({ branchId, days }),
+            { bypass: silent },
+          ),
+          COMMERCIAL_LOAD_DEADLINE_MS,
+          { __timedOut: true },
         );
         if (reqId !== reqIdRef.current) return;
-        setSnapshot(result);
+        if (result?.__timedOut) {
+          setError("Completed-order performance did not arrive. Retry.");
+        } else {
+          setSnapshot(result);
+        }
       } catch (err) {
         if (reqId !== reqIdRef.current) return;
         setError(err?.message || "Unable to load live commercial snapshot.");
@@ -56,6 +76,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
 
   const reload = useCallback(() => {
     invalidateDashboardQueryCache("commercial|" + branchId);
+    invalidateDashboardQueryCache("rpc|");
     return load({ silent: true });
   }, [load, branchId]);
 

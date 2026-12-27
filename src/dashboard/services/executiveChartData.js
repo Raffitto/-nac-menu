@@ -39,11 +39,14 @@ export function wastageDepartmentBreakdown(stock) {
   if (!stock) {
     return { boh: null, bar: null, source: null };
   }
+  if (stock.wastage?.status === "unavailable" || stock.status === "unavailable") {
+    return { boh: null, bar: null, source: stock.source || null };
+  }
   const john = stock.john || {};
   const count = (keys) => {
     const rows = keys.flatMap((key) => (Array.isArray(john[key]) ? john[key] : []));
     if (!stock.source && !rows.length) return null;
-    if (stock.source !== "v3_wastage_workbook" && stock.wastage?.status === "unavailable") return null;
+    if (!rows.length && stock.source !== "v3_wastage_workbook") return null;
     return rows.length;
   };
   const boh = count(["boh_menu_waste", "boh_production_waste", "boh_raw_waste"]);
@@ -52,6 +55,19 @@ export function wastageDepartmentBreakdown(stock) {
     return { boh: null, bar: null, source: stock.source || null };
   }
   return { boh, bar, source: stock.source || null };
+}
+
+export function wastageKpiMeta({ coverage, split } = {}) {
+  const value = coverage?.wastage?.value;
+  if (value == null) {
+    return coverage?.wastage?.state === "stale" ? "Awaiting wastage sync" : "No connected wastage feed";
+  }
+  const boh = split?.boh;
+  const bar = split?.bar;
+  if (boh == null && bar == null) {
+    return "No connected wastage feed";
+  }
+  return "BOH " + (boh == null ? "Unavailable" : boh) + " · Bar " + (bar == null ? "Unavailable" : bar);
 }
 
 export function periodComparison(orders) {

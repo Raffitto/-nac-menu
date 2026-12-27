@@ -34,6 +34,7 @@ import {
   setCachedIntelligence,
   invalidateIntelligenceCache,
 } from "../utils/intelligenceCache";
+import { invalidateDashboardQueryCache } from "../services/dashboardQueryCache";
 
 const BI_TTL_MS = 90 * 1000;
 /** Last resort so a stalled RPC cannot leave Overview on skeletons. */
@@ -221,7 +222,10 @@ export function useMenuBiDashboard(options = {}) {
         }
 
         setNeedsAuth(false);
-        if (force) invalidateIntelligenceCache(biCacheKey);
+        if (force) {
+          invalidateIntelligenceCache(biCacheKey);
+          invalidateDashboardQueryCache("rpc|");
+        }
 
         const effectiveBranch = resolveRbacQueryBranch(rbac?.profile, filterSnapshot.branch || null);
         markBoot("tier1_fetch_start");

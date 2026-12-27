@@ -15,6 +15,7 @@ import {
   hasPermission,
   resolveRbacProfile,
 } from "../config/rbac";
+import { cachedDashboardQuery } from "../services/dashboardQueryCache";
 
 const RbacContext = createContext(null);
 
@@ -44,13 +45,15 @@ export function RbacProvider({ children, session: sessionProp = undefined }) {
     }
     let stop = false;
     setDatabaseAssignment(undefined);
-    supabase
-      .from("nac_os_role_assignments")
-      .select("role, branch_ids")
-      .eq("email", email.toLowerCase())
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!stop) setDatabaseAssignment(data || null);
+    cachedDashboardQuery(["table", "nac_os_role_assignments", email.toLowerCase()], () =>
+      supabase
+        .from("nac_os_role_assignments")
+        .select("role, branch_ids")
+        .eq("email", email.toLowerCase())
+        .maybeSingle(),
+    )
+      .then((result) => {
+        if (!stop) setDatabaseAssignment(result?.data || null);
       })
       .catch(() => {
         if (!stop) setDatabaseAssignment(null);

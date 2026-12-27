@@ -230,7 +230,10 @@
 }
 
 .nac-ent-coverage-item {
-  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
   border: 1px solid var(--nac-ent-hairline);
   border-radius: var(--nac-ent-radius-sm);
   background: var(--nac-ent-surface);
@@ -242,9 +245,17 @@
 }
 
 .nac-ent-coverage-item span,
+.nac-ent-coverage-item__meta,
+.nac-ent-coverage-item__note,
 .nac-ent-muted {
+  display: block;
   color: var(--nac-ent-ink-muted);
   font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.nac-ent-coverage-item__status {
+  margin: 0;
 }
 
 .nac-ent-state {
@@ -356,7 +367,7 @@
   color: var(--nac-ent-ink);
 }
 
-/* Mobile Menu Manager uses a light #f9f9f7 canvas while admin-shell stays data-theme=dark. */
+/* Mobile Menu Manager keeps readable ink on the light catalogue canvas. */
 @media (max-width: 768px) {
   .admin-shell.admin-shell--menu-page .mm,
   .admin-shell.admin-shell--menu-page .mm h1,
@@ -406,6 +417,22 @@
 .admin-shell .nac-p1-card p,
 .admin-shell .nac-pc-card p {
   color: var(--nac-ent-ink);
+}
+
+.admin-shell[data-theme="light"] .nac-ent-kpi-label,
+.admin-shell[data-theme="light"] .nac-ent-kpi-meta,
+.admin-shell[data-theme="light"] .nac-exec-sub,
+.admin-shell[data-theme="light"] .nac-exec-panel-sub,
+.admin-shell[data-theme="light"] .nac-ent-muted {
+  color: #3d5258;
+}
+
+.admin-shell[data-theme="dark"] .nac-ent-kpi-label,
+.admin-shell[data-theme="dark"] .nac-ent-kpi-meta,
+.admin-shell[data-theme="dark"] .nac-exec-sub,
+.admin-shell[data-theme="dark"] .nac-exec-panel-sub,
+.admin-shell[data-theme="dark"] .nac-ent-muted {
+  color: #c5d0d2;
 }
 
 .admin-shell .nac-pc-btn,
@@ -497,10 +524,6 @@
     grid-template-columns: 1fr;
   }
 
-  .nac-overview-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .nac-ent-kpi {
     min-height: 96px;
   }
@@ -529,6 +552,31 @@
 
 .nac-overview-kpis {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.nac-overview-kpis .nac-ent-kpi {
+  min-width: 0;
+  padding: 14px 12px 12px;
+}
+
+.nac-overview-kpis .nac-ent-kpi-label,
+.nac-overview-kpis .nac-ent-kpi-value,
+.nac-overview-kpis .nac-ent-kpi-meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (max-width: 1099px) {
+  .nac-overview-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .nac-overview-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .nac-ent-branch-switcher {

@@ -58,6 +58,7 @@ import { isProductionHost } from "../restaurant/stagingMode";
 import { nacStagingEnabled, STAGING_LABEL, stagingPinEntryRequested } from "../restaurant/stagingMode";
 import { isUnifiedOverviewEnabled } from "./config/unifiedOverview";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
+import { useAdminTheme } from "./theme/adminTheme";
 import HubTabs from "./components/HubTabs";
 import MenuEditorAuth from "./components/MenuEditorAuth";
 import NacAnalyticsSignIn from "./components/NacAnalyticsSignIn";
@@ -255,6 +256,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleGlobalSidebar]);
 
+  const { theme } = useAdminTheme();
   const unifiedOverview = isUnifiedOverviewEnabled();
   const [overviewTab, setOverviewTab] = useState("operations");
   const [driveOAuthBanner, setDriveOAuthBanner] = useState(driveOAuthSessionBanner);
@@ -668,7 +670,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     <ActiveViewProvider activeView={adminView}>
     <motion.div
       className={`admin-shell ${intelligenceFullscreen ? "admin-shell--intelligence-fullscreen" : ""} ${globalSidebarCollapsed ? "admin-shell--nav-collapsed" : ""} ${isMenuPage ? "admin-shell--menu-page" : ""} ${adminView === "restaurant" ? "admin-shell--restaurant-workspace" : ""}`.trim()}
-      data-theme="dark"
+      data-theme={theme}
       style={scrollable && !intelligenceFullscreen ? { overflow: "auto", minHeight: "100vh" } : undefined}
     >
       <RbacBranchConstraint activeView={adminView} />
