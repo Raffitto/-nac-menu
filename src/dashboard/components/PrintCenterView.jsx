@@ -212,7 +212,7 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
   };
 
   return (
-    <section className="nac-print-center" data-testid="print-center-view" aria-label="Centralized Print Center">
+    <section className="nac-print-center nac-ent-page" data-testid="print-center-view" aria-label="Centralized Print Center">
       <header className="nac-pc-header">
         <div>
           <p className="nac-pc-kicker">NAC Hospitality OS · Centralized Print Center</p>
@@ -221,6 +221,7 @@ export default function PrintCenterView({ branchId = "khobar", onNavigate }) {
           <p className="nac-pc-sub">
             Print-ready recipes, operational checklists, departmental reports, and executive documents from connected sources.
           </p>
+          <p className="nac-ent-muted">Branded previews use the NAC enterprise document system. Missing figures stay Unavailable.</p>
         </div>
       </header>
 

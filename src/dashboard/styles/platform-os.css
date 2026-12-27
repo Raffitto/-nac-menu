@@ -1,6 +1,7 @@
 /* NAC Platform OS — shared premium shell & hub styling */
 @import "./design-system.css";
 @import "./nac-premium-system.css";
+@import "../theme/enterpriseDesignSystem.css";
 
 .nac-platform-header {
   margin-bottom: 1.5rem;

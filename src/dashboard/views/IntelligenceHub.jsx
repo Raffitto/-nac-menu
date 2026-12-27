@@ -23,6 +23,7 @@ import IntelligenceCommandPalette from "../intelligence/IntelligenceCommandPalet
 import IntelligenceMobileShell from "../intelligence/mobile/IntelligenceMobileShell";
 import { useMobileIntelligenceLayout } from "../hooks/useMobileIntelligenceLayout";
 import ExecutiveAnalyticsWorkspace from "../components/ExecutiveAnalyticsWorkspace";
+import IntelligenceEvidenceBoard from "../components/IntelligenceEvidenceBoard";
 import "../styles/platform-os.css";
 import "../styles/nac-premium-system.css";
 import "../styles/review-intelligence.css";
@@ -233,6 +234,7 @@ function IntelligenceHubDesktop() {
       ) : workspaceChrome}
 
       <ExecutiveAnalyticsWorkspace />
+      <IntelligenceEvidenceBoard />
 
       <IntelligenceTabPanels
         activeTab={activeTab}

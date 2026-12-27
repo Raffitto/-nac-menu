@@ -75,8 +75,10 @@ import { filterDisplayInsights } from "../lib/operationalMetricsIntegrity";
 import { generateOperationalDashboardInsights } from "./utils/operationalInsightsIntegrity";
 import { markBoot } from "../lib/bootTelemetry";
 import { recordViewPerf } from "../lib/viewPerf";
+import { NAC_ADMIN_NAVIGATE_EVENT } from "./lib/adminNavigate";
 import "./styles/admin-dashboard.css";
 import "./styles/platform-os.css";
+import "./theme/enterpriseDesignSystem.css";
 import "./styles/settings-view.css";
 import "../staff.css";
 
@@ -418,6 +420,15 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   useEffect(() => {
     syncAdminViewLocation(adminView);
   }, [adminView]);
+
+  useEffect(() => {
+    const onNavigate = (event) => {
+      const viewId = event?.detail?.viewId;
+      if (viewId && canAccessNav(viewId)) setAdminView(viewId);
+    };
+    window.addEventListener(NAC_ADMIN_NAVIGATE_EVENT, onNavigate);
+    return () => window.removeEventListener(NAC_ADMIN_NAVIGATE_EVENT, onNavigate);
+  }, [canAccessNav, setAdminView]);
 
   const configured = isSupabaseConfigured();
 

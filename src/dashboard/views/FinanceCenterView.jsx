@@ -16,8 +16,10 @@ import {
   financePnlPrintJob,
 } from "../services/phase1ExportService";
 import SalesBasisPills from "../components/SalesBasisPills";
+import DataSourceCoverageSummary from "../components/DataSourceCoverageSummary";
 import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
+import "../theme/enterpriseDesignSystem.css";
 
 export default function FinanceCenterView({ branchId = "khobar" }) {
   const rbac = useRbac();
@@ -98,19 +100,63 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
 
       {financeDraft ? (
         <>
+          <div className="nac-ent-kpi-strip" data-testid="finance-metric-strip">
+            <article className="nac-ent-kpi">
+              <span className="nac-ent-kpi-label">Revenue Ex-VAT</span>
+              <span className="nac-ent-kpi-value">{financeDraft.supplementaryConnectedRevenue.display}</span>
+            </article>
+            <article className="nac-ent-kpi">
+              <span className="nac-ent-kpi-label">Gross</span>
+              <span className="nac-ent-kpi-value">
+                {financeDraft.supplementaryConnectedRevenue.grossSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.grossSalesMinor)}
+              </span>
+            </article>
+            <article className="nac-ent-kpi">
+              <span className="nac-ent-kpi-label">VAT</span>
+              <span className="nac-ent-kpi-value">
+                {financeDraft.supplementaryConnectedRevenue.vatMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.vatMinor)}
+              </span>
+            </article>
+            <article className="nac-ent-kpi">
+              <span className="nac-ent-kpi-label">Discounts</span>
+              <span className="nac-ent-kpi-value">
+                {snapshot?.commercial?.week?.discountMinor == null
+                  ? UNAVAILABLE_LABEL
+                  : formatMinorSar(snapshot.commercial.week.discountMinor)}
+              </span>
+            </article>
+            <article className="nac-ent-kpi">
+              <span className="nac-ent-kpi-label">Gross profit</span>
+              <span className="nac-ent-kpi-value is-unavailable">{UNAVAILABLE_LABEL}</span>
+            </article>
+            <article className="nac-ent-kpi">
+              <span className="nac-ent-kpi-label">EBITDA / Net profit</span>
+              <span className="nac-ent-kpi-value is-unavailable">{UNAVAILABLE_LABEL}</span>
+            </article>
+          </div>
+
           <article className="nac-p1-card" data-testid="supplementary-connected-revenue">
             <h3>{financeDraft.supplementaryConnectedRevenue.label}</h3>
             <p>{financeDraft.supplementaryConnectedRevenue.display}</p>
-            <p className="nac-p1-muted">
-              Gross {financeDraft.supplementaryConnectedRevenue.grossSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.grossSalesMinor)}
-              {" · "}
-              VAT {financeDraft.supplementaryConnectedRevenue.vatMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.vatMinor)}
-            </p>
             <p className="nac-p1-muted">{financeDraft.supplementaryConnectedRevenue.note}</p>
-            <p>Gross Profit: {UNAVAILABLE_LABEL}</p>
-            <p>EBITDA: {UNAVAILABLE_LABEL}</p>
-            <p>Net Profit/(Loss): {UNAVAILABLE_LABEL}</p>
+            <p>Actual vs budget: {UNAVAILABLE_LABEL}</p>
+            <p>Prior period: {UNAVAILABLE_LABEL}</p>
           </article>
+
+          <div className="nac-ent-coverage-grid" data-testid="finance-exceptions">
+            <article className="nac-ent-exception">
+              <strong>Budget schedule</strong>
+              <p className="nac-ent-muted">Finance-approved daily budget is not connected.</p>
+            </article>
+            <article className="nac-ent-exception">
+              <strong>Payroll, rent, OpEx</strong>
+              <p className="nac-ent-muted">Accruals stay Unavailable until finance supplies the official inputs.</p>
+            </article>
+            <article className="nac-ent-exception">
+              <strong>COGS and recipe cost</strong>
+              <p className="nac-ent-muted">Unverified costing is excluded. Missing cost is never shown as zero.</p>
+            </article>
+          </div>
 
           <div className="nac-p1-actions">
             <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(financePnlPrintJob(snapshot, financeDraft, recon))}>
@@ -196,6 +242,8 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
               </div>
             ) : null}
           </article>
+
+          <DataSourceCoverageSummary branchId={branchId} compact showReconnect={false} />
 
           <article className="nac-p1-card nac-p1-section">
             <h2>Historical Income Statement validator</h2>

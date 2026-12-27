@@ -66,6 +66,14 @@ const fadyRbac = {
   hasPermission: (p) => fadyRbac.profile.permissions.includes(p),
 };
 
+jest.mock("../components/DriveReconnectButton", () => function MockDrive() {
+  return <button type="button">Reconnect Google Drive</button>;
+});
+
+jest.mock("../components/DataSourceCoverageSummary", () => function MockCoverage() {
+  return <div data-testid="data-source-coverage">coverage</div>;
+});
+
 jest.mock("../context/RbacContext", () => ({
   useRbacOptional: jest.fn(),
 }));
@@ -91,6 +99,8 @@ describe("SettingsView", () => {
     expect(screen.getByText("Network-wide")).toBeInTheDocument();
     expect(screen.getAllByText("NAC Khobar").length).toBeGreaterThan(0);
     expect(screen.getAllByText("NAC Laysen Valley").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("settings-drive")).toBeInTheDocument();
+    expect(screen.getByTestId("data-source-coverage")).toBeInTheDocument();
     expect(screen.getByTestId("settings-workspace")).toBeInTheDocument();
     expect(screen.getByTestId("settings-system")).toBeInTheDocument();
     expect(screen.getByTestId("settings-security")).toBeInTheDocument();

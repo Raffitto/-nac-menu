@@ -50,6 +50,12 @@ jest.mock("../hooks/useWeeklyReporting", () => ({
 }));
 
 jest.mock("../print/PrintPreview", () => function MockPreview() { return null; });
+jest.mock("../components/DataSourceCoverageSummary", () => function MockCoverage() {
+  return <div data-testid="data-source-coverage">coverage</div>;
+});
+jest.mock("../components/DriveReconnectButton", () => function MockDrive() {
+  return <button type="button">Reconnect Google Drive</button>;
+});
 
 function snapshotFor(branchId = "khobar", weekEnding = "2026-12-26") {
   return buildWeeklySnapshotFromSources({

@@ -22,6 +22,8 @@ import { RBAC_ROLES } from "../config/rbac";
 import { branchExportName } from "../config/branchDisplayConfig";
 import { useRbacOptional } from "../context/RbacContext";
 import AuthForgotPassword from "../components/AuthForgotPassword";
+import DriveReconnectButton from "../components/DriveReconnectButton";
+import DataSourceCoverageSummary from "../components/DataSourceCoverageSummary";
 import DataHealthPanel from "../health/DataHealthPanel";
 import "../styles/platform-os.css";
 import "../styles/settings-view.css";
@@ -247,6 +249,19 @@ export default function SettingsView({ session: sessionProp = undefined }) {
               </div>
             </dl>
           </section>
+
+          <section className="nac-settings-card" data-testid="settings-drive">
+            <h3>Google Drive</h3>
+            <p className="nac-settings-muted">
+              Reconnect Drive without leaving NAC OS. Authorization stays separate from staff sign-in and password recovery.
+            </p>
+            <DriveReconnectButton label="Reconnect Google Drive" />
+          </section>
+
+          <DataSourceCoverageSummary
+            branchId={profile?.branchScope || "khobar"}
+            compact
+          />
 
           <section className="nac-settings-card" data-testid="settings-workspace">
             <h3>

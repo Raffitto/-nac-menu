@@ -48,6 +48,7 @@ export default function FoodBibleOsView() {
     }
   };
 
+  const [trainingMode, setTrainingMode] = useState(false);
   const drinks = bibleTab === "drinks";
   const enablePrint = typeof window !== "undefined"
     && (typeof rbac.canAccessNav !== "function" || rbac.canAccessNav("food-bible"))
@@ -77,6 +78,24 @@ export default function FoodBibleOsView() {
           </label>
         ) : null}
       </header>
+      <div className="nac-ent-banner" data-testid="food-bible-cost-banner">
+        Unverified or blank recipe cost stays flagged. Missing cost is never shown as zero. Confirmed allergens stay on the recipe card.
+      </div>
+      <div className="nac-ent-drill" style={{ marginBottom: 12 }}>
+        <button
+          type="button"
+          className={"nac-ent-btn" + (trainingMode ? "" : " nac-ent-btn--secondary")}
+          onClick={() => setTrainingMode((value) => !value)}
+          data-testid="food-bible-training-toggle"
+        >
+          {trainingMode ? "Exit training mode" : "Staff training mode"}
+        </button>
+      </div>
+      {trainingMode ? (
+        <p className="nac-ent-muted" data-testid="food-bible-training-note">
+          Training mode keeps quantities, allergens, and preparation notes visible. Print recipe cards from the catalogue.
+        </p>
+      ) : null}
       <div className="nacos-bible-tabs" role="tablist" aria-label="Recipe bibles">
         <button type="button" role="tab" aria-selected={!drinks} onClick={() => switchBible("food")}>Food Bible</button>
         <button type="button" role="tab" aria-selected={drinks} onClick={() => switchBible("drinks")}>Drink Bible</button>
