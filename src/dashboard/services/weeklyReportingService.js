@@ -25,6 +25,8 @@ import {
 } from "./canonicalSalesBasis";
 import { mapV3RecordsToJohnSheets, parseV3WastageWorkbook } from "./v3WastageWorkbookParser";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
+import { enrichReconciliationRows } from "./cashUpReconciliation";
+import { cachedRpcQuery } from "./dashboardQueryCache";
 
 export const WEEKLY_REPORT_STATUS = "draft_requires_review";
 export const BASIS_STATUS = "proposed_pending_finance_signoff";
@@ -108,6 +110,12 @@ export function latestCompletedWeekEnding(now = new Date()) {
   const weekday = weekdaySunday0(today);
   if (weekday === 6) return today;
   return addDaysIso(today, -(weekday + 1));
+}
+
+export function defaultDepartmentWeek(now = new Date()) {
+  const end = latestCompletedWeekEnding(now);
+  const start = sundayWeekStart(end);
+  return { start, end };
 }
 
 export function eachIsoDateInclusive(startIso, endIso) {
@@ -1260,7 +1268,7 @@ export async function fetchWeeklyReportingSnapshot({
       client.from("inventory_ingredients").select(INGREDIENT_SELECT).eq("active", true).limit(4000),
     ),
     safeQuery("get_bi_dashboard_from_rollup", () =>
-      client.rpc("get_bi_dashboard_from_rollup", { p_branch: branch, p_hours: 24 * 7 }),
+      cachedRpcQuery(client, "get_bi_dashboard_from_rollup", { p_branch: branch, p_hours: 24 * 7 }),
     ),
     loadLatestWastageV3Dataset(client, branch),
   ]);
@@ -1278,7 +1286,9 @@ export async function fetchWeeklyReportingSnapshot({
       orders: ordersRes.ok ? ordersRes.data || [] : null,
       orderItems: itemsRes.ok ? itemsRes.data || [] : null,
       observations: obsRes.ok ? obsRes.data || [] : [],
-      reconciliation: reconRes.ok ? reconRes.data || [] : [],
+      reconciliation: reconRes.ok
+        ? enrichReconciliationRows(reconRes.data || [], ordersRes.ok ? ordersRes.data || [] : [])
+        : [],
       reviews: reviewRes.ok ? reviewRes.data || [] : [],
       freshness: freshnessRes.ok ? freshnessRes.data || [] : [],
       syncState: syncRes.ok ? syncRes.data || [] : [],

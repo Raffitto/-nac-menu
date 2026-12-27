@@ -20,12 +20,21 @@
 
 [data-theme="dark"] .nac-p1-report,
 .dark .nac-p1-report,
-.admin-shell .nac-p1-report {
+.admin-shell[data-theme="dark"] .nac-p1-report {
   --p1-canvas: #1b2a2e;
   --p1-surface: #223439;
   --p1-border: rgba(212, 189, 146, 0.16);
   --p1-ink: #f4f1ea;
-  --p1-muted: #a9b9bc;
+  --p1-muted: #c5d0d2;
+}
+
+[data-theme="light"] .nac-p1-report,
+.admin-shell[data-theme="light"] .nac-p1-report {
+  --p1-canvas: #f9f9f7;
+  --p1-surface: #ffffff;
+  --p1-border: rgba(48, 72, 78, 0.16);
+  --p1-ink: #1a282c;
+  --p1-muted: #3d5258;
 }
 
 .nac-p1-header {
@@ -172,6 +181,21 @@
 
 .nac-p1-report .nac-pc-btn--secondary:hover {
   border-color: var(--p1-gold);
+}
+
+.admin-shell[data-theme="light"] .nac-p1-report .nac-basis-pill,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-basis-pill.is-primary,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-status-pill,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state--live,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state--unavailable,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state--stale,
+[data-theme="light"] .nac-p1-report .nac-basis-pill,
+[data-theme="light"] .nac-p1-report .nac-status-pill,
+[data-theme="light"] .nac-p1-report .nac-data-state {
+  background: #e8eef0;
+  color: #1b2a2e;
+  border-color: rgba(48, 72, 78, 0.22);
 }
 
 .nac-p1-group-toggle {

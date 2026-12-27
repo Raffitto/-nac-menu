@@ -11,3 +11,7 @@ if (typeof global.TextEncoder === 'undefined') {
 if (typeof global.TextDecoder === 'undefined') {
   global.TextDecoder = TextDecoder;
 }
+
+if (process.env.NAC_QUERY_CACHE == null) {
+  process.env.NAC_QUERY_CACHE = "0";
+}

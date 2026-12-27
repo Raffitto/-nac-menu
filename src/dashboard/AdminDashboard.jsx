@@ -49,6 +49,8 @@ import { RbacProvider, RbacBranchConstraint, useRbac } from "./context/RbacConte
 import AccessDeniedPanel from "./components/AccessDeniedPanel";
 import GlobalFilterBar from "./components/GlobalFilterBar";
 import AdminBootShell from "./components/AdminBootShell";
+import AdminShellChrome from "./components/AdminShellChrome";
+import MobileAdminNav from "./components/MobileAdminNav";
 import NacActionPresenter from "./components/NacActionPresenter";
 import { isScrollableView, OVERVIEW_TABS, adminViewFromLocation, shellNavItems, syncAdminViewLocation } from "./navigation";
 import { restaurantAdminSectionEnabled } from "../restaurant/adminSection";
@@ -56,6 +58,7 @@ import { isProductionHost } from "../restaurant/stagingMode";
 import { nacStagingEnabled, STAGING_LABEL, stagingPinEntryRequested } from "../restaurant/stagingMode";
 import { isUnifiedOverviewEnabled } from "./config/unifiedOverview";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
+import { useAdminTheme } from "./theme/adminTheme";
 import HubTabs from "./components/HubTabs";
 import MenuEditorAuth from "./components/MenuEditorAuth";
 import NacAnalyticsSignIn from "./components/NacAnalyticsSignIn";
@@ -253,6 +256,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleGlobalSidebar]);
 
+  const { theme } = useAdminTheme();
   const unifiedOverview = isUnifiedOverviewEnabled();
   const [overviewTab, setOverviewTab] = useState("operations");
   const [driveOAuthBanner, setDriveOAuthBanner] = useState(driveOAuthSessionBanner);
@@ -469,6 +473,28 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   }, [data]);
 
   useEffect(() => {
+    if (!session) return undefined;
+    if (adminView === "overview" && !data) return undefined;
+    const branch = filters?.branch && filters.branch !== "all" ? filters.branch : "khobar";
+    const run = () => {
+      import("./services/dashboardPrefetch")
+        .then((mod) => mod.prefetchManagementSnapshots({
+          branchId: branch,
+          profile: rbac.profile,
+          includeWeekly: adminView === "weekly-reports" || adminView === "finance",
+        }))
+        .catch(() => {});
+    };
+    const idle = window.requestIdleCallback
+      ? window.requestIdleCallback(run, { timeout: 1200 })
+      : window.setTimeout(run, 250);
+    return () => {
+      if (window.cancelIdleCallback && window.requestIdleCallback) window.cancelIdleCallback(idle);
+      else window.clearTimeout(idle);
+    };
+  }, [session, filters?.branch, rbac.profile, adminView, data]);
+
+  useEffect(() => {
     const started = typeof performance !== "undefined" ? performance.now() : Date.now();
     const raf = requestAnimationFrame(() => {
       const overview = typeof window !== "undefined" ? window.__NAC_OVERVIEW_PERF__ : null;
@@ -644,7 +670,7 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     <ActiveViewProvider activeView={adminView}>
     <motion.div
       className={`admin-shell ${intelligenceFullscreen ? "admin-shell--intelligence-fullscreen" : ""} ${globalSidebarCollapsed ? "admin-shell--nav-collapsed" : ""} ${isMenuPage ? "admin-shell--menu-page" : ""} ${adminView === "restaurant" ? "admin-shell--restaurant-workspace" : ""}`.trim()}
-      data-theme="dark"
+      data-theme={theme}
       style={scrollable && !intelligenceFullscreen ? { overflow: "auto", minHeight: "100vh" } : undefined}
     >
       <RbacBranchConstraint activeView={adminView} />
@@ -766,6 +792,12 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
             : undefined
         }
       >
+        {session && !intelligenceFullscreen ? (
+          <AdminShellChrome
+            branchId={filters?.branch || "khobar"}
+            enabled={Boolean(session)}
+          />
+        ) : null}
         {tourAllowed && adminView === "overview" && (
           <PresentationTourPanel
             stepIndex={tourStep}
@@ -959,14 +991,14 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
               <HubTabs tabs={OVERVIEW_TABS} active={overviewTab} onChange={setOverviewTab} />
             ) : null}
 
-            {session && (
+            {session && !unifiedOverview ? (
               <GlobalFilterBar
                 variant="extended"
                 onRefresh={loadDashboard}
                 onExport={handleExport}
                 loading={loading}
               />
-            )}
+            ) : null}
 
             {unifiedOverview ? (
               <Suspense fallback={<ViewFallback label="Loading operational dashboard…" />}>
@@ -1035,6 +1067,13 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
           </div>
         ) : null}
       </main>
+      {isMobileIntelligence && !intelligenceFullscreen ? (
+        <MobileAdminNav
+          activeView={adminView}
+          onChange={setAdminView}
+          canAccessNav={canAccessNav}
+        />
+      ) : null}
     </motion.div>
       {driveOAuthBanner ? (
         <div

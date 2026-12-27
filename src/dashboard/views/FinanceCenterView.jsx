@@ -17,8 +17,8 @@ import {
   financePnlPrintJob,
 } from "../services/phase1ExportService";
 import SalesBasisPills from "../components/SalesBasisPills";
-import DataSourceCoverageSummary from "../components/DataSourceCoverageSummary";
-import { useOperationalCoverage } from "../hooks/useOperationalCoverage";
+import EnterpriseSkeleton from "../components/enterprise/EnterpriseSkeleton";
+import EnterpriseKpiCard from "../components/enterprise/EnterpriseKpiCard";
 import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
 import "../theme/enterpriseDesignSystem.css";
@@ -31,10 +31,6 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
   const [printJob, setPrintJob] = useState(null);
   const [validator, setValidator] = useState(null);
   const [validatorError, setValidatorError] = useState("");
-  const { coverage, loading: coverageLoading } = useOperationalCoverage({
-    branchId,
-    enabled: Boolean(rbac?.profile),
-  });
   const { snapshot, loading, error, reload } = useWeeklyReporting({
     branchId,
     weekEnding,
@@ -92,7 +88,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
       <header className="nac-p1-header">
         <div>
           <p className="nac-p1-kicker">NAC Hospitality OS · Finance Center</p>
-          <h1>Official 128-line Income Statement</h1>
+          <h1>Finance Center</h1>
           <SalesBasisPills />
           <p className="nac-p1-muted">
             Draft only. No ledger posting or period closing. Unmapped lines display as Unavailable.
@@ -102,44 +98,38 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
         <button type="button" className="nac-pc-btn nac-p1-refresh" onClick={reload}>Refresh Weekly Snapshot</button>
       </header>
 
-      {loading ? <p className="nac-p1-muted">Loading finance snapshot…</p> : null}
+      {loading && !financeDraft ? <EnterpriseSkeleton rows={4} label="Loading finance snapshot" /> : null}
       {error ? <p className="nac-p1-card" role="alert">{error}</p> : null}
 
       {financeDraft ? (
         <>
           <div className="nac-ent-kpi-strip" data-testid="finance-metric-strip">
-            <article className="nac-ent-kpi">
-              <span className="nac-ent-kpi-label">Revenue Ex-VAT</span>
-              <span className={"nac-ent-kpi-value" + (weekRevenue.netSalesMinor == null ? " is-unavailable" : "")}>
-                {weekRevenue.netSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.netSalesMinor)}
-              </span>
-            </article>
-            <article className="nac-ent-kpi">
-              <span className="nac-ent-kpi-label">Gross</span>
-              <span className={"nac-ent-kpi-value" + (weekRevenue.grossSalesMinor == null ? " is-unavailable" : "")}>
-                {weekRevenue.grossSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.grossSalesMinor)}
-              </span>
-            </article>
-            <article className="nac-ent-kpi">
-              <span className="nac-ent-kpi-label">VAT</span>
-              <span className={"nac-ent-kpi-value" + (weekRevenue.vatMinor == null ? " is-unavailable" : "")}>
-                {weekRevenue.vatMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.vatMinor)}
-              </span>
-            </article>
-            <article className="nac-ent-kpi">
-              <span className="nac-ent-kpi-label">Discounts</span>
-              <span className={"nac-ent-kpi-value" + (weekRevenue.discountMinor == null ? " is-unavailable" : "")}>
-                {weekRevenue.discountMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.discountMinor)}
-              </span>
-            </article>
-            <article className="nac-ent-kpi">
-              <span className="nac-ent-kpi-label">Gross profit</span>
-              <span className="nac-ent-kpi-value is-unavailable">{UNAVAILABLE_LABEL}</span>
-            </article>
-            <article className="nac-ent-kpi">
-              <span className="nac-ent-kpi-label">EBITDA / Net profit</span>
-              <span className="nac-ent-kpi-value is-unavailable">{UNAVAILABLE_LABEL}</span>
-            </article>
+            <EnterpriseKpiCard
+              label="Revenue Ex-VAT"
+              value={weekRevenue.netSalesMinor}
+              displayValue={weekRevenue.netSalesMinor == null ? null : formatMinorSar(weekRevenue.netSalesMinor)}
+              available={weekRevenue.netSalesMinor != null}
+            />
+            <EnterpriseKpiCard
+              label="Gross"
+              value={weekRevenue.grossSalesMinor}
+              displayValue={weekRevenue.grossSalesMinor == null ? null : formatMinorSar(weekRevenue.grossSalesMinor)}
+              available={weekRevenue.grossSalesMinor != null}
+            />
+            <EnterpriseKpiCard
+              label="VAT"
+              value={weekRevenue.vatMinor}
+              displayValue={weekRevenue.vatMinor == null ? null : formatMinorSar(weekRevenue.vatMinor)}
+              available={weekRevenue.vatMinor != null}
+            />
+            <EnterpriseKpiCard
+              label="Discounts"
+              value={weekRevenue.discountMinor}
+              displayValue={weekRevenue.discountMinor == null ? null : formatMinorSar(weekRevenue.discountMinor)}
+              available={weekRevenue.discountMinor != null}
+            />
+            <EnterpriseKpiCard label="Gross profit" value={null} available={false} />
+            <EnterpriseKpiCard label="EBITDA / Net profit" value={null} available={false} />
           </div>
 
           <article className="nac-p1-card" data-testid="supplementary-connected-revenue">
@@ -246,17 +236,18 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
                 <p>Signed delta: {recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</p>
                 <p>Abs variance: {recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</p>
                 <p>Status: {recon.status}</p>
+                <p className="nac-p1-muted">Current comparison uses post-discount Ex-VAT. Stored Foodics sales remain the historical audit figure.</p>
+              </div>
+            ) : null}
+            {(snapshot.reconciliation?.rows || []).some((row) => row.audit_note) ? (
+              <div className="nac-p1-card" data-testid="finance-recon-audit-history">
+                <h3>Audit history</h3>
+                {(snapshot.reconciliation.rows || []).filter((row) => row.audit_note).map((row) => (
+                  <p key={row.business_date}>{row.business_date}: {row.audit_note}</p>
+                ))}
               </div>
             ) : null}
           </article>
-
-          <DataSourceCoverageSummary
-            branchId={branchId}
-            compact
-            showReconnect={false}
-            coverage={coverage}
-            loading={coverageLoading}
-          />
 
           <article className="nac-p1-card nac-p1-section">
             <h2>Historical Income Statement validator</h2>

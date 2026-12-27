@@ -12,6 +12,8 @@
   outline-offset: 2px;
 }
 .admin-shell.admin-shell { background: #192b30; }
+.admin-shell.admin-shell[data-theme="light"] { background: #f9f9f7; color: #1a282c; }
+.admin-shell.admin-shell[data-theme="dark"] { background: #1b2a2e; color: #f4f1ea; }
 .admin-shell .admin-bg-glow,.admin-shell .mm-bg-glow,.nac-an .nac-an__bg { display: none; }
 .admin-shell .admin-sidebar {
   background: var(--ink);
@@ -49,6 +51,12 @@
 .admin-shell .nac-mobile-staff select,.svc-live .nac-staff-workspaces select {
   min-width: 0; max-width: 100%; flex: 1; min-height: 44px; padding: 0 8px;
   background: white; border: 1px solid var(--rule); color: var(--ink); border-radius: 9px; font-size: 16px;
+}
+.admin-shell[data-theme="dark"] .nac-mobile-staff select {
+  background: #223439; border-color: rgba(244, 241, 234, 0.2); color: #f4f1ea;
+}
+.admin-shell[data-theme="light"] .nac-mobile-staff select {
+  background: #ffffff; border-color: #d9d3c8; color: #1a282c;
 }
 .admin-shell .nac-mobile-staff button { padding-inline: 8px; font-size: 14px; }
 .svc.svc-live .nac-staff-bar { padding: 4px 8px; gap: 10px; flex-wrap: nowrap; }

@@ -25,6 +25,8 @@ import {
 } from "./canonicalSalesBasis";
 import { classifyDataState } from "./dataStateTaxonomy";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
+import { cachedDashboardQuery, cachedRpcQuery } from "./dashboardQueryCache";
+import { enrichReconciliationRows } from "./cashUpReconciliation";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
 
@@ -426,6 +428,11 @@ function aggregateReconciliation(rows) {
       foodicsSales: toFiniteNumber(r.foodics_sales),
       absoluteDifference: toFiniteNumber(r.absolute_difference),
       percentageDifference: toFiniteNumber(r.percentage_difference),
+      historicalFoodicsSales: toFiniteNumber(r.historical_foodics_sales ?? r.stored_foodics_sales),
+      historicalAbsoluteDifference: toFiniteNumber(r.historical_absolute_difference),
+      postDiscountExVat: toFiniteNumber(r.post_discount_ex_vat),
+      comparisonBasis: r.comparison_basis || "stored_foodics_sales",
+      auditNote: r.audit_note || null,
     })),
   };
 }
@@ -785,7 +792,21 @@ function buildDataAvailabilityMatrix({
 /**
  * Fetches a unified, read-only commercial snapshot for Overview, Intelligence & Print Center.
  */
-export async function fetchLiveCommercialSnapshot({
+export async function fetchLiveCommercialSnapshot(options = {}) {
+  const branchId = options.branchId || "khobar";
+  const days = options.days || 30;
+  const supabaseClient = options.supabaseClient === undefined ? supabase : options.supabaseClient;
+  if (!supabaseClient || supabaseClient === supabase) {
+    return cachedDashboardQuery(
+      ["commercial", branchId, days],
+      () => fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient }),
+      { bypass: Boolean(options.bypassCache) },
+    );
+  }
+  return fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient });
+}
+
+async function fetchLiveCommercialSnapshotUncached({
   branchId = "khobar",
   days = 30,
   supabaseClient = supabase,
@@ -829,7 +850,12 @@ export async function fetchLiveCommercialSnapshot({
         const sessionRes = await supabaseClient.auth.getSession();
         const session = sessionRes?.data?.session || null;
         if (session) {
-          const status = await fetchDriveSyncStatus(supabaseClient, session);
+          const status = await Promise.race([
+            fetchDriveSyncStatus(supabaseClient, session),
+            new Promise((resolve) => {
+              setTimeout(() => resolve({ connected: false, error: "Drive status timed out" }), 2500);
+            }),
+          ]);
           const connectionStatus = String(status?.connection?.status || status?.status || "");
           const reconnectRequired =
             connectionStatus === "reconnect_required" ||
@@ -940,7 +966,7 @@ export async function fetchLiveCommercialSnapshot({
         .limit(180),
     ),
     safeQuery("get_bi_dashboard_from_rollup", () =>
-      supabaseClient.rpc("get_bi_dashboard_from_rollup", {
+      cachedRpcQuery(supabaseClient, "get_bi_dashboard_from_rollup", {
         p_branch: branch,
         p_hours: windowDays * 24,
       }),
@@ -966,7 +992,12 @@ export async function fetchLiveCommercialSnapshot({
   const orders = aggregateCommerceOrders(ordersRes.ok ? ordersRes.data : [], { windowDays });
   const menuEngineering = aggregateMenuEngineering(menuObsRes.ok ? menuObsRes.data : []);
   const creatorSales = aggregateCreatorSales(creatorObsRes.ok ? creatorObsRes.data : []);
-  const reconciliation = aggregateReconciliation(reconciliationRes.ok ? reconciliationRes.data : []);
+  const reconciliation = aggregateReconciliation(
+    enrichReconciliationRows(
+      reconciliationRes.ok ? reconciliationRes.data : [],
+      ordersRes.ok ? ordersRes.data : [],
+    ),
+  );
   const menuRollup = aggregateMenuRollup(rollupRes.ok ? rollupRes.data : null);
   const reviewTracking = aggregateReviewTracking(reviewTrackingRes.ok ? reviewTrackingRes.data : []);
   const snapshotRows = googleSnapshotsRes.ok && Array.isArray(googleSnapshotsRes.data) ? googleSnapshotsRes.data : [];

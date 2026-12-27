@@ -141,3 +141,10 @@
   background: rgba(220, 160, 80, 0.1);
   color: rgba(255, 232, 200, 0.85);
 }
+
+.admin-shell[data-theme="light"] .nac-ops-user-note,
+.admin-shell[data-theme="light"] .nac-ops-range-note--warn {
+  color: #7c2d12;
+  background: #fef3c7;
+  border-color: #d6b36a;
+}

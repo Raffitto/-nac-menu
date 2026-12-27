@@ -36,14 +36,14 @@ import "../styles/ask-nac.css";
 import "../styles/ask-nac-data-vault.css";
 
 const SUGGESTED_PROMPTS = [
+  { text: "What were weekly sales for the last completed Sunday–Saturday week?", icon: TrendingUp },
+  { text: "What is the Cash-Up variance versus Foodics for this week?", icon: ShieldCheck },
+  { text: "Show BOH and Bar wastage for this week.", icon: ClipboardList },
+  { text: "What are the top review themes this month?", icon: Sparkles },
   { text: "Summarize guest complaints in Khobar this month, with dates and resolutions.", icon: ClipboardList },
   { text: "What operational problems happened in Khobar this week?", icon: BookOpen },
-  { text: "Compare operational incidents in Khobar over the last two weeks.", icon: ShieldCheck },
-  { text: "How many menu QR scans today?", icon: BarChart3 },
-  { text: "Google redirects in the last 7 days", icon: Sparkles },
-  { text: "Which staff drove the most Google redirects?", icon: Users },
   { text: "Compare branches this month", icon: GitBranch },
-  { text: "What were sales in May?", icon: TrendingUp },
+  { text: "How many menu QR scans today?", icon: BarChart3 },
   { text: "What were the top 10 items last month?", icon: TrendingUp },
   { text: "Which item entered the top 10 compared to last month?", icon: TrendingUp },
   { text: "Which item dropped from the top 10?", icon: TrendingUp },
@@ -58,19 +58,19 @@ const SUGGESTED_PROMPTS = [
 ];
 
 const MOBILE_SUGGESTED_PROMPTS = [
-  { text: "What were sales in May?", icon: TrendingUp },
-  { text: "Which category generated the most revenue?", icon: TrendingUp },
-  { text: "Who drove the most Google redirects?", icon: Users },
+  { text: "What were weekly sales for the last completed Sunday–Saturday week?", icon: TrendingUp },
+  { text: "What is the Cash-Up variance versus Foodics for this week?", icon: ShieldCheck },
+  { text: "Show BOH and Bar wastage for this week.", icon: ClipboardList },
 ];
 
 const MOBILE_WELCOME =
   "Ask NAC anything about sales, menu performance, reviews, staff, branches, or uploaded reports.";
 
 const MOBILE_WELCOME_EXAMPLES = [
-  "What were sales in May?",
-  "Which category generated the most revenue?",
-  "Who drove the most Google redirects?",
-  "What happened in Khobar on 5 June?",
+  "What were weekly sales for the last completed Sunday–Saturday week?",
+  "What is the Cash-Up variance versus Foodics for this week?",
+  "Show BOH and Bar wastage for this week.",
+  "What are the top review themes this month?",
 ];
 
 export default function AskNacTab({

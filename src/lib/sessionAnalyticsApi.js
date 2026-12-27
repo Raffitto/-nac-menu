@@ -8,6 +8,7 @@ import { isTimeoutError } from "../dashboard/utils/supabaseResilience";
 import { applySessionQualityToAggregates } from "./biPayloadPatches";
 import { sessionQualityIsEmpty } from "./sessionQualityAggregate";
 import { sessionAnalyticsQueryCache } from "./branchQueryCache";
+import { cachedRpcQuery } from "../dashboard/services/dashboardQueryCache";
 
 function rpcParamsFromFilters(filters) {
   const selectedRange = filters?.selectedRange || "today";
@@ -90,22 +91,22 @@ export async function loadCachedSessionAnalytics(supabase, filters, { invalidate
   if (hit && Date.now() - hit.updatedAt < ttlMs) {
     return { ...hit.data, updatedAt: hit.updatedAt, fromCache: true };
   }
-  const result = await fetchSessionAnalytics(supabase, filters, options);
+  const result = await fetchSessionAnalytics(supabase, filters, { ...options, bypassRpcCache: invalidate });
   const row = sessionAnalyticsQueryCache.put(branchId, name, result);
   return { ...result, updatedAt: row.updatedAt, fromCache: false };
 }
 
 export async function fetchSessionAnalytics(supabase, filters, options = {}) {
-  const { skipFeed = false, skipLiveQuality = false } = options;
+  const { skipFeed = false, skipLiveQuality = false, bypassRpcCache = false } = options;
   const params = rpcParamsFromFilters(filters);
   // Raw get_session_analytics scans menu_events and sits on the 8s statement timeout.
   // Rollup semantics are kept, including a stale Today.
   const useRollup = true;
-  const mergeOpts = { skipLiveQuality };
+  const mergeOpts = { skipLiveQuality, bypassRpcCache };
 
   if (useRollup) {
     const [rollupRes, feed] = await Promise.all([
-      supabase.rpc("get_session_analytics_from_rollup", {
+      cachedRpcQuery(supabase, "get_session_analytics_from_rollup", {
         p_branch: params.p_branch,
         p_hours: params.p_hours,
         p_language: params.p_language,
@@ -113,7 +114,7 @@ export async function fetchSessionAnalytics(supabase, filters, options = {}) {
         p_shift: params.p_shift,
         p_day_type: params.p_day_type,
         p_role: params.p_role,
-      }),
+      }, { bypass: bypassRpcCache }),
       skipFeed ? Promise.resolve([]) : fetchFeed(supabase, params).catch(() => []),
     ]);
 
@@ -179,9 +180,10 @@ export async function fetchSessionAnalytics(supabase, filters, options = {}) {
 }
 
 async function fetchSessionAnalyticsFallback(supabase, params, mergeOpts = {}) {
+  const bypassRpcCache = Boolean(mergeOpts.bypassRpcCache);
   const fallbackHours = 168;
   const [rollupRes, feed] = await Promise.all([
-    supabase.rpc("get_session_analytics_from_rollup", {
+    cachedRpcQuery(supabase, "get_session_analytics_from_rollup", {
       p_branch: params.p_branch,
       p_hours: fallbackHours,
       p_language: params.p_language,
@@ -189,7 +191,7 @@ async function fetchSessionAnalyticsFallback(supabase, params, mergeOpts = {}) {
       p_shift: params.p_shift,
       p_day_type: params.p_day_type,
       p_role: params.p_role,
-    }),
+    }, { bypass: bypassRpcCache }),
     mergeOpts.skipFeed
       ? Promise.resolve([])
       : fetchFeed(supabase, { ...params, p_hours: fallbackHours }).catch(() => []),

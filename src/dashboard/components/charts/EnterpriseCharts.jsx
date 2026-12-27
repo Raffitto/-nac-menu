@@ -124,6 +124,64 @@ export function CategoryMixChart({ parts, label = "Category mix" }) {
   );
 }
 
+export function ComparisonBars({ current, prior, label = "Period comparison", money = true }) {
+  const currentValue = finiteOrNull(current);
+  const priorValue = finiteOrNull(prior);
+  if (currentValue === null && priorValue === null) {
+    return <p className="nac-ent-muted">{label}: {UNAVAILABLE_LABEL}</p>;
+  }
+  return (
+    <div className="nac-ent-compare" data-testid="enterprise-period-comparison">
+      <TrendBars
+        series={[
+          { date: "Prior", value: priorValue },
+          { date: "Current", value: currentValue },
+        ]}
+        label={label}
+        money={money}
+      />
+    </div>
+  );
+}
+
+export function BranchComparisonChart({ rows, label = "Branch comparison" }) {
+  const series = (rows || []).map((row) => ({
+    date: row.branchId,
+    value: row.status === "live" ? row.netSales : null,
+  }));
+  if (!series.length) {
+    return <p className="nac-ent-muted">{label}: {UNAVAILABLE_LABEL}</p>;
+  }
+  return (
+    <div data-testid="enterprise-branch-comparison">
+      <TrendBars series={series} label={label} money />
+    </div>
+  );
+}
+
+export function WastageBreakdownChart({ boh, bar, sharePct, label = "Wastage breakdown" }) {
+  const bohValue = finiteOrNull(boh);
+  const barValue = finiteOrNull(bar);
+  const share = finiteOrNull(sharePct);
+  if (bohValue === null && barValue === null && share === null) {
+    return <p className="nac-ent-muted">{label}: {UNAVAILABLE_LABEL}</p>;
+  }
+  return (
+    <div className="nac-ent-wastage-breakdown" data-testid="enterprise-wastage-breakdown">
+      <CategoryMixChart
+        parts={[
+          { label: "BOH", value: bohValue },
+          { label: "Bar", value: barValue },
+        ]}
+        label="BOH vs Bar wastage rows"
+      />
+      <p className="nac-ent-muted">
+        Wastage % of sales: {share === null ? UNAVAILABLE_LABEL : share.toFixed(1) + "%"}
+      </p>
+    </div>
+  );
+}
+
 export function MarginWastageIndicator({ marginPct, wastageValue, wastageState = "unavailable" }) {
   const margin = finiteOrNull(marginPct);
   return (

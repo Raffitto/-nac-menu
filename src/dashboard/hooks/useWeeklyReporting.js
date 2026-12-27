@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWeeklyReportingSnapshot, latestCompletedWeekEnding } from "../services/weeklyReportingService";
-import { cachedDashboardQuery, invalidateDashboardQueryCache } from "../services/dashboardQueryCache";
+import {
+  cachedDashboardQuery,
+  invalidateDashboardQueryCache,
+  peekDashboardQueryCache,
+} from "../services/dashboardQueryCache";
 
 export function useWeeklyReporting({
   branchId = "khobar",
@@ -9,8 +13,10 @@ export function useWeeklyReporting({
   enabled = true,
 } = {}) {
   const resolvedWeek = weekEnding || latestCompletedWeekEnding();
-  const [snapshot, setSnapshot] = useState(null);
-  const [loading, setLoading] = useState(Boolean(enabled));
+  const peeked = enabled ? peekDashboardQueryCache(["weekly", branchId, resolvedWeek]) : undefined;
+  const peekedSnapshot = peeked?.snapshot && !peeked?.suppressed ? peeked.snapshot : null;
+  const [snapshot, setSnapshot] = useState(peekedSnapshot);
+  const [loading, setLoading] = useState(Boolean(enabled) && peeked === undefined);
   const [error, setError] = useState(null);
   const reqIdRef = useRef(0);
   const profileRef = useRef(profile);
@@ -21,7 +27,13 @@ export function useWeeklyReporting({
     const reqId = ++reqIdRef.current;
     const requestedBranch = branchId;
     const requestedWeek = resolvedWeek;
-    setLoading(true);
+    const warm = !bypass ? peekDashboardQueryCache(["weekly", requestedBranch, requestedWeek]) : undefined;
+    if (warm?.snapshot && !warm.suppressed) {
+      setSnapshot(warm.snapshot);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const result = await cachedDashboardQuery(

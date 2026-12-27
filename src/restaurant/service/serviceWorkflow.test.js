@@ -177,11 +177,17 @@ test("host, waiter, kitchen, and cashier share one simulated service", async () 
   const stations = within(screen.getByRole("group", { name: "Preparation stations" }));
   expect(stations.getByRole("button", { name: "Kitchen" })).toHaveAttribute("aria-pressed", "true");
   expect(stations.getByRole("button", { name: "Unassigned" })).toBeEnabled();
-  fireEvent.click(within(card).getByRole("button", { name: /^Start preparing/ }));
+  fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
+  expect(screen.getByTestId("service-banner")).not.toHaveTextContent(/Nothing was saved/i);
+  expect(screen.getByRole("article")).toHaveAttribute("data-status", "accepted");
+  fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: /^Start preparing/ }));
   expect(screen.getByRole("article")).toHaveAttribute("data-status", "preparing");
   expect(within(screen.getByRole("article")).getAllByText("Preparing").length).toBeGreaterThan(1);
   fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: /^Mark ready/ }));
   expect(screen.getByRole("article")).toHaveAttribute("data-status", "ready");
+  fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: /^Mark served/ }));
+  expect(screen.getByTestId("service-banner")).not.toHaveTextContent(/Nothing was saved/i);
+  expect(screen.getByRole("article")).toHaveAttribute("data-status", "served");
 
   role("Waiter");
   fireEvent.click(screen.getByRole("button", { name: /^Mark served/ }));
@@ -209,6 +215,9 @@ test("host, waiter, kitchen, and cashier share one simulated service", async () 
   await waitFor(() => expect(screen.getByTestId("service-banner")).toHaveTextContent(/simulated/i));
 
   fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  expect(screen.getByRole("region", { name: "Paid checks" })).toHaveTextContent(/63 SAR/);
+  expect(screen.queryByText("No paid checks on this branch yet.")).not.toBeInTheDocument();
+  expect(screen.getByTestId("service-banner")).not.toHaveTextContent(/Nothing was saved/i);
   fireEvent.click(screen.getByRole("button", { name: /Table 12 · 63 SAR · Paid/ }));
   expect(screen.getByRole("button", { name: "Discount" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Pay" })).toBeDisabled();

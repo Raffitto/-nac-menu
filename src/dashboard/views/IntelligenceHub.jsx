@@ -28,6 +28,7 @@ import "../styles/platform-os.css";
 import "../styles/nac-premium-system.css";
 import "../styles/review-intelligence.css";
 import "../styles/intelligence-polish.css";
+import "../theme/enterpriseDesignSystem.css";
 
 function IntelligenceTrustStrip() {
   const { operationalTrust } = useMenuBiDashboardContext();
@@ -180,7 +181,7 @@ function IntelligenceHubDesktop() {
             <p className="nac-platform-kicker">NAC Intelligence</p>
             <h1>Intelligence</h1>
             <p className="nac-platform-sub">
-              Executive analytics across completed POS orders, Foodics observations, menu rollups, reviews, and vault facts
+              Completed orders, reviews, and connected reports for the selected branch and period
             </p>
           </div>
           <div className="nac-platform-header-actions">
@@ -233,8 +234,12 @@ function IntelligenceHubDesktop() {
         </section>
       ) : workspaceChrome}
 
-      <ExecutiveAnalyticsWorkspace />
-      <IntelligenceEvidenceBoard />
+      {askFocus ? null : (
+        <>
+          <ExecutiveAnalyticsWorkspace />
+          <IntelligenceEvidenceBoard />
+        </>
+      )}
 
       <IntelligenceTabPanels
         activeTab={activeTab}

@@ -389,7 +389,7 @@ export function buildReconciliationPanel({
     const row = byDate.get(date);
     if (!row) continue;
     const cash = toHalalas(row.cash_up_sales);
-    const foodics = toHalalas(row.foodics_sales);
+    const foodics = toHalalas(row.post_discount_ex_vat ?? row.foodics_sales);
     if (cash === null || foodics === null) continue;
     cashUpMinor += cash;
     foodicsMinor += foodics;

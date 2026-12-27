@@ -22,6 +22,7 @@ import {
   resolveVisualizationPresentation,
 } from "../../intelligence/askNac/conversation/conversationVisualization";
 import AskNacConversationChart from "./AskNacConversationChart";
+import AskNacCitationFooter from "./AskNacCitationFooter";
 
 function managerSourceLabel(name) {
   const raw = String(name || "");
@@ -550,6 +551,8 @@ function AskNacAnswerCardMobile({ response, question, filters, exportStatus, set
 
       {detailsOpen ? <AskNacAnswerDetails response={response} isMissing={isMissing} isError={isError} /> : null}
 
+      <AskNacCitationFooter response={response} filters={filters} />
+
       {showExport ? (
         <AskNacMobileExportSheet
           question={question}
@@ -661,35 +664,7 @@ export default function AskNacAnswerCard({
         </div>
       ) : null}
 
-      {response.sources?.length ? (
-        <div className="nac-ask-nac-sources">
-          <span>Sources:</span>
-          {response.sources.map((s) => (
-            <span key={s.name} className="nac-ask-nac-source-chip" title={s.detail}>
-              {s.name}
-            </span>
-          ))}
-        </div>
-      ) : null}
-
-      {response.vaultSources?.length ? (
-        <div className="nac-ask-nac-sources nac-ask-nac-vault-sources">
-          <span>Vault files:</span>
-          {response.vaultSources.map((s) => (
-            <span
-              key={s.fileId || s.title}
-              className="nac-ask-nac-source-chip nac-ask-nac-vault-chip"
-              title={
-                s.confidence != null
-                  ? `${s.reportType || "vault"} · ${Math.round(s.confidence * 100)}% parse confidence`
-                  : s.reportType || "uploaded file"
-              }
-            >
-              {s.title}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <AskNacCitationFooter response={response} filters={filters} />
 
       {response.warnings?.length ? (
         <details className="nac-ask-nac-quote">

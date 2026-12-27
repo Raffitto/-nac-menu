@@ -265,6 +265,14 @@ export function selectSalesSource(question) {
   if (isOperationalMetric(q)) return SALES_SOURCE.FOODICS_OPERATIONAL;
   if (isSplitSalesQuestion(q)) return SALES_SOURCE.UNSPECIFIED;
   if (/\bfoodics\b/.test(q) && isFinancialSales(q)) return SALES_SOURCE.FOODICS_LIVE;
+  if (
+    isFinancialSales(q)
+    && !/\bcash[\s-]?up\b/.test(q)
+    && (/\b(weekly|last week|this week|past week|previous week|sunday-saturday)\b/.test(q)
+      || /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}\s*-\s*\d{1,2}\b/.test(q))
+  ) {
+    return SALES_SOURCE.FOODICS_LIVE;
+  }
   if (isFinancialSales(q) && isCurrentDay(q) && !/\byesterday\b/.test(q)) {
     return SALES_SOURCE.FOODICS_LIVE;
   }

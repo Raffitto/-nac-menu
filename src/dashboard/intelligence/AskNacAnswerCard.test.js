@@ -283,4 +283,19 @@ describe("AskNacAnswerCard cash-up executive brief", () => {
     expect(screen.getByText("Covers rose on Fridays.")).toBeInTheDocument();
     expect(screen.getByText("Net Sales")).toBeInTheDocument();
   });
+
+  test("shows provenance classification, branch, window, and freshness badges", () => {
+    renderCard(
+      buildCashUpResponse({
+        coverageContract: {
+          coverageStatus: "COMPLETE",
+          spokenLabel: "17 June 2026",
+          latestAvailableDate: "2026-06-17",
+        },
+      }),
+    );
+    expect(screen.getByTestId("ask-nac-classification")).toHaveTextContent("Actual");
+    expect(screen.getByTestId("ask-nac-provenance-window")).toHaveTextContent("17 June 2026");
+    expect(screen.getByTestId("ask-nac-provenance-freshness")).toHaveTextContent("2026-06-17");
+  });
 });

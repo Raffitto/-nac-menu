@@ -16,6 +16,7 @@ export default function DataSourceCoverageSummary({
   enabled = true,
   showReconnect = true,
   compact = false,
+  stacked = false,
   coverage: coverageProp = undefined,
   loading: loadingProp = undefined,
   error: errorProp = undefined,
@@ -53,13 +54,13 @@ export default function DataSourceCoverageSummary({
       ) : null}
 
       {coverage?.sources?.length ? (
-        <div className="nac-ent-coverage-grid">
+        <div className={"nac-ent-coverage-grid" + (stacked ? " is-stacked" : "")}>
           {(compact ? coverage.sources.slice(0, 6) : coverage.sources).map((row) => (
             <article key={row.id} className="nac-ent-coverage-item">
               <strong>{row.domain}</strong>
-              <div className={"nac-ent-state " + stateClass(row.state)}>{row.label}</div>
-              <span>{row.latestDate} · {row.coverage}</span>
-              {compact ? null : <span>{row.note}</span>}
+              <div className={"nac-ent-state nac-ent-coverage-item__status " + stateClass(row.state)}>{row.label}</div>
+              <span className="nac-ent-coverage-item__meta">{row.latestDate} · {row.coverage}</span>
+              {compact ? null : <span className="nac-ent-coverage-item__note">{row.note}</span>}
             </article>
           ))}
         </div>
