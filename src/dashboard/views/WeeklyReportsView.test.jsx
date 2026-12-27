@@ -50,18 +50,6 @@ jest.mock("../hooks/useWeeklyReporting", () => ({
 }));
 
 jest.mock("../print/PrintPreview", () => function MockPreview() { return null; });
-jest.mock("../components/DataSourceCoverageSummary", () => function MockCoverage() {
-  return <div data-testid="data-source-coverage">coverage</div>;
-});
-jest.mock("../components/DriveReconnectButton", () => function MockDrive() {
-  return <button type="button">Reconnect Google Drive</button>;
-});
-jest.mock("../hooks/useDriveSyncState", () => ({
-  useDriveSyncState: () => ({ syncState: { label: "Connected", reason: null } }),
-}));
-jest.mock("../hooks/useOperationalCoverage", () => ({
-  useOperationalCoverage: () => ({ coverage: { sources: [], summary: { fresh: 0, stale: 0, unreconciled: 0, unavailable: 0 } }, loading: false }),
-}));
 
 function snapshotFor(branchId = "khobar", weekEnding = "2026-12-26") {
   return buildWeeklySnapshotFromSources({
@@ -121,6 +109,7 @@ describe("WeeklyReportsView v3 binding", () => {
     const file = new File(["v3"], "v3.xlsx", {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
+    fireEvent.click(screen.getByTestId("open-v3-fallback"));
     fireEvent.change(screen.getByTestId("v3-wastage-workbook-input"), { target: { files: [file] } });
     await waitFor(() => expect(screen.getByTestId("v3-binding-status")).toHaveTextContent("khobar"));
 
@@ -131,5 +120,7 @@ describe("WeeklyReportsView v3 binding", () => {
     fireEvent.change(screen.getByTestId("weekly-branch-select"), { target: { value: "riyadh" } });
     await waitFor(() => expect(screen.queryByTestId("v3-binding-status")).not.toBeInTheDocument());
     expect(screen.getByTestId("generate-both-workbooks")).toBeInTheDocument();
+    expect(screen.getByTestId("generate-executive-weekly")).toBeInTheDocument();
+    expect(screen.queryByTestId("data-source-coverage")).not.toBeInTheDocument();
   });
 });

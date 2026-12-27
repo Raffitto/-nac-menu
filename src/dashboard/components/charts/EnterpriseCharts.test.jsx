@@ -1,6 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { CategoryMixChart, DualTrendChart, MarginWastageIndicator, TrendBars } from "./EnterpriseCharts";
+import { BranchComparisonChart, CategoryMixChart, ComparisonBars, DualTrendChart, MarginWastageIndicator, TrendBars, WastageBreakdownChart } from "./EnterpriseCharts";
 
 describe("EnterpriseCharts", () => {
   test("renders Unavailable when the series is empty", () => {
@@ -35,5 +35,18 @@ describe("EnterpriseCharts", () => {
     expect(screen.getByText(/Category mix: Unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/Verified margin: Unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/Wastage: Unavailable/)).toBeInTheDocument();
+  });
+
+  test("period, branch, and wastage charts stay Unavailable without verified inputs", () => {
+    render(
+      <>
+        <ComparisonBars current={null} prior={null} />
+        <BranchComparisonChart rows={[]} />
+        <WastageBreakdownChart boh={null} bar={null} sharePct={null} />
+      </>,
+    );
+    expect(screen.getByText(/Period comparison: Unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/Branch comparison: Unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/Wastage breakdown: Unavailable/)).toBeInTheDocument();
   });
 });

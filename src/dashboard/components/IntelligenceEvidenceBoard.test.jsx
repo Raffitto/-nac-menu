@@ -18,14 +18,6 @@ jest.mock("../hooks/useLiveCommercialData", () => ({
   }),
 }));
 
-jest.mock("./DataSourceCoverageSummary", () => function MockCoverage() {
-  return <div data-testid="data-source-coverage">coverage</div>;
-});
-
-jest.mock("../hooks/useOperationalCoverage", () => ({
-  useOperationalCoverage: () => ({ coverage: { sources: [] }, loading: false }),
-}));
-
 describe("IntelligenceEvidenceBoard", () => {
   test("renders evidence-backed winners, staff, and review movement", () => {
     render(<IntelligenceEvidenceBoard branchId="khobar" />);
@@ -33,6 +25,6 @@ describe("IntelligenceEvidenceBoard", () => {
     expect(screen.getAllByText(/truffle burger/).length).toBeGreaterThan(0);
     expect(screen.getByText(/abu sofian/)).toBeInTheDocument();
     expect(screen.getByText(/Google rating: 4.60/)).toBeInTheDocument();
-    expect(screen.getByTestId("data-source-coverage")).toBeInTheDocument();
+    expect(screen.queryByTestId("data-source-coverage")).not.toBeInTheDocument();
   });
 });

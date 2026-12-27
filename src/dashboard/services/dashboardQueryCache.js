@@ -25,6 +25,13 @@ export function invalidateDashboardQueryCache(prefix = "") {
   }
 }
 
+export function peekDashboardQueryCache(keyParts) {
+  const key = cacheKey(keyParts);
+  const hit = store.get(key);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+  return undefined;
+}
+
 export async function cachedDashboardQuery(keyParts, loader, { bypass = false } = {}) {
   const key = cacheKey(keyParts);
   if (!bypass) {

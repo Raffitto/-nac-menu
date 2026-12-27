@@ -6,6 +6,7 @@ export default function DataStateBadge({
   available = true,
   failed = false,
   stale = false,
+  partial = false,
   unreconciled = false,
   lastUpdated = null,
   state = null,
@@ -13,7 +14,7 @@ export default function DataStateBadge({
 }) {
   const classified = state
     ? { state, label: label || DATA_STATE_LABELS[state] || state, lastUpdated }
-    : classifyDataState({ value, available, failed, stale, unreconciled, lastUpdated });
+    : classifyDataState({ value, available, failed, stale, partial, unreconciled, lastUpdated });
 
   return (
     <span

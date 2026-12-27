@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchLiveCommercialSnapshot } from "../services/liveCommercialDataService";
-import { cachedDashboardQuery, invalidateDashboardQueryCache } from "../services/dashboardQueryCache";
+import {
+  cachedDashboardQuery,
+  invalidateDashboardQueryCache,
+  peekDashboardQueryCache,
+} from "../services/dashboardQueryCache";
 
 export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled = true } = {}) {
-  const [snapshot, setSnapshot] = useState(null);
-  const [loading, setLoading] = useState(Boolean(enabled));
+  const cacheKey = ["commercial", branchId, days];
+  const peeked = enabled ? peekDashboardQueryCache(cacheKey) : undefined;
+  const [snapshot, setSnapshot] = useState(peeked || null);
+  const [loading, setLoading] = useState(Boolean(enabled) && peeked === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const reqIdRef = useRef(0);
@@ -13,7 +19,11 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
     async ({ silent = false } = {}) => {
       if (!enabled) return;
       const reqId = ++reqIdRef.current;
-      if (silent) {
+      const warm = !silent ? peekDashboardQueryCache(["commercial", branchId, days]) : undefined;
+      if (warm !== undefined) {
+        setSnapshot(warm);
+        setLoading(false);
+      } else if (silent) {
         setRefreshing(true);
       } else {
         setLoading(true);

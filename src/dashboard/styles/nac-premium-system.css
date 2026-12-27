@@ -126,6 +126,7 @@
 }
 
 .nac-data-state--stale,
+.nac-data-state--partial,
 .nac-data-state--unreconciled,
 .nac-alert-chip {
   background: rgba(163, 95, 52, 0.16);

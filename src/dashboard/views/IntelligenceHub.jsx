@@ -233,8 +233,12 @@ function IntelligenceHubDesktop() {
         </section>
       ) : workspaceChrome}
 
-      <ExecutiveAnalyticsWorkspace />
-      <IntelligenceEvidenceBoard />
+      {askFocus ? null : (
+        <>
+          <ExecutiveAnalyticsWorkspace />
+          <IntelligenceEvidenceBoard />
+        </>
+      )}
 
       <IntelligenceTabPanels
         activeTab={activeTab}

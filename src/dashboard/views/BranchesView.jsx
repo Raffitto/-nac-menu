@@ -15,6 +15,10 @@ import { canFetchCrossBranchComparison, filterRowsByRbacProfile, resolveRbacQuer
 import "../styles/platform-os.css";
 import { useGooglePlaceMetrics } from "../hooks/useGooglePlaceMetrics";
 import GoogleReputationBadge from "../components/GoogleReputationBadge";
+import { fetchBranchCommercialComparison } from "../services/branchComparisonService";
+import { BranchComparisonChart } from "../components/charts/EnterpriseCharts";
+import { UNAVAILABLE_LABEL, formatSarMetric, formatCountMetric } from "../services/liveCommercialDataService";
+import "../theme/enterpriseDesignSystem.css";
 
 export default function BranchesView() {
   const filters = usePlatformFiltersOptional();
@@ -25,6 +29,17 @@ export default function BranchesView() {
   const [loadStatus, setLoadStatus] = useState("loading");
   const [loadError, setLoadError] = useState(null);
   const { loading: googleLoading, byBranch: googleByBranch } = useGooglePlaceMetrics(null);
+  const [commercialComparison, setCommercialComparison] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchBranchCommercialComparison({ profile: rbac.profile, days: 7 }).then((result) => {
+      if (!cancelled) setCommercialComparison(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rbac.profile]);
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !supabase) {
@@ -102,8 +117,30 @@ export default function BranchesView() {
       <header className="nac-platform-header">
         <p className="nac-platform-kicker">NAC Network</p>
         <h1>Branches</h1>
-        <p className="nac-platform-sub">Khobar · Riyadh · Jeddah performance snapshot</p>
+        <p className="nac-platform-sub">Khobar · Laysen Valley · Jeddah performance snapshot</p>
       </header>
+
+      <section className="nac-ent-page" data-testid="branch-commercial-comparison" aria-label="Permitted branch commercial comparison">
+        <p className="nac-ent-kicker">Commercial comparison</p>
+        <h2 className="nac-ent-title">Completed-order Ex-VAT by permitted branch</h2>
+        {commercialComparison?.rows?.length ? (
+          <>
+            <BranchComparisonChart rows={commercialComparison.rows} />
+            <div className="nac-ent-coverage-grid">
+              {commercialComparison.rows.map((row) => (
+                <article key={row.branchId} className="nac-ent-surface" style={{ padding: 14 }}>
+                  <strong>{branchDisplayName(row.branchId)}</strong>
+                  <p>Ex-VAT: {row.netSales == null ? UNAVAILABLE_LABEL : formatSarMetric(row.netSales, { decimals: 2 })}</p>
+                  <p>Covers: {row.covers == null ? UNAVAILABLE_LABEL : formatCountMetric(row.covers)}</p>
+                  <p className="nac-ent-muted">{row.latestDate || UNAVAILABLE_LABEL}</p>
+                </article>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="nac-ent-muted">{commercialComparison?.reason || "Multi-branch comparison is unavailable for this role."}</p>
+        )}
+      </section>
 
       {loadError ? (
         <p className="nac-empty-state" role="alert" style={{ marginBottom: "1rem" }}>
