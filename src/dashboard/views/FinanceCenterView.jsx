@@ -15,6 +15,7 @@ import {
   downloadPhase1Workbook,
   financePnlPrintJob,
 } from "../services/phase1ExportService";
+import SalesBasisPills from "../components/SalesBasisPills";
 import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
 
@@ -83,8 +84,10 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
         <div>
           <p className="nac-p1-kicker">NAC Hospitality OS · Finance Center</p>
           <h1>Official 128-line Income Statement</h1>
+          <SalesBasisPills />
           <p className="nac-p1-muted">
             Draft only. No ledger posting or period closing. Unmapped lines display as Unavailable.
+            Connected revenue uses completed-order Ex-VAT Net Sales.
           </p>
         </div>
         <button type="button" className="nac-pc-btn" onClick={reload}>Refresh Weekly Snapshot</button>
@@ -98,6 +101,11 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
           <article className="nac-p1-card" data-testid="supplementary-connected-revenue">
             <h3>{financeDraft.supplementaryConnectedRevenue.label}</h3>
             <p>{financeDraft.supplementaryConnectedRevenue.display}</p>
+            <p className="nac-p1-muted">
+              Gross {financeDraft.supplementaryConnectedRevenue.grossSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.grossSalesMinor)}
+              {" · "}
+              VAT {financeDraft.supplementaryConnectedRevenue.vatMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.vatMinor)}
+            </p>
             <p className="nac-p1-muted">{financeDraft.supplementaryConnectedRevenue.note}</p>
             <p>Gross Profit: {UNAVAILABLE_LABEL}</p>
             <p>EBITDA: {UNAVAILABLE_LABEL}</p>

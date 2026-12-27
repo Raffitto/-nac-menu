@@ -22,7 +22,7 @@ function snapshot(movements = []) {
         covers: 2,
         net_sales: 50,
         discount: 1,
-        status: "closed",
+        status: "completed",
       })),
       movements,
       recipes: [],

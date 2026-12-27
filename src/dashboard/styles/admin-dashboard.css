@@ -1,4 +1,5 @@
 @import "./design-system.css";
+@import "./nac-premium-system.css";
 
 * {
   box-sizing: border-box;

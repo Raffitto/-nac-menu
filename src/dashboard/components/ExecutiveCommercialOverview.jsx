@@ -8,7 +8,10 @@ import {
   formatSarMetric,
 } from "../services/liveCommercialDataService";
 import ReconciliationEvidenceDrawer from "./ReconciliationEvidenceDrawer";
+import DataStateBadge from "./DataStateBadge";
+import SalesBasisPills from "./SalesBasisPills";
 import "../styles/executive-commercial-overview.css";
+import "../styles/nac-premium-system.css";
 
 function statusClass(status) {
   if (status === "live") return "is-live";
@@ -191,9 +194,10 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                       <div className="nac-exec-rank-sub">{row.source}</div>
                     </td>
                     <td>
-                      <span className={"nac-exec-status-pill " + statusClass(row.status)}>
-                        {statusLabel(row.status)}
-                      </span>
+                      <DataStateBadge
+                        state={row.dataState || (row.status === "live" ? "live" : row.status === "stale" || row.status === "lagged" ? "stale" : "unavailable")}
+                        lastUpdated={row.freshThrough}
+                      />
                     </td>
                     <td>{row.freshThrough}</td>
                     <td>
@@ -212,20 +216,24 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                 <thead>
                   <tr>
                     <th>Business Date</th>
-                    <th>Net Sales</th>
+                    <th>Ex-VAT Net</th>
+                    <th>Gross</th>
+                    <th>15% VAT</th>
                     <th>Covers</th>
                     <th>Orders</th>
-                    <th>Avg Check</th>
+                    <th>Avg Ticket</th>
                   </tr>
                 </thead>
                 <tbody>
                   {[...snapshot.orders.dailySeries].reverse().map((d) => (
                     <tr key={d.date}>
                       <td>{d.date}</td>
-                      <td>{formatSarMetric(d.netSales)}</td>
+                      <td>{formatSarMetric(d.netSales, { decimals: 2 })}</td>
+                      <td>{formatSarMetric(d.grossSales, { decimals: 2 })}</td>
+                      <td>{formatSarMetric(d.vatAmount, { decimals: 2 })}</td>
                       <td>{formatCountMetric(d.covers)}</td>
                       <td>{formatCountMetric(d.orders)}</td>
-                      <td>{formatSarMetric(d.avgCheck, { decimals: 1 })}</td>
+                      <td>{formatSarMetric(d.avgCheck, { decimals: 2 })}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -381,6 +389,8 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
   const recon = snapshot?.reconciliation;
   const rollup = snapshot?.menuRollup;
   const reviews = snapshot?.reviewTracking;
+  const snapshots = snapshot?.googleSnapshots;
+  const trendSeries = (orders?.dailySeries || []).slice(days === 7 ? -7 : -14);
 
   return (
     <section
@@ -390,13 +400,18 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
     >
       <header className="nac-exec-head">
         <div>
-          <p className="nac-exec-kicker">Executive Commercial Pulse · Connected Production Data</p>
+          <div className="nac-brand-lockup">
+            <img src="/brand/logo_gold.svg" alt="NAC Hospitality" />
+            <span>NAC Hospitality</span>
+          </div>
+          <p className="nac-exec-kicker">Executive Command Center · Completed orders only</p>
           <h2 className="nac-exec-title">NAC Al Khobar — Commercial Overview</h2>
+          <SalesBasisPills />
           <p className="nac-exec-sub">
             {loading
               ? "Loading live connected POS, menu engineering, reconciliation, and digital menu rollups…"
               : orders?.latestDate
-                ? "POS verified through " + orders.latestDate + " · Click any KPI or insight for underlying source evidence"
+                ? "POS verified through " + orders.latestDate + " · Primary revenue is Ex-VAT Net Sales"
                 : "Read-only commercial summary · Missing feeds render as Unavailable"}
           </p>
         </div>
@@ -444,21 +459,51 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </div>
       </header>
 
-      {/* Executive KPI Strip */}
+      {snapshot?.alerts?.length ? (
+        <div className="nac-alert-bar" data-testid="overview-alerts">
+          {snapshot.alerts.map((alert) => (
+            <button
+              key={alert.id}
+              type="button"
+              className="nac-alert-chip"
+              onClick={() => openEvidence(alert.id === "stale-recon" ? "reconciliation" : "freshness")}
+            >
+              {alert.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       <div className="nac-exec-kpi-grid">
         <button type="button" className="nac-exec-kpi-card" onClick={() => openEvidence("orders")}>
           <div className="nac-exec-kpi-top">
-            <span className="nac-exec-kpi-label">Net Sales (ex-VAT)</span>
+            <span className="nac-exec-kpi-label">Ex-VAT Net Sales</span>
             <span className={"nac-exec-status-pill " + statusClass(orders?.status)}>
               {statusLabel(orders?.status)}
             </span>
           </div>
           <div className={"nac-exec-kpi-value" + (orders?.netSales == null ? " is-unavailable" : "")}>
-            {formatSarMetric(orders?.netSales)}
+            {formatSarMetric(orders?.netSales, { decimals: 2 })}
           </div>
           <div className="nac-exec-kpi-meta">
-            <DeltaBadge value={orders?.deltas?.netSalesPct} />
-            <span>{orders?.latestDate || UNAVAILABLE_LABEL}</span>
+            <span>VAT-Inclusive Gross {formatSarMetric(orders?.grossSales, { decimals: 2 })}</span>
+            <span>15% VAT {formatSarMetric(orders?.vatAmount, { decimals: 2 })}</span>
+          </div>
+        </button>
+
+        <button type="button" className="nac-exec-kpi-card" onClick={() => openEvidence("orders")}>
+          <div className="nac-exec-kpi-top">
+            <span className="nac-exec-kpi-label">Completed Orders</span>
+            <span className={"nac-exec-status-pill " + statusClass(orders?.status)}>
+              {statusLabel(orders?.status)}
+            </span>
+          </div>
+          <div className={"nac-exec-kpi-value" + (orders?.orderCount == null ? " is-unavailable" : "")}>
+            {formatCountMetric(orders?.orderCount)}
+          </div>
+          <div className="nac-exec-kpi-meta">
+            <span>{orders?.covers == null ? UNAVAILABLE_LABEL : formatCountMetric(orders.covers) + " covers"}</span>
+            <span>{orders?.openOrders != null ? orders.openOrders + " open excluded" : UNAVAILABLE_LABEL}</span>
           </div>
         </button>
 
@@ -474,23 +519,26 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
           </div>
           <div className="nac-exec-kpi-meta">
             <DeltaBadge value={orders?.deltas?.coversPct} />
-            <span>{orders?.orderCount ? formatCountMetric(orders.orderCount) + " checks" : UNAVAILABLE_LABEL}</span>
+            <span>Completed covers only</span>
           </div>
         </button>
 
         <button type="button" className="nac-exec-kpi-card" onClick={() => openEvidence("orders")}>
           <div className="nac-exec-kpi-top">
-            <span className="nac-exec-kpi-label">Average Check</span>
+            <span className="nac-exec-kpi-label">Avg Ticket</span>
             <span className={"nac-exec-status-pill " + statusClass(orders?.status)}>
               {statusLabel(orders?.status)}
             </span>
           </div>
-          <div className={"nac-exec-kpi-value" + (orders?.avgCheck == null ? " is-unavailable" : "")}>
-            {formatSarMetric(orders?.avgCheck, { decimals: 1 })}
+          <div className={"nac-exec-kpi-value" + (orders?.avgTicket == null ? " is-unavailable" : "")}>
+            {formatSarMetric(orders?.avgTicket, { decimals: 2 })}
           </div>
           <div className="nac-exec-kpi-meta">
-            <DeltaBadge value={orders?.deltas?.avgCheckPct} />
-            <span>per cover</span>
+            <DeltaBadge value={orders?.deltas?.netSalesPct} />
+            <span>
+              WoW {formatPercentMetric(orders?.wow?.deltaPct, { decimals: 1, signed: true })} · 4-wk norm{" "}
+              {formatPercentMetric(orders?.fourWeekNorm?.deltaPct, { decimals: 1, signed: true })}
+            </span>
           </div>
         </button>
 
@@ -530,17 +578,25 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
 
         <button type="button" className="nac-exec-kpi-card" onClick={() => openEvidence("freshness")}>
           <div className="nac-exec-kpi-top">
-            <span className="nac-exec-kpi-label">Google Places Live</span>
-            <span className="nac-exec-status-pill is-unavailable">{UNAVAILABLE_LABEL}</span>
+            <span className="nac-exec-kpi-label">Review Pulse</span>
+            <DataStateBadge
+              value={snapshots?.rating}
+              available={snapshots?.rating != null}
+              lastUpdated={snapshots?.latestDate}
+            />
           </div>
-          <div className="nac-exec-kpi-value is-unavailable">{UNAVAILABLE_LABEL}</div>
+          <div className={"nac-exec-kpi-value" + (snapshots?.rating == null ? " is-unavailable" : "")}>
+            {snapshots?.rating == null ? UNAVAILABLE_LABEL : Number(snapshots.rating).toFixed(2)}
+          </div>
           <div className="nac-exec-kpi-meta">
-            <span>Server key pending</span>
             <span>
-              {reviews?.totalReviews != null
-                ? formatCountMetric(reviews.totalReviews) + " tracked"
-                : "Reviews lagged"}
+              {snapshots?.reviewCount != null
+                ? formatCountMetric(snapshots.reviewCount) + " Google reviews"
+                : reviews?.totalReviews != null
+                  ? formatCountMetric(reviews.totalReviews) + " tracked"
+                  : UNAVAILABLE_LABEL}
             </span>
+            <span>{snapshots?.latestDate || "Snapshot date unavailable"}</span>
           </div>
         </button>
       </div>
@@ -550,16 +606,16 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         <div className="nac-exec-panel">
           <div className="nac-exec-panel-head">
             <div>
-              <h3 className="nac-exec-panel-title">Daily Net Sales Trend ({days}D)</h3>
+              <h3 className="nac-exec-panel-title">Daily Ex-VAT Net &amp; Covers ({days === 7 ? "7" : "14"}D)</h3>
               <p className="nac-exec-panel-sub">
-                Live <code>commerce_orders</code> · {orders?.earliestDate || "—"} to {orders?.latestDate || "—"}
+                Completed <code>commerce_orders</code> · {orders?.earliestDate || "—"} to {orders?.latestDate || "—"}
               </p>
             </div>
             <button type="button" className="nac-exec-pill-btn" onClick={() => openEvidence("orders")}>
               Inspect days
             </button>
           </div>
-          <DailySalesBarChart series={orders?.dailySeries} />
+          <DailySalesBarChart series={trendSeries} />
         </div>
 
         <div className="nac-exec-panel">
@@ -620,6 +676,76 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
             </ul>
           ) : (
             <p className="nac-exec-panel-sub">Staff creator sales: {UNAVAILABLE_LABEL}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="nac-exec-two-col">
+        <div className="nac-exec-panel">
+          <div className="nac-exec-panel-head">
+            <h3 className="nac-exec-panel-title">Weekday &amp; Order Type</h3>
+          </div>
+          {orders?.weekdayBreakdown?.length ? (
+            <table className="nac-prem-table">
+              <thead>
+                <tr>
+                  <th>Weekday</th>
+                  <th className="num">Ex-VAT Net</th>
+                  <th className="num">Orders</th>
+                  <th className="num">Covers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.weekdayBreakdown.map((row) => (
+                  <tr key={row.weekday}>
+                    <td>{row.weekday}</td>
+                    <td className="num">{formatSarMetric(row.exVatNetSales, { decimals: 2 })}</td>
+                    <td className="num">{formatCountMetric(row.orders)}</td>
+                    <td className="num">{formatCountMetric(row.covers)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="nac-exec-panel-sub">Weekday breakdown: {UNAVAILABLE_LABEL}</p>
+          )}
+          {orders?.orderTypeBreakdown?.length ? (
+            <table className="nac-prem-table">
+              <thead>
+                <tr>
+                  <th>Order type</th>
+                  <th className="num">Ex-VAT Net</th>
+                  <th className="num">Orders</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.orderTypeBreakdown.map((row) => (
+                  <tr key={row.orderType}>
+                    <td>{row.orderType}</td>
+                    <td className="num">{formatSarMetric(row.exVatNetSales, { decimals: 2 })}</td>
+                    <td className="num">{formatCountMetric(row.orders)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </div>
+        <div className="nac-exec-panel">
+          <div className="nac-exec-panel-head">
+            <h3 className="nac-exec-panel-title">Guest Menu &amp; Review Pulse</h3>
+          </div>
+          <p>QR scans: {formatCountMetric(rollup?.qrScans)}</p>
+          <p>Item opens: {formatCountMetric(rollup?.itemOpens)}</p>
+          <p>
+            Google rating: {snapshots?.rating == null ? UNAVAILABLE_LABEL : Number(snapshots.rating).toFixed(2)}
+            {snapshots?.latestDate ? " · " + snapshots.latestDate : ""}
+          </p>
+          {orders?.zeroValueCompletedOrders ? (
+            <p>Zero-value completed orders: {formatCountMetric(orders.zeroValueCompletedOrders)}</p>
+          ) : orders?.status === "live" ? (
+            <p>Zero-value completed orders: 0</p>
+          ) : (
+            <p>Zero-value completed orders: {UNAVAILABLE_LABEL}</p>
           )}
         </div>
       </div>

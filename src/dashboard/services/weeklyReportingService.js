@@ -16,6 +16,14 @@ import {
   isVerifyTestRecord,
   toFiniteNumber,
 } from "./liveCommercialDataService";
+import {
+  SALES_BASIS,
+  exVatMinorFromGrossMinor,
+  isCompletedOrder,
+  isOpenOrder,
+  vatMinorFromGrossMinor,
+} from "./canonicalSalesBasis";
+import { mapV3RecordsToJohnSheets } from "./v3WastageWorkbookParser";
 
 export const WEEKLY_REPORT_STATUS = "draft_requires_review";
 export const BASIS_STATUS = "proposed_pending_finance_signoff";
@@ -254,12 +262,18 @@ function latestRevisionRows(rows) {
 function emptyMetric() {
   return {
     netSalesMinor: null,
+    grossSalesMinor: null,
+    vatMinor: null,
     guests: null,
     orders: null,
     discountMinor: null,
+    discountExVatMinor: null,
     voidCount: null,
+    openOrders: null,
+    zeroValueCompletedOrders: null,
     avgGuestMinor: null,
     avgCheckMinor: null,
+    basis: SALES_BASIS,
   };
 }
 
@@ -270,7 +284,16 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
   const usable = latestRevisionRows(rows).filter((row) => expectedSet.has(String(row.business_date || "").slice(0, 10)));
   const byDate = new Map();
   for (const date of expected) {
-    byDate.set(date, { netSalesMinor: 0, guests: 0, orders: 0, discountMinor: 0, voidCount: 0, covered: false });
+    byDate.set(date, {
+      grossSalesMinor: 0,
+      guests: 0,
+      orders: 0,
+      discountMinor: 0,
+      voidCount: 0,
+      openOrders: 0,
+      zeroValueCompletedOrders: 0,
+      covered: false,
+    });
   }
 
   for (const row of usable) {
@@ -282,10 +305,16 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
       bucket.voidCount += 1;
       continue;
     }
+    if (isOpenOrder(row)) {
+      bucket.openOrders += 1;
+      continue;
+    }
+    if (!isCompletedOrder(row)) continue;
     const sales = toHalalas(row.net_sales);
     const guests = toFiniteNumber(row.covers);
     const discount = toHalalas(row.discount);
-    if (sales !== null) bucket.netSalesMinor += sales;
+    if (sales !== null) bucket.grossSalesMinor += sales;
+    if (sales === 0) bucket.zeroValueCompletedOrders += 1;
     if (guests !== null) bucket.guests += guests;
     if (discount !== null) bucket.discountMinor += discount;
     bucket.orders += 1;
@@ -303,59 +332,85 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
     };
   }
 
-  let netSalesMinor = 0;
+  let grossSalesMinor = 0;
   let guests = 0;
   let orders = 0;
   let discountMinor = 0;
   let voidCount = 0;
+  let openOrders = 0;
+  let zeroValueCompletedOrders = 0;
   for (const date of coverage.coveredDates) {
     const bucket = byDate.get(date);
-    netSalesMinor += bucket.netSalesMinor;
+    grossSalesMinor += bucket.grossSalesMinor;
     guests += bucket.guests;
     orders += bucket.orders;
     discountMinor += bucket.discountMinor;
     voidCount += bucket.voidCount;
+    openOrders += bucket.openOrders;
+    zeroValueCompletedOrders += bucket.zeroValueCompletedOrders;
   }
+
+  const netSalesMinor = exVatMinorFromGrossMinor(grossSalesMinor);
+  const vatMinor = vatMinorFromGrossMinor(grossSalesMinor);
+  const discountExVatMinor = discountMinor === null ? null : exVatMinorFromGrossMinor(discountMinor);
 
   const partial = {
     netSalesMinor,
+    grossSalesMinor,
+    vatMinor,
     guests,
     orders,
     discountMinor,
+    discountExVatMinor,
     voidCount,
+    openOrders,
+    zeroValueCompletedOrders,
     avgGuestMinor: weightedAvgGuestMinor(netSalesMinor, guests),
     avgCheckMinor: weightedAvgCheckMinor(netSalesMinor, orders),
     coveredDates: coverage.coveredDates,
     label: "Partial covered sum · " + coverage.coveredDates[0] + " to " + coverage.coveredDates[coverage.coveredDates.length - 1],
+    basis: SALES_BASIS,
   };
 
   if (completeRequired && !coverage.complete) {
     return {
       netSalesMinor: null,
+      grossSalesMinor: null,
+      vatMinor: null,
       guests: null,
       orders: null,
       discountMinor: null,
+      discountExVatMinor: null,
       voidCount: null,
+      openOrders: null,
+      zeroValueCompletedOrders: null,
       avgGuestMinor: null,
       avgCheckMinor: null,
       incompleteLabel: "Unavailable (incomplete: " + coverage.available + "/" + coverage.expected + " days)",
       coverage,
       partial,
       conflicts,
+      basis: SALES_BASIS,
     };
   }
 
   return {
     netSalesMinor,
+    grossSalesMinor,
+    vatMinor,
     guests,
     orders,
     discountMinor,
+    discountExVatMinor,
     voidCount,
+    openOrders,
+    zeroValueCompletedOrders,
     avgGuestMinor: weightedAvgGuestMinor(netSalesMinor, guests),
     avgCheckMinor: weightedAvgCheckMinor(netSalesMinor, orders),
     coverage,
     partial: coverage.complete ? null : partial,
     conflicts,
+    basis: SALES_BASIS,
   };
 }
 
@@ -506,7 +561,7 @@ function movementKind(type) {
   return null;
 }
 
-export function buildStockPack({ movements, ingredients, recipes, invoices, weekDates, branchId }) {
+export function buildStockPack({ movements, ingredients, recipes, invoices, weekDates, branchId, v3Wastage = null }) {
   const ingredientById = new Map((ingredients || []).map((row) => [row.id, row]));
   const recipeById = new Map((recipes || []).map((row) => [row.id, row]));
   const hygiene = [];
@@ -669,6 +724,21 @@ export function buildStockPack({ movements, ingredients, recipes, invoices, week
     john[key] = [...map.values()];
   }
 
+  let source = "inventory_movements";
+  let v3Exceptions = [];
+  if (v3Wastage?.ok && Array.isArray(v3Wastage.records) && v3Wastage.records.length) {
+    const mapped = mapV3RecordsToJohnSheets(v3Wastage.records, weekDates);
+    for (const key of Object.keys(john)) {
+      if (mapped.sheets[key]?.length) john[key] = mapped.sheets[key];
+    }
+    v3Exceptions = mapped.exceptions;
+    source = "v3_wastage_workbook";
+  }
+
+  const v3Count = source === "v3_wastage_workbook"
+    ? Object.values(john).reduce((sum, rows) => sum + rows.length, 0)
+    : 0;
+
   return {
     weekStart: weekDates[0] || null,
     weekEnding: weekDates[weekDates.length - 1] || null,
@@ -677,8 +747,11 @@ export function buildStockPack({ movements, ingredients, recipes, invoices, week
     transfer: packFor(TRANSFER_MOVEMENT_TYPES),
     staffFood: packFor(STAFF_FOOD_MOVEMENT_TYPES, "BOH"),
     john,
-    classificationExceptions,
-    coverageLabel: movements
+    source,
+    classificationExceptions: [...classificationExceptions, ...v3Exceptions],
+    coverageLabel: source === "v3_wastage_workbook"
+      ? v3Count + " v3 workbook rows mapped to John's departmental sheets"
+      : movements
       ? inWeek.length
         ? inWeek.length + " verified weekly movements"
         : "No verified entries for this week"
@@ -775,6 +848,23 @@ function freezeSnapshot(snapshot) {
   return Object.freeze(JSON.parse(JSON.stringify(snapshot)));
 }
 
+export function applyV3WastageToSnapshot(snapshot, parsed) {
+  if (!snapshot || !parsed?.ok) return snapshot;
+  const stock = buildStockPack({
+    movements: [],
+    ingredients: [],
+    recipes: [],
+    invoices: [],
+    weekDates: snapshot.windows?.week?.dates || snapshot.stock?.days || [],
+    branchId: snapshot.branchId,
+    v3Wastage: parsed,
+  });
+  const next = JSON.parse(JSON.stringify(snapshot));
+  next.stock = stock;
+  next.departmental = buildDepartmentalPacks(next);
+  return freezeSnapshot(next);
+}
+
 export function buildWeeklySnapshotFromSources({
   branchId = "khobar",
   weekEnding,
@@ -834,6 +924,7 @@ export function buildWeeklySnapshotFromSources({
     invoices: sources.invoices,
     weekDates: windows.week.dates,
     branchId,
+    v3Wastage: sources.v3Wastage || null,
   });
   if (stock.hygiene.flaggedCount) {
     exceptions.push({

@@ -1,4 +1,6 @@
 /* Centralized Print Center — NAC Brand Executive Surface */
+@import "./nac-premium-system.css";
+
 .nac-print-center {
   --pc-teal: #30484e;
   --pc-gold: #8f7a57;

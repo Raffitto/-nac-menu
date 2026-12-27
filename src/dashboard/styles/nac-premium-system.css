@@ -1,0 +1,277 @@
+/**
+ * NAC Hospitality OS — unified premium management design system.
+ * Imported from platform and reporting shells. Guest menus stay untouched.
+ */
+
+@import url("https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700&family=Cormorant+Garamond:wght@500;600&family=Josefin+Sans:wght@500;600;700&display=swap");
+
+:root {
+  --nac-prem-teal: #30484e;
+  --nac-prem-teal-surface: #1b2a2e;
+  --nac-prem-teal-raised: #223439;
+  --nac-prem-gold: #8f7a57;
+  --nac-prem-gold-bright: #d4bd92;
+  --nac-prem-canvas: #f9f9f7;
+  --nac-prem-surface: #ffffff;
+  --nac-prem-slate: #5f767b;
+  --nac-prem-slate-soft: #a9b9bc;
+  --nac-prem-warn: #a35f34;
+  --nac-prem-warn-soft: #e0a77c;
+  --nac-prem-ok: #2d6a4f;
+  --nac-prem-ok-soft: #74c69d;
+  --nac-prem-ink: #1a282c;
+  --nac-prem-border: rgba(48, 72, 78, 0.14);
+  --nac-prem-heading: "Josefin Sans", "Segoe UI", sans-serif;
+  --nac-prem-display: "Cormorant Garamond", Georgia, serif;
+  --nac-prem-body: "Segoe UI", "Helvetica Neue", sans-serif;
+  --nac-prem-arabic: "Cairo", "Segoe UI", sans-serif;
+}
+
+[data-theme="dark"],
+.dark,
+.admin-shell {
+  --nac-prem-canvas: #1b2a2e;
+  --nac-prem-surface: #223439;
+  --nac-prem-ink: #f4f1ea;
+  --nac-prem-border: rgba(244, 241, 234, 0.12);
+  --nac-prem-slate: #a9b9bc;
+}
+
+.admin-shell,
+.nac-intelligence-hub,
+.nac-reviews-hub,
+.nac-p1-report,
+.nac-print-center,
+.nac-exec-commercial,
+.nacos-food-bible,
+.inv-page {
+  font-family: var(--nac-prem-body);
+  color: var(--nac-prem-ink);
+}
+
+.admin-shell {
+  background: var(--nac-prem-canvas);
+}
+
+.nac-platform-kicker,
+.nac-exec-kicker,
+.nac-p1-kicker,
+.nac-pc-kicker,
+.inv-kicker {
+  font-family: var(--nac-prem-heading);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nac-prem-gold-bright);
+}
+
+.nac-platform-header h1,
+.nac-exec-title,
+.nac-p1-header h1,
+.nac-pc-header h1,
+.nacos-food-bible-header h1,
+.inv-header h1 {
+  font-family: var(--nac-prem-heading);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--nac-prem-ink);
+}
+
+.nac-brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nac-brand-lockup img {
+  height: 28px;
+  width: auto;
+}
+
+.nac-brand-lockup span {
+  font-family: var(--nac-prem-display);
+  font-size: 1.15rem;
+  color: var(--nac-prem-gold-bright);
+}
+
+.nac-basis-pills,
+.nac-alert-bar,
+.nac-exec-kpi-grid,
+.nac-p1-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nac-basis-pill,
+.nac-data-state,
+.nac-exec-status-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--nac-prem-border);
+  background: rgba(143, 122, 87, 0.12);
+  color: var(--nac-prem-ink);
+}
+
+.nac-basis-pill.is-primary,
+.nac-data-state--live {
+  background: rgba(45, 106, 79, 0.16);
+  color: var(--nac-prem-ok-soft);
+}
+
+.nac-data-state--zero {
+  background: rgba(95, 118, 123, 0.16);
+}
+
+.nac-data-state--stale,
+.nac-data-state--unreconciled,
+.nac-alert-chip {
+  background: rgba(163, 95, 52, 0.16);
+  color: var(--nac-prem-warn-soft);
+}
+
+.nac-data-state--unavailable {
+  background: rgba(95, 118, 123, 0.12);
+  color: var(--nac-prem-slate-soft);
+}
+
+.nac-alert-bar {
+  margin: 0 0 16px;
+}
+
+.nac-alert-chip {
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+}
+
+.nac-exec-kpi-value,
+.nac-p1-card p,
+.nac-prem-table td.num,
+.inv-page td {
+  font-variant-numeric: tabular-nums;
+}
+
+.nac-prem-table,
+.nac-p1-report table,
+.nac-exec-commercial table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.nac-prem-table th,
+.nac-p1-report th,
+.nac-exec-commercial th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nac-prem-slate);
+  background: var(--nac-prem-surface);
+}
+
+.nac-prem-table td.num,
+.nac-prem-table th.num {
+  text-align: right;
+}
+
+.nac-exec-commercial,
+.nac-p1-report,
+.nac-print-center,
+.nacos-food-bible,
+.inv-page,
+.nac-intelligence-hub,
+.nac-reviews-hub {
+  background: var(--nac-prem-canvas);
+}
+
+.nac-exec-kpi-card,
+.nac-exec-panel,
+.nac-p1-card,
+.nac-pc-card,
+.big-glass-card,
+.nac-glass-panel {
+  background: var(--nac-prem-surface);
+  border: 1px solid var(--nac-prem-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.nac-exec-window-btn,
+.nac-exec-pill-btn,
+.nac-pc-btn,
+.nac-p1-controls button,
+.inv-button,
+.nacos-bible-tabs button,
+.nac-hub-tabs button {
+  font-family: var(--nac-prem-heading);
+  border-radius: 10px;
+  border: 1px solid var(--nac-prem-border);
+  background: var(--nac-prem-teal);
+  color: #f9f9f7;
+}
+
+.nac-exec-window-btn.is-active,
+.nac-pc-tab.is-active,
+.inv-tab--active {
+  background: var(--nac-prem-gold);
+  color: #1b2a2e;
+}
+
+.nac-p1-input,
+.nac-exec-commercial select,
+.nac-p1-report select,
+.nac-p1-report input,
+.inv-page select,
+.nacos-food-bible select {
+  background: var(--nac-prem-surface);
+  color: var(--nac-prem-ink);
+  border: 1px solid var(--nac-prem-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.nac-v3-dropzone {
+  border: 1px dashed var(--nac-prem-gold);
+  border-radius: 12px;
+  padding: 14px;
+  background: rgba(143, 122, 87, 0.08);
+}
+
+.nac-exec-chart-wrap,
+.nac-mini-bars {
+  min-height: 140px;
+}
+
+.nac-mini-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 140px;
+}
+
+.nac-mini-bars span {
+  flex: 1;
+  background: var(--nac-prem-teal);
+  border-radius: 4px 4px 0 0;
+  min-height: 4px;
+}
+
+[dir="rtl"],
+.nac-arabic {
+  font-family: var(--nac-prem-arabic);
+}
+
+@media (max-width: 860px) {
+  .nac-exec-kpi-grid,
+  .nac-p1-grid,
+  .nac-exec-two-col {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}

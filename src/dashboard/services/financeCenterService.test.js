@@ -36,7 +36,7 @@ describe("financeCenterService", () => {
           covers: 2,
           net_sales: 100,
           discount: 0,
-          status: "closed",
+          status: "completed",
         })),
       },
     });

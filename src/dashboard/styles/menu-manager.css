@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════
    NAC Menu Manager — Luxury CMS Styles
    ═══════════════════════════════════════════════════════ */
+@import "./nac-premium-system.css";
 
 .mm {
   display: flex;
