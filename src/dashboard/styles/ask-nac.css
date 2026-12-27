@@ -1397,6 +1397,49 @@
 @media (max-width: 920px) { .nac-ask-nac-workspace { grid-template-columns: minmax(0, 1fr); } .nac-ask-nac-threads { min-height: auto; max-height: 190px; } .nac-ask-nac-threads__privacy { display: none; } .nac-intelligence-hub--ask-focus .nac-ask-nac-workspace { height: auto; min-height: 0; } }
 
 /* Keep the chat input visible on desktop: only the conversation scrolls. */
+.admin-shell[data-theme="light"] .nac-ask-nac-form textarea,
+.admin-shell[data-theme="light"] .nac-ask-nac-user-bubble,
+.admin-shell[data-theme="light"] .nac-ask-nac-response,
+.admin-shell[data-theme="light"] .nac-ask-nac-composer {
+  background: #ffffff;
+  color: #1a282c;
+  border-color: rgba(48, 72, 78, 0.18);
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-new-chat,
+.admin-shell[data-theme="light"] .nac-ask-nac-chip,
+.admin-shell[data-theme="light"] .nac-ask-nac-source-chip {
+  background: #ffffff;
+  color: #1a282c;
+  border-color: rgba(48, 72, 78, 0.18);
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-composer {
+  background: #f9f9f7;
+}
+
+.admin-shell[data-theme="dark"] .nac-ask-nac-form textarea,
+.admin-shell[data-theme="dark"] .nac-ask-nac-response {
+  color: #f4f1ea;
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-submit {
+  background: #30484e;
+  color: #f9f9f7;
+}
+
+@media (max-width: 640px) {
+  .nac-ask-nac-workspace__column {
+    max-width: 100%;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .nac-ask-nac-form textarea {
+    min-height: 48px;
+  }
+}
+
 @media (min-width: 921px) {
   .nac-ask-nac-workspace {
     height: min(720px, calc(100dvh - 290px));

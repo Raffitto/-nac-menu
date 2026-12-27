@@ -30,6 +30,7 @@ import {
 } from "../services/phase1ExportService";
 import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
+import "../theme/enterpriseDesignSystem.css";
 
 function metricDisplay(metric, field, { money = false } = {}) {
   if (!metric) return UNAVAILABLE_LABEL;
@@ -166,7 +167,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
       <header className="nac-p1-header">
         <div>
           <p className="nac-p1-kicker">NAC Hospitality OS · Weekly reporting</p>
-          <h1>Weekly Management & Departmental Reports</h1>
+          <h1>Weekly Reports</h1>
           <SalesBasisPills />
           <p>
             <span className="nac-status-pill">Draft Snapshot</span>{" "}

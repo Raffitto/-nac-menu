@@ -44,8 +44,26 @@ const SHIFT_LABELS = [
   { shift: "total", re: /^(?:daily\s+)?totals?$/i },
 ];
 
+function safeCellText(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value.toISOString().slice(0, 10) : "";
+  }
+  if (typeof value === "object") {
+    if (Array.isArray(value.richText)) return value.richText.map((part) => safeCellText(part && part.text)).join("");
+    if ("result" in value) return safeCellText(value.result);
+    if ("text" in value) return safeCellText(value.text);
+    if ("formula" in value) return safeCellText(value.formula);
+    return "";
+  }
+  return "";
+}
+
 function cleanLabel(value) {
-  return String(value ?? "").replace(/\s+/g, " ").trim();
+  return safeCellText(value).replace(/\s+/g, " ").trim();
 }
 
 export function parseWorksheetBusinessDate(name) {
@@ -153,7 +171,7 @@ function numberFrom(cell) {
   if (cell.kind === "unresolved") {
     return { state: "unresolved", formula: cell.formula, external: /\[/.test(cell.formula || "") };
   }
-  const value = typeof cell.value === "number" ? cell.value : Number(String(cell.value).replace(/,/g, ""));
+  const value = typeof cell.value === "number" ? cell.value : Number(safeCellText(cell.value).replace(/,/g, ""));
   if (!Number.isFinite(value)) return { state: "missing" };
   return { state: "resolved", value, kind: cell.kind, formula: cell.formula };
 }
@@ -200,7 +218,7 @@ function findNarratives(matrix) {
     }
     if (!active) continue;
     // Only the first column holds shift narratives; ignore unrelated table cells.
-    const raw = row[0]?.value == null ? "" : String(row[0].value);
+    const raw = row[0]?.value == null ? "" : safeCellText(row[0].value);
     const value = raw.trim();
     if (!value || /^[•\s]*$/.test(value) || value.length < 3 || /^C$/i.test(value)) continue;
     sections.get(active).push(value);

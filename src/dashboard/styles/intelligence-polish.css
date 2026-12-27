@@ -39,6 +39,16 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.admin-shell[data-theme="light"] .nac-intel-palette {
+  background: #ffffff;
+  border-color: rgba(48, 72, 78, 0.18);
+}
+
+.admin-shell[data-theme="light"] .nac-intel-palette-input {
+  color: #1a282c;
+  border-bottom-color: rgba(48, 72, 78, 0.16);
+}
+
 .nac-intel-palette-list {
   max-height: 320px;
   overflow: auto;

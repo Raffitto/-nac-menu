@@ -11,7 +11,7 @@
   font-size: 0.68rem;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: rgba(215, 188, 138, 0.75);
+  color: #d7bc8a;
   margin: 0 0 0.35rem;
 }
 
@@ -20,13 +20,25 @@
   font-size: 1.85rem;
   font-weight: 500;
   letter-spacing: -0.03em;
-  color: #f9f9f7;
+  color: #f4f1ea;
 }
 
 .nac-platform-header .nac-platform-sub {
   margin: 0.4rem 0 0;
   font-size: 0.88rem;
-  color: rgba(249, 249, 247, 0.52);
+  color: #c5d0d2;
+}
+
+.admin-shell[data-theme="light"] .nac-platform-header .nac-platform-kicker {
+  color: #5c4d34;
+}
+
+.admin-shell[data-theme="light"] .nac-platform-header h1 {
+  color: #1a282c;
+}
+
+.admin-shell[data-theme="light"] .nac-platform-header .nac-platform-sub {
+  color: #3d5258;
 }
 
 .nac-hub-tabs {

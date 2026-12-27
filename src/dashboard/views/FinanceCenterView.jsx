@@ -88,7 +88,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
       <header className="nac-p1-header">
         <div>
           <p className="nac-p1-kicker">NAC Hospitality OS · Finance Center</p>
-          <h1>Official 128-line Income Statement</h1>
+          <h1>Finance Center</h1>
           <SalesBasisPills />
           <p className="nac-p1-muted">
             Draft only. No ledger posting or period closing. Unmapped lines display as Unavailable.
@@ -236,7 +236,15 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
                 <p>Signed delta: {recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</p>
                 <p>Abs variance: {recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</p>
                 <p>Status: {recon.status}</p>
-                <p className="nac-p1-muted">Current comparison uses post-discount Ex-VAT (completed net_sales / 1.15). Stored foodics_sales remains the historical audit figure.</p>
+                <p className="nac-p1-muted">Current comparison uses post-discount Ex-VAT. Stored Foodics sales remain the historical audit figure.</p>
+              </div>
+            ) : null}
+            {(snapshot.reconciliation?.rows || []).some((row) => row.audit_note) ? (
+              <div className="nac-p1-card" data-testid="finance-recon-audit-history">
+                <h3>Audit history</h3>
+                {(snapshot.reconciliation.rows || []).filter((row) => row.audit_note).map((row) => (
+                  <p key={row.business_date}>{row.business_date}: {row.audit_note}</p>
+                ))}
               </div>
             ) : null}
           </article>

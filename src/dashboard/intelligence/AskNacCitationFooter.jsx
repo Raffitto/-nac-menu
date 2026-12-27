@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { buildAskNacProvenance } from "../../intelligence/askNac/askNacProvenance";
 
 export default function AskNacCitationFooter({ response, filters = {} }) {
   const [open, setOpen] = useState(false);
@@ -6,18 +7,21 @@ export default function AskNacCitationFooter({ response, filters = {} }) {
 
   const sources = response.sources || [];
   const vaultSources = response.vaultSources || [];
-  const freshness =
-    response.coverageContract?.spokenLabel
-    || response.coverageContract?.coverageStatus
-    || response.dataConfidence?.freshness
-    || null;
-  const branch = filters.branch || response.branch || null;
-  const period = response.coverageContract?.availablePeriod || response.periodLabel || null;
-
-  if (!sources.length && !vaultSources.length && !freshness && !branch && !period) return null;
+  const provenance = buildAskNacProvenance(response, filters);
+  const branch = provenance.branch;
+  const period = provenance.dateWindow;
+  const freshness = provenance.freshness;
 
   return (
     <footer className="nac-ask-nac-citation" data-testid="ask-nac-citation-footer">
+      <div className="nac-ask-nac-provenance" data-testid="ask-nac-provenance">
+        <span className={"nac-ask-nac-class-badge is-" + provenance.classification.toLowerCase()} data-testid="ask-nac-classification">
+          {provenance.classification}
+        </span>
+        <span data-testid="ask-nac-provenance-branch">Branch: {branch}</span>
+        <span data-testid="ask-nac-provenance-window">Window: {period}</span>
+        <span data-testid="ask-nac-provenance-freshness">Freshness: {freshness}</span>
+      </div>
       {sources.length ? (
         <div className="nac-ask-nac-sources">
           <span>Sources:</span>
@@ -48,9 +52,10 @@ export default function AskNacCitationFooter({ response, filters = {} }) {
       </button>
       {open ? (
         <div className="nac-ask-nac-citation__body">
-          {branch ? <p>Branch: {branch}</p> : null}
-          {period ? <p>Period: {period}</p> : null}
-          {freshness ? <p>Freshness: {freshness}</p> : <p>Freshness: Unavailable</p>}
+          <p>Classification: {provenance.classification}</p>
+          <p>Branch: {branch}</p>
+          <p>Period: {period}</p>
+          <p>Freshness: {freshness}</p>
           {sources.length ? (
             <ul>
               {sources.map((source) => (

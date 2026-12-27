@@ -751,6 +751,68 @@
   font-size: 0.82rem;
 }
 
+.nac-ask-nac-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 0.78rem;
+  color: var(--nac-ent-ink);
+}
+
+.nac-ask-nac-class-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--nac-ent-hairline);
+  background: var(--nac-ent-surface);
+  color: var(--nac-ent-ink);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nac-p1-grid,
+.nac-ent-report-hub,
+.nac-ent-kpi-strip {
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .nac-p1-report,
+  .nac-intelligence-hub {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .nac-p1-controls,
+  .nac-p1-actions {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .nac-p1-report,
+  .nac-intelligence-hub {
+    padding: 12px 12px 32px;
+    border-radius: 12px;
+  }
+
+  .nac-p1-header h1,
+  .nac-platform-header h1 {
+    font-size: 1.35rem;
+  }
+
+  .nac-ent-kpi-strip,
+  .nac-ent-report-hub,
+  .nac-p1-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .admin-shell,
 .admin-content,
 .nac-exec-commercial,
