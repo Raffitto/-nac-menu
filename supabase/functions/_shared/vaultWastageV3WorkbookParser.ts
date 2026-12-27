@@ -261,11 +261,152 @@ function emptyJohnSheets() {
   };
 }
 
+
+function decodeXmlEntities(s) {
+  return String(s || "")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#([0-9]+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+function colLettersToIndex(letters) {
+  let col = 0;
+  for (let i = 0; i < letters.length; i += 1) {
+    col = col * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return col;
+}
+
+function parseSharedStringsXml(xml) {
+  const out = [];
+  if (!xml) return out;
+  const siRe = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
+  let m;
+  while ((m = siRe.exec(xml)) !== null) {
+    const inner = m[1];
+    let text = "";
+    const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+    let tm;
+    while ((tm = tRe.exec(inner)) !== null) {
+      text += decodeXmlEntities(tm[1]);
+    }
+    out.push(text);
+  }
+  return out;
+}
+
+function parseSheetXmlToRows(xml, sharedStrings) {
+  const rows = new Map();
+  let maxRow = 0;
+  const rowRe = /<row\b([^>]*)>([\s\S]*?)<\/row>/g;
+  let rm;
+  let autoRow = 0;
+  while ((rm = rowRe.exec(xml)) !== null) {
+    const rAttr = /\br="(\d+)"/.exec(rm[1]);
+    const rowNum = rAttr ? Number(rAttr[1]) : autoRow + 1;
+    autoRow = rowNum;
+    if (rowNum > maxRow) maxRow = rowNum;
+    const cells = new Map();
+    const cellRe = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let cm;
+    let autoCol = 0;
+    while ((cm = cellRe.exec(rm[2])) !== null) {
+      const attrs = cm[1] || "";
+      const body = cm[2] || "";
+      const refM = /\br="([A-Z]+)\d+"/.exec(attrs);
+      const col = refM ? colLettersToIndex(refM[1]) : autoCol + 1;
+      autoCol = col;
+      const tM = /\bt="([^"]+)"/.exec(attrs);
+      const t = tM ? tM[1] : "";
+      let val = null;
+      if (t === "inlineStr") {
+        let txt = "";
+        const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+        let tm;
+        while ((tm = tRe.exec(body)) !== null) txt += decodeXmlEntities(tm[1]);
+        val = txt;
+      } else {
+        const vM = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(body);
+        if (vM) {
+          const raw = decodeXmlEntities(vM[1]);
+          if (t === "s") val = sharedStrings[Number(raw)] ?? "";
+          else if (t === "str" || t === "e") val = raw;
+          else if (t === "b") val = raw === "1";
+          else {
+            const num = Number(raw);
+            val = Number.isFinite(num) ? num : raw;
+          }
+        }
+      }
+      if (val !== null && val !== "") cells.set(col, val);
+    }
+    if (cells.size > 0) rows.set(rowNum, cells);
+  }
+  const makeRow = (rowNum) => {
+    const cells = rows.get(rowNum) || new Map();
+    return {
+      eachCell(_opts, cb) {
+        for (const [col, value] of cells.entries()) cb({ value }, col);
+      },
+      getCell(col) {
+        return { value: cells.has(col) ? cells.get(col) : null };
+      },
+    };
+  };
+  return {
+    rowCount: maxRow,
+    getRow: makeRow,
+    eachRow(cb) {
+      for (const rowNum of rows.keys()) cb(makeRow(rowNum), rowNum);
+    },
+  };
+}
+
+async function loadMinimalXlsxWorkbook(buffer, targetNames) {
+  const loaded = await import("npm:jszip@3.10.1");
+  const JSZip = loaded.default || loaded;
+  const zip = await JSZip.loadAsync(buffer);
+  const wbXml = await zip.file("xl/workbook.xml")?.async("string");
+  const relsXml = await zip.file("xl/_rels/workbook.xml.rels")?.async("string");
+  if (!wbXml || !relsXml) throw new Error("Invalid xlsx: missing workbook.xml or rels");
+
+  const relMap = new Map();
+  const relRe = /<Relationship\b([^>]+)\/?>/g;
+  let m;
+  while ((m = relRe.exec(relsXml)) !== null) {
+    const id = /\bId="([^"]+)"/.exec(m[1])?.[1];
+    const target = /\bTarget="([^"]+)"/.exec(m[1])?.[1];
+    if (id && target) relMap.set(id, target.replace(/^\//, ""));
+  }
+
+  const targetSet = new Set(targetNames);
+  const sheetPaths = new Map();
+  const sheetRe = /<sheet\b([^>]+)\/?>/g;
+  while ((m = sheetRe.exec(wbXml)) !== null) {
+    const name = decodeXmlEntities(/\bname="([^"]+)"/.exec(m[1])?.[1] || "");
+    const rId = /\br:id="([^"]+)"/.exec(m[1])?.[1];
+    if (name && rId && targetSet.has(name)) {
+      const t = relMap.get(rId);
+      if (t) sheetPaths.set(name, t.startsWith("xl/") ? t : "xl/" + t.replace(/^\.\//, ""));
+    }
+  }
+
+  const ssXml = await zip.file("xl/sharedStrings.xml")?.async("string");
+  const sharedStrings = parseSharedStringsXml(ssXml || "");
+  const sheets = new Map();
+  for (const [name, path] of sheetPaths.entries()) {
+    const xml = await zip.file(path)?.async("string");
+    if (xml) sheets.set(name, parseSheetXmlToRows(xml, sharedStrings));
+  }
+  return { worksheets: [...sheets.keys()].map((name) => ({ name })), getWorksheet: (name) => sheets.get(name) || null };
+}
+
 export async function parseV3WastageWorkbookFromXlsxBuffer(buffer: ArrayBuffer | Uint8Array) {
-  const loaded = await import("npm:exceljs@4.4.0");
-  const ExcelJS = (loaded as { default?: unknown }).default || loaded;
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  const workbook = await loadMinimalXlsxWorkbook(buffer, [DAILY_ENTRY_SHEET, ITEM_MASTER_SHEET, RECIPE_MASTER_SHEET]);
 
   const daily = workbook.getWorksheet(DAILY_ENTRY_SHEET);
   const items = workbook.getWorksheet(ITEM_MASTER_SHEET);

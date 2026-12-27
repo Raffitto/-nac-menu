@@ -67,7 +67,7 @@ const GOOGLE_FOLDER_MIME = "application/vnd.google-apps.folder";
 const MAX_DRIVE_FOLDER_DEPTH = 20;
 const MAX_DRIVE_ITEMS_PER_RUN = 5000;
 const DEFAULT_MAX_FILES_TO_PROCESS = 50;
-const DRIVE_FETCH_TIMEOUT_MS = 15000;
+const DRIVE_FETCH_TIMEOUT_MS = 35000;
 const DB_OPERATION_TIMEOUT_MS = 10000;
 
 const SUPPORTED_BINARY_MIME: Record<string, string> = {
@@ -278,7 +278,7 @@ function resolveDriveExport(file: DriveFile) {
     };
   }
   if (file.mimeType === GOOGLE_SHEET_MIME) {
-    if (isReviewTrackingWorkbookName(file.name) || /\blog\s?book\b/i.test(file.name || "")) {
+    if (isReviewTrackingWorkbookName(file.name) || /\blog\s?book\b|wastage[_ -]?control[_ -]?system/i.test(file.name || "")) {
       return {
         exportMime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         filename: file.name.toLowerCase().endsWith(".xlsx") ? file.name : `${file.name}.xlsx`,
