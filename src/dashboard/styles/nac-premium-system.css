@@ -315,11 +315,69 @@
   font-family: var(--nac-prem-arabic);
 }
 
+.nac-status-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  border: 1px solid rgba(212, 189, 146, 0.16);
+  color: #d4bd92;
+}
+
+.nac-p1-actions--primary {
+  margin: 8px 0 12px;
+}
+
+.nac-ops-secondary {
+  margin-top: 18px;
+  border: 1px solid rgba(212, 189, 146, 0.16);
+  border-radius: 14px;
+  padding: 10px 14px 16px;
+  background: #223439;
+}
+
+.nac-ops-secondary > summary {
+  cursor: pointer;
+  font-family: var(--nac-prem-heading);
+  color: #f4f1ea;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.nac-bi-empty,
+.bi-empty {
+  color: #a9b9bc;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 1024px) {
+  .nac-p1-controls,
+  .nac-p1-actions,
+  .nac-exec-controls {
+    gap: 10px;
+  }
+  .nac-pc-btn,
+  .nac-p1-input,
+  .nac-exec-pill-btn {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 860px) {
   .nac-exec-kpi-grid,
   .nac-p1-grid,
   .nac-exec-two-col {
     display: grid;
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 390px) {
+  .nac-p1-report,
+  .nac-exec-commercial,
+  .nac-print-center {
+    padding: 12px;
   }
 }

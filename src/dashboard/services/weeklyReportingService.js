@@ -634,6 +634,7 @@ export function buildStockPack({ movements, ingredients, recipes, invoices, week
         item: ingredient?.canonical_name || "",
         sku: sourceSku(ingredient),
         unitPrice: unitCost,
+        unit,
         qty: 0,
       });
     }
@@ -848,19 +849,35 @@ function freezeSnapshot(snapshot) {
   return Object.freeze(JSON.parse(JSON.stringify(snapshot)));
 }
 
-export function applyV3WastageToSnapshot(snapshot, parsed) {
+export function applyV3WastageToSnapshot(snapshot, parsed, range = {}) {
   if (!snapshot || !parsed?.ok) return snapshot;
+  const start = range.deptStartDate || snapshot.weekStart;
+  const end = range.deptEndDate || snapshot.weekEnding;
+  const weekDates = eachIsoDateInclusive(start, end);
   const stock = buildStockPack({
     movements: [],
     ingredients: [],
     recipes: [],
     invoices: [],
-    weekDates: snapshot.windows?.week?.dates || snapshot.stock?.days || [],
+    weekDates,
     branchId: snapshot.branchId,
     v3Wastage: parsed,
   });
   const next = JSON.parse(JSON.stringify(snapshot));
   next.stock = stock;
+  next.v3Binding = {
+    branchId: snapshot.branchId,
+    managementWeekStart: snapshot.weekStart,
+    managementWeekEnd: snapshot.weekEnding,
+    deptStartDate: start,
+    deptEndDate: end,
+    rowCount: Array.isArray(parsed.records) ? parsed.records.filter((row) => weekDates.includes(row.date)).length : 0,
+    pendingExcludedCount: parsed.pendingExcludedCount || 0,
+    unverifiedBlankStatusCount: parsed.unverifiedBlankStatusCount || 0,
+  };
+  if (parsed.exceptions?.length) {
+    next.exceptions = [...(next.exceptions || []), ...parsed.exceptions];
+  }
   next.departmental = buildDepartmentalPacks(next);
   return freezeSnapshot(next);
 }

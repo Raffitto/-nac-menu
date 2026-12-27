@@ -95,7 +95,7 @@
   padding: calc(0.55rem + env(safe-area-inset-top, 0px)) 0.75rem 0.55rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(12, 12, 11, 0.98);
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
   z-index: 5;
 }
 

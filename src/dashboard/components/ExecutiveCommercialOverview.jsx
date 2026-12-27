@@ -10,6 +10,7 @@ import {
 import ReconciliationEvidenceDrawer from "./ReconciliationEvidenceDrawer";
 import DataStateBadge from "./DataStateBadge";
 import SalesBasisPills from "./SalesBasisPills";
+import DriveReconnectButton from "./DriveReconnectButton";
 import "../styles/executive-commercial-overview.css";
 import "../styles/nac-premium-system.css";
 
@@ -208,6 +209,11 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                 ))}
               </tbody>
             </table>
+          ) : null}
+          {tab === "freshness" ? (
+            <p className="nac-exec-panel-sub">
+              Drive Sync: Reconnect Required. <DriveReconnectButton />
+            </p>
           ) : null}
 
           {tab === "orders" ? (

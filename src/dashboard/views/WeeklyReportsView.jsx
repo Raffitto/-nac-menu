@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import PrintPreview from "../print/PrintPreview";
 import { useRbac } from "../context/RbacContext";
 import { allowedBranchIds } from "../config/rbac";
@@ -8,10 +8,12 @@ import {
   applyV3WastageToSnapshot,
   formatMinorSar,
   latestCompletedWeekEnding,
+  sundayWeekStart,
 } from "../services/weeklyReportingService";
 import { parseV3WastageWorkbook } from "../services/v3WastageWorkbookParser";
 import SalesBasisPills from "../components/SalesBasisPills";
 import DataStateBadge from "../components/DataStateBadge";
+import DriveReconnectButton from "../components/DriveReconnectButton";
 import {
   BAR_WORKBOOK_FILENAME,
   BOH_WORKBOOK_FILENAME,
@@ -39,10 +41,15 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   const branches = allowedBranchIds(rbac?.profile);
   const [branch, setBranch] = useState(branchId || "khobar");
   const [weekEnding, setWeekEnding] = useState(() => latestCompletedWeekEnding());
+  const weekStart = sundayWeekStart(weekEnding);
+  const [deptStartDate, setDeptStartDate] = useState(weekStart);
+  const [deptEndDate, setDeptEndDate] = useState(weekEnding);
   const [printJob, setPrintJob] = useState(null);
   const [exportStatus, setExportStatus] = useState("");
   const [v3Status, setV3Status] = useState("");
-  const [v3Snapshot, setV3Snapshot] = useState(null);
+  const [v3Parsed, setV3Parsed] = useState(null);
+  const [v3LoadedBranch, setV3LoadedBranch] = useState(null);
+  const v3ParseReqIdRef = useRef(0);
   const { snapshot, loading, error, reload } = useWeeklyReporting({
     branchId: branch,
     weekEnding,
@@ -50,16 +57,35 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
     enabled: Boolean(rbac?.profile),
   });
 
-  const activeSnapshot = v3Snapshot || snapshot;
-  const week = activeSnapshot?.commercial?.week;
+  useEffect(() => {
+    setDeptStartDate(sundayWeekStart(weekEnding));
+    setDeptEndDate(weekEnding);
+  }, [weekEnding]);
+
+  const v3Snapshot = useMemo(() => {
+    if (!snapshot || !v3Parsed || v3LoadedBranch !== branch) return null;
+    return applyV3WastageToSnapshot(snapshot, v3Parsed, { deptStartDate, deptEndDate });
+  }, [snapshot, v3Parsed, v3LoadedBranch, branch, weekEnding, deptStartDate, deptEndDate]);
+
+  useEffect(() => {
+    if (v3Parsed && v3LoadedBranch && v3LoadedBranch !== branch) {
+      setV3Parsed(null);
+      setV3LoadedBranch(null);
+      setV3Status("Loaded workbook was cleared because the branch changed.");
+    }
+  }, [branch, v3Parsed, v3LoadedBranch]);
+
+  const managementSnapshot = snapshot;
+  const departmentalSnapshot = v3Snapshot || snapshot;
+  const week = managementSnapshot?.commercial?.week;
   const deptIds = useMemo(() => ["gm", "foh", "reception", "boh", "bar"], []);
 
   async function exportWeekly() {
-    if (!activeSnapshot) return;
+    if (!managementSnapshot) return;
     setExportStatus("Preparing Excel…");
     try {
-      const buffer = await buildWeeklyManagementWorkbook(activeSnapshot);
-      await downloadPhase1Workbook(buffer, "NAC-Weekly-Management-" + activeSnapshot.weekEnding + ".xlsx");
+      const buffer = await buildWeeklyManagementWorkbook(managementSnapshot);
+      await downloadPhase1Workbook(buffer, "NAC-Weekly-Management-" + managementSnapshot.weekEnding + ".xlsx");
       setExportStatus("Weekly Management workbook downloaded.");
     } catch {
       setExportStatus("Excel export failed.");
@@ -67,10 +93,10 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   }
 
   async function exportBoh() {
-    if (!activeSnapshot) return;
+    if (!departmentalSnapshot) return;
     setExportStatus("Preparing BOH workbook…");
     try {
-      const buffer = await buildBohWeeklyWorkbook(activeSnapshot);
+      const buffer = await buildBohWeeklyWorkbook(departmentalSnapshot);
       await downloadPhase1Workbook(buffer, BOH_WORKBOOK_FILENAME);
       setExportStatus("BOH Weekly Report downloaded.");
     } catch {
@@ -79,10 +105,10 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   }
 
   async function exportBar() {
-    if (!activeSnapshot) return;
+    if (!departmentalSnapshot) return;
     setExportStatus("Preparing Bar workbook…");
     try {
-      const buffer = await buildBarWeeklyWorkbook(activeSnapshot);
+      const buffer = await buildBarWeeklyWorkbook(departmentalSnapshot);
       await downloadPhase1Workbook(buffer, BAR_WORKBOOK_FILENAME);
       setExportStatus("Bar Weekly Report downloaded.");
     } catch {
@@ -91,11 +117,11 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   }
 
   async function exportBoth() {
-    if (!activeSnapshot) return;
+    if (!departmentalSnapshot) return;
     setExportStatus("Preparing BOH and Bar workbooks…");
     try {
-      const boh = await buildBohWeeklyWorkbook(activeSnapshot);
-      const bar = await buildBarWeeklyWorkbook(activeSnapshot);
+      const boh = await buildBohWeeklyWorkbook(departmentalSnapshot);
+      const bar = await buildBarWeeklyWorkbook(departmentalSnapshot);
       await downloadPhase1Workbook(boh, BOH_WORKBOOK_FILENAME);
       await downloadPhase1Workbook(bar, BAR_WORKBOOK_FILENAME);
       setExportStatus("BOH and Bar weekly workbooks downloaded.");
@@ -111,8 +137,12 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
           <p className="nac-p1-kicker">NAC Hospitality OS · Weekly reporting</p>
           <h1>Weekly Management & Departmental Reports</h1>
           <SalesBasisPills />
+          <p>
+            <span className="nac-status-pill">Draft Snapshot</span>{" "}
+            <span className="nac-status-pill">Read-Only</span>
+          </p>
           <p className="nac-p1-muted">
-            Sunday–Saturday draft snapshot. Missing coverage displays as Unavailable, never 0. publishAllowed=false.
+            Sunday–Saturday management week stays intact. Departmental workbooks can use a separate date range.
           </p>
         </div>
         <div className="nac-p1-controls">
@@ -134,7 +164,27 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
               data-testid="weekly-week-ending"
             />
           </label>
-          <button type="button" className="nac-pc-btn" onClick={reload} data-testid="weekly-refresh-btn">
+          <label>
+            Department start
+            <input
+              className="nac-p1-input"
+              type="date"
+              value={deptStartDate || ""}
+              onChange={(e) => setDeptStartDate(e.target.value)}
+              data-testid="dept-start-date"
+            />
+          </label>
+          <label>
+            Department end
+            <input
+              className="nac-p1-input"
+              type="date"
+              value={deptEndDate || ""}
+              onChange={(e) => setDeptEndDate(e.target.value)}
+              data-testid="dept-end-date"
+            />
+          </label>
+          <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={reload} data-testid="weekly-refresh-btn">
             Refresh Weekly Snapshot
           </button>
         </div>
@@ -143,23 +193,27 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
       {loading ? <p className="nac-p1-muted">Loading weekly snapshot…</p> : null}
       {error ? <p className="nac-p1-card" role="alert">{error}</p> : null}
 
-      {activeSnapshot ? (
+      {managementSnapshot ? (
         <>
+          <div className="nac-p1-actions nac-p1-actions--primary">
+            <button type="button" className="nac-pc-btn" onClick={exportBoth} data-testid="generate-both-workbooks">
+              Generate Both Workbooks (BOH + Bar)
+            </button>
+          </div>
           <div className="nac-p1-actions">
-            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(weeklyManagementPrintJob(activeSnapshot))}>Print / PDF Weekly Management</button>
+            <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={() => setPrintJob(weeklyManagementPrintJob(managementSnapshot))}>Print / PDF Weekly Management</button>
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportWeekly}>Export Excel (.xlsx)</button>
-            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(bohWeeklyPrintJob(activeSnapshot))}>Print / PDF BOH Weekly Report</button>
+            <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={() => setPrintJob(bohWeeklyPrintJob(departmentalSnapshot))}>Print / PDF BOH Weekly Report</button>
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportBoh}>Download BOH Excel</button>
-            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(barWeeklyPrintJob(activeSnapshot))}>Print / PDF Bar Weekly Report</button>
+            <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={() => setPrintJob(barWeeklyPrintJob(departmentalSnapshot))}>Print / PDF Bar Weekly Report</button>
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportBar}>Download Bar Excel</button>
-            <button type="button" className="nac-pc-btn" onClick={exportBoth}>Generate Both Workbooks (BOH + Bar)</button>
           </div>
           {exportStatus ? <p className="nac-p1-muted" role="status">{exportStatus}</p> : null}
 
           <div className="nac-p1-grid">
             <article className="nac-p1-card">
               <h3>Selected Week</h3>
-              <p>{activeSnapshot.weekStart} to {activeSnapshot.weekEnding}</p>
+              <p>{managementSnapshot.weekStart} to {managementSnapshot.weekEnding}</p>
               <p>Ex-VAT Net Sales: {metricDisplay(week, "netSalesMinor", { money: true })}</p>
               <p>VAT-Inclusive Gross: {metricDisplay(week, "grossSalesMinor", { money: true })}</p>
               <p>15% VAT: {metricDisplay(week, "vatMinor", { money: true })}</p>
@@ -173,9 +227,9 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             </article>
             <article className="nac-p1-card">
               <h3>MTD / YTD / LY</h3>
-              <p>MTD: {metricDisplay(activeSnapshot.commercial.mtd, "netSalesMinor", { money: true })}</p>
-              <p>YTD: {metricDisplay(activeSnapshot.commercial.ytd, "netSalesMinor", { money: true })}</p>
-              <p>LY YTD: {metricDisplay(activeSnapshot.commercial.lyYtd, "netSalesMinor", { money: true })}</p>
+              <p>MTD: {metricDisplay(managementSnapshot.commercial.mtd, "netSalesMinor", { money: true })}</p>
+              <p>YTD: {metricDisplay(managementSnapshot.commercial.ytd, "netSalesMinor", { money: true })}</p>
+              <p>LY YTD: {metricDisplay(managementSnapshot.commercial.lyYtd, "netSalesMinor", { money: true })}</p>
             </article>
             <article className="nac-p1-card">
               <h3>Budget Variance</h3>
@@ -192,11 +246,11 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
 
           <article className="nac-p1-card nac-p1-section">
             <h2>Departmental packs</h2>
-            <p className="nac-p1-muted">{activeSnapshot.departmental.notice}</p>
+            <p className="nac-p1-muted">{departmentalSnapshot.departmental.notice}</p>
             <div className="nac-p1-actions">
               {deptIds.map((id) => (
-                <button key={id} type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={() => setPrintJob(departmentalPrintJob(activeSnapshot, id))}>
-                  Print {activeSnapshot.departmental[id].title}
+                <button key={id} type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={() => setPrintJob(departmentalPrintJob(departmentalSnapshot, id))}>
+                  Print {departmentalSnapshot.departmental[id].title}
                 </button>
               ))}
             </div>
@@ -204,10 +258,19 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
 
           <article className="nac-p1-card nac-p1-section">
             <h2>John's Weekly Department Workbooks</h2>
-            <p>Week Start: Sunday · {activeSnapshot.stock.weekStart} · previous completed Sunday–Saturday period</p>
-            <p>{activeSnapshot.stock.coverageLabel}</p>
+            <p>Department range: {deptStartDate} to {deptEndDate}</p>
+            <p>{departmentalSnapshot.stock.coverageLabel}</p>
             <p>BOH sheets: 6 · Bar sheets: 5 · Unmapped departments stay in exceptions.</p>
-            <DataStateBadge state={activeSnapshot.stock.source === "v3_wastage_workbook" ? "live" : "stale"} lastUpdated="2026-09-30" />
+            {v3Snapshot?.v3Binding ? (
+              <p data-testid="v3-binding-status">
+                Bound to {v3Snapshot.v3Binding.branchId} · {v3Snapshot.v3Binding.deptStartDate}–{v3Snapshot.v3Binding.deptEndDate} · {v3Snapshot.v3Binding.rowCount} rows
+                {v3Snapshot.v3Binding.pendingExcludedCount ? " · " + v3Snapshot.v3Binding.pendingExcludedCount + " pending excluded" : ""}
+                {v3Snapshot.v3Binding.unverifiedBlankStatusCount ? " · " + v3Snapshot.v3Binding.unverifiedBlankStatusCount + " blank status" : ""}
+              </p>
+            ) : null}
+            <DataStateBadge state={departmentalSnapshot.stock.source === "v3_wastage_workbook" ? "live" : "stale"} lastUpdated="2026-09-30" />
+            <p className="nac-p1-muted">Drive Sync: Reconnect Required. You can still load a read-only workbook.</p>
+            <DriveReconnectButton />
             <div className="nac-v3-dropzone">
               <label className="nac-file-picker">
                 <span className="nac-pc-btn nac-pc-btn--secondary">Load v3 Operational Wastage Workbook (read-only)</span>
@@ -218,16 +281,28 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
                   onChange={async (event) => {
                     const file = event.target.files && event.target.files[0];
                     if (!file || !snapshot) return;
+                    const reqId = ++v3ParseReqIdRef.current;
                     setV3Status("Reading v3 workbook…");
                     try {
-                      const parsed = await parseV3WastageWorkbook(await file.arrayBuffer());
+                      const buffer = typeof file.arrayBuffer === "function"
+                        ? await file.arrayBuffer()
+                        : await new Promise((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(reader.result);
+                            reader.onerror = reject;
+                            reader.readAsArrayBuffer(file);
+                          });
+                      const parsed = await parseV3WastageWorkbook(buffer);
+                      if (reqId !== v3ParseReqIdRef.current) return;
                       if (!parsed.ok) {
                         setV3Status(parsed.error || "Unable to parse v3 workbook.");
                         return;
                       }
-                      setV3Snapshot(applyV3WastageToSnapshot(snapshot, parsed));
-                      setV3Status(parsed.records.length + " DAILY ENTRY rows mapped into John's BOH and Bar workbooks. Live stock remains inactive.");
+                      setV3Parsed(parsed);
+                      setV3LoadedBranch(branch);
+                      setV3Status(parsed.records.length + " DAILY ENTRY rows loaded. Live stock remains inactive.");
                     } catch {
+                      if (reqId !== v3ParseReqIdRef.current) return;
                       setV3Status("v3 workbook parse failed.");
                     }
                   }}
@@ -240,7 +315,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
           <article className="nac-p1-card nac-p1-section">
             <h2>Unmapped / external feeds</h2>
             <ul>
-              {activeSnapshot.unmappedFeeds.map((feed) => (
+              {managementSnapshot.unmappedFeeds.map((feed) => (
                 <li key={feed.id}>{feed.label}: {feed.status}</li>
               ))}
             </ul>
@@ -248,9 +323,9 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
 
           <article className="nac-p1-card nac-p1-section">
             <h2>Exceptions</h2>
-            {activeSnapshot.exceptions.length ? (
+            {departmentalSnapshot.exceptions.length ? (
               <ul>
-                {activeSnapshot.exceptions.map((ex, i) => (
+                {departmentalSnapshot.exceptions.map((ex, i) => (
                   <li key={i}>{ex.type}: {JSON.stringify(ex)}</li>
                 ))}
               </ul>

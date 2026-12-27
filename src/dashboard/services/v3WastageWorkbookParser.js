@@ -72,10 +72,63 @@ function normalizeKey(value) {
   return cellText(value).toLowerCase().replace(/\s+/g, " ");
 }
 
+export function normalizeUnit(value) {
+  const unit = normalizeKey(value).replace(/\./g, "");
+  if (["gm", "g", "gram", "grams"].includes(unit)) return "gm";
+  if (["kg", "kilo", "kilogram", "kilograms"].includes(unit)) return "kg";
+  if (["ml", "millilitre", "milliliter", "millilitres", "milliliters"].includes(unit)) return "ml";
+  if (["l", "ltr", "lt", "litre", "liter", "litres", "liters"].includes(unit)) return "l";
+  if (["pcs", "pc", "piece", "pieces", "each", "ea"].includes(unit)) return "pcs";
+  if (["btl", "bottle", "bottles"].includes(unit)) return "btl";
+  if (["order", "orders"].includes(unit)) return "order";
+  return unit;
+}
+
+function compatibleUnits(unit) {
+  const normalized = normalizeUnit(unit);
+  if (normalized === "gm") return ["kg"];
+  if (normalized === "kg") return ["gm"];
+  if (normalized === "ml") return ["l"];
+  if (normalized === "l") return ["ml"];
+  return [];
+}
+
+export function unitsCompatible(fromUnit, toUnit) {
+  const from = normalizeUnit(fromUnit);
+  const to = normalizeUnit(toUnit);
+  if (!from || !to) return false;
+  return from === to || compatibleUnits(from).includes(to);
+}
+
+export function convertQty(qty, fromUnit, toUnit) {
+  const amount = Number(qty);
+  if (!Number.isFinite(amount)) return null;
+  const from = normalizeUnit(fromUnit);
+  const to = normalizeUnit(toUnit);
+  if (!from || !to || from === to) return amount;
+  if (from === "kg" && to === "gm") return amount * 1000;
+  if (from === "gm" && to === "kg") return amount / 1000;
+  if (from === "l" && to === "ml") return amount * 1000;
+  if (from === "ml" && to === "l") return amount / 1000;
+  return null;
+}
+
+function isExcludedStatus(status) {
+  const value = normalizeKey(status);
+  return ["pending", "rejected", "voided", "void", "cancelled", "canceled"].includes(value);
+}
+
 function roundUnitCost(value) {
+  if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
-  return Math.round(n * 100000) / 100000;
+  return Math.round(n * 100000000) / 100000000;
+}
+
+function cellCost(value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  return cellNumber(value);
 }
 
 function rememberItemMaster(map, key, record) {
@@ -87,16 +140,29 @@ function rememberItemMaster(map, key, record) {
 }
 
 function lookupItemMaster(itemMaster, itemMasterByUnit, item, unit) {
-  if (unit) {
-    const unitHit = itemMasterByUnit.get(normalizeKey(item) + "|" + normalizeKey(unit));
-    if (unitHit) return unitHit;
+  const name = normalizeKey(item);
+  const normalizedUnit = normalizeUnit(unit);
+  if (normalizedUnit) {
+    const exact = itemMasterByUnit.get(name + "|" + normalizedUnit);
+    if (exact) return { master: exact, match: "exact" };
+    for (const compat of compatibleUnits(normalizedUnit)) {
+      const hit = itemMasterByUnit.get(name + "|" + compat);
+      if (hit) return { master: hit, match: "compatible" };
+    }
+    const hasUnitRows = [...itemMasterByUnit.keys()].some((key) => key.startsWith(name + "|"));
+    if (hasUnitRows) return { master: null, match: "incompatible" };
   }
-  return itemMaster.get(normalizeKey(item)) || null;
+  const nameHit = itemMaster.get(name) || null;
+  if (nameHit && normalizedUnit && nameHit.baseUnit && !unitsCompatible(normalizedUnit, nameHit.baseUnit)) {
+    return { master: null, match: "incompatible" };
+  }
+  return { master: nameHit, match: nameHit ? "name" : "none" };
 }
 
 function classifyItem({ department, type, item, unit, itemMaster, itemMasterByUnit, recipeMaster }) {
   const recipe = recipeMaster.get(normalizeKey(item));
-  const master = lookupItemMaster(itemMaster, itemMasterByUnit, item, unit);
+  const lookup = lookupItemMaster(itemMaster, itemMasterByUnit, item, unit);
+  const master = lookup.master;
   const category = normalizeKey(master?.category || recipe?.category || "");
   const dept = String(department || master?.department || "").toUpperCase();
   const movement = normalizeKey(type);
@@ -110,13 +176,17 @@ function classifyItem({ department, type, item, unit, itemMaster, itemMasterByUn
   if (/staff/.test(movement)) movementKind = "staff_food";
   else if (/transfer/.test(movement)) movementKind = "transfer";
   else if (/waste|wastage|spoil/.test(movement)) movementKind = "waste";
+  const incompatible = lookup.match === "incompatible";
   return {
     department: dept.includes("BAR") ? "BAR" : dept.includes("BOH") || dept.includes("KITCHEN") ? "BOH" : dept,
     itemClass,
     movementKind,
     sku: master?.sku || "",
     unit: master?.baseUnit || "",
-    unitCost: roundUnitCost(master?.unitCost ?? recipe?.ingredientCost ?? null),
+    masterUnit: master?.baseUnit || "",
+    unitCost: incompatible ? null : roundUnitCost(master?.unitCost ?? recipe?.ingredientCost ?? null),
+    lookupMatch: lookup.match,
+    incompatible,
   };
 }
 
@@ -181,18 +251,23 @@ export async function parseV3WastageWorkbook(buffer) {
           department: cellText(readByHeaders(row, header.headers, ["department"])),
           category: cellText(readByHeaders(row, header.headers, ["category"])),
           baseUnit: cellText(readByHeaders(row, header.headers, ["base unit"])),
-          unitCost: cellNumber(readByHeaders(row, header.headers, ["unit cost"])),
+          unitCost: (() => {
+            const raw = readByHeaders(row, header.headers, ["unit cost"]);
+            if (raw === null || raw === undefined || raw === "") return null;
+            return cellCost(raw);
+          })(),
         };
         if (!record.displayItem && !record.itemName) return;
         itemRows.push(record);
         if (record.displayItem) rememberItemMaster(itemMaster, normalizeKey(record.displayItem), record);
         if (record.itemName) rememberItemMaster(itemMaster, normalizeKey(record.itemName), record);
         if (record.baseUnit) {
+          const unitKey = normalizeUnit(record.baseUnit);
           if (record.displayItem) {
-            rememberItemMaster(itemMasterByUnit, normalizeKey(record.displayItem) + "|" + normalizeKey(record.baseUnit), record);
+            rememberItemMaster(itemMasterByUnit, normalizeKey(record.displayItem) + "|" + unitKey, record);
           }
           if (record.itemName) {
-            rememberItemMaster(itemMasterByUnit, normalizeKey(record.itemName) + "|" + normalizeKey(record.baseUnit), record);
+            rememberItemMaster(itemMasterByUnit, normalizeKey(record.itemName) + "|" + unitKey, record);
           }
         }
       });
@@ -224,11 +299,20 @@ export async function parseV3WastageWorkbook(buffer) {
   }
 
   const records = [];
+  const exceptions = [];
+  let pendingExcludedCount = 0;
+  let unverifiedBlankStatusCount = 0;
   daily.eachRow((row, rowNumber) => {
     if (rowNumber <= dailyHeader.rowNumber) return;
     const item = cellText(readByHeaders(row, dailyHeader.headers, ["item"]));
     const date = isoFromExcel(readByHeaders(row, dailyHeader.headers, ["date"]));
     if (!item || !date) return;
+    const status = cellText(readByHeaders(row, dailyHeader.headers, ["status"]));
+    if (isExcludedStatus(status)) {
+      pendingExcludedCount += 1;
+      return;
+    }
+    if (!status) unverifiedBlankStatusCount += 1;
     const department = cellText(readByHeaders(row, dailyHeader.headers, ["department"]));
     const type = cellText(readByHeaders(row, dailyHeader.headers, ["type"]));
     const qty = cellNumber(readByHeaders(row, dailyHeader.headers, ["qty"]));
@@ -239,8 +323,27 @@ export async function parseV3WastageWorkbook(buffer) {
     const transferLocation = cellText(readByHeaders(row, dailyHeader.headers, ["transfer location (if transfer)", "transfer location"]));
     let estCost = cellNumber(readByHeaders(row, dailyHeader.headers, ["est. cost sar", "est cost sar", "est. cost"]));
     const classified = classifyItem({ department, type, item, unit, itemMaster, itemMasterByUnit, recipeMaster });
-    if (estCost === null && qty !== null && classified.unitCost !== null) {
-      estCost = roundUnitCost(qty * classified.unitCost);
+    if (classified.incompatible) {
+      exceptions.push({
+        type: "incompatible_unit",
+        reason: "incompatible_unit",
+        item,
+        unit,
+        date,
+      });
+      estCost = estCost === null ? null : estCost;
+      if (cellNumber(readByHeaders(row, dailyHeader.headers, ["est. cost sar", "est cost sar", "est. cost"])) === null) {
+        estCost = null;
+      }
+    } else if (estCost === null && qty !== null && classified.unitCost !== null) {
+      const masterUnit = classified.masterUnit || unit;
+      const convertedQty = convertQty(qty, unit || masterUnit, masterUnit || unit);
+      if (convertedQty === null) {
+        exceptions.push({ type: "incompatible_unit", reason: "incompatible_unit", item, unit, date });
+        estCost = null;
+      } else {
+        estCost = roundUnitCost(convertedQty * classified.unitCost);
+      }
     }
     records.push({
       date,
@@ -249,17 +352,20 @@ export async function parseV3WastageWorkbook(buffer) {
       item,
       qty,
       unit: unit || classified.unit,
+      masterUnit: classified.masterUnit || unit,
       reason,
       staff,
       verifiedBy,
       transferLocation,
-      estCost,
+      status: status || "",
+      estCost: classified.incompatible && cellNumber(readByHeaders(row, dailyHeader.headers, ["est. cost sar", "est cost sar", "est. cost"])) === null ? null : estCost,
       unitCost: classified.unitCost,
       sku: classified.sku,
       itemClass: classified.itemClass,
       movementKind: classified.movementKind,
       sheetKey: johnSheetKey(classified.department, classified.itemClass, classified.movementKind),
       costJoined: estCost !== null,
+      incompatibleUnit: classified.incompatible,
     });
   });
 
@@ -267,10 +373,36 @@ export async function parseV3WastageWorkbook(buffer) {
     ok: true,
     error: null,
     records,
+    exceptions,
+    pendingExcludedCount,
+    unverifiedBlankStatusCount,
     itemMaster: itemRows,
     recipeMaster: recipeRows,
     sheetNames: workbook.worksheets.map((ws) => ws.name),
   };
+}
+
+export function sliceV3Records(records, startDate, endDate) {
+  return (records || []).filter((record) => {
+    if (startDate && record.date < startDate) return false;
+    if (endDate && record.date > endDate) return false;
+    return true;
+  });
+}
+
+function staffFoodQtyAndPrice(record) {
+  const unit = normalizeUnit(record.unit);
+  const masterUnit = normalizeUnit(record.masterUnit || record.unit);
+  let qty = record.qty;
+  let unitPrice = record.unitCost;
+  if (unit === "gm" || unit === "kg") {
+    qty = unit === "gm" && record.qty != null ? record.qty / 1000 : record.qty;
+    if (unitPrice != null && masterUnit === "gm") unitPrice = unitPrice * 1000;
+  } else if (unit === "ml" || unit === "l") {
+    qty = unit === "ml" && record.qty != null ? record.qty / 1000 : record.qty;
+    if (unitPrice != null && masterUnit === "ml") unitPrice = unitPrice * 1000;
+  }
+  return { qty, unitPrice: unitPrice == null ? null : roundUnitCost(unitPrice) };
 }
 
 export function mapV3RecordsToJohnSheets(records, weekDates = []) {
@@ -282,36 +414,46 @@ export function mapV3RecordsToJohnSheets(records, weekDates = []) {
 
   for (const record of records || []) {
     if (weekSet.size && !weekSet.has(record.date)) continue;
+    if (record.incompatibleUnit) {
+      exceptions.push({ type: "incompatible_unit", reason: "incompatible_unit", item: record.item, unit: record.unit, date: record.date });
+    }
     if (!record.sheetKey || !index[record.sheetKey]) {
         exceptions.push({ type: "unmapped_v3_row", item: record.item, department: record.department, movementType: record.type });
       continue;
     }
     const dest = record.movementKind === "transfer" ? record.transferLocation || "" : "";
+    const staffFood = record.sheetKey === "boh_staff_food" ? staffFoodQtyAndPrice(record) : null;
+    const mappedQty = staffFood ? staffFood.qty : record.qty;
+    const mappedUnitPrice = staffFood
+      ? staffFood.unitPrice
+      : record.unitCost != null
+        ? roundUnitCost(record.unitCost)
+        : record.estCost !== null && record.qty
+          ? roundUnitCost(record.estCost / record.qty)
+          : null;
     const key = [record.item, record.sku || "", record.unit || "", dest].join("|");
     if (!index[record.sheetKey].has(key)) {
       index[record.sheetKey].set(key, {
         item: record.item,
         sku: record.sku || "",
-        unit: record.unit || "",
+        unit: staffFood
+          ? (normalizeUnit(record.unit) === "gm" || normalizeUnit(record.unit) === "kg" ? "Kg" : normalizeUnit(record.unit) === "ml" || normalizeUnit(record.unit) === "l" ? "L" : record.unit || "")
+          : record.unit || "",
         reason: record.reason || "",
         destination: dest,
-        unitPrice: record.unitCost != null
-          ? roundUnitCost(record.unitCost)
-          : record.estCost !== null && record.qty
-            ? roundUnitCost(record.estCost / record.qty)
-            : null,
+        unitPrice: mappedUnitPrice,
         qty: 0,
         days: Object.fromEntries((weekDates || []).map((d) => [d, null])),
         destinationsByDay: Object.fromEntries((weekDates || []).map((d) => [d, ""])),
       });
     }
     const row = index[record.sheetKey].get(key);
-    if (record.qty !== null) {
-      row.days[record.date] = (row.days[record.date] || 0) + record.qty;
-      row.qty = (row.qty || 0) + record.qty;
+    if (mappedQty !== null) {
+      row.days[record.date] = (row.days[record.date] || 0) + (staffFood ? mappedQty : record.qty);
+      row.qty = (row.qty || 0) + mappedQty;
     }
-    if (row.unitPrice == null && record.unitCost != null) {
-      row.unitPrice = roundUnitCost(record.unitCost);
+    if (row.unitPrice == null && mappedUnitPrice != null) {
+      row.unitPrice = mappedUnitPrice;
     }
     if (dest) row.destinationsByDay[record.date] = dest;
     if (record.reason) row.reason = record.reason;

@@ -86,6 +86,7 @@ describe("v3WastageWorkbookParser", () => {
     expect(staffTotal && staffTotal.formula).toMatch(/SUM\(E2:E2\)/);
     expect(snapshot.stock.john.boh_staff_food[0].qty).toBe(3);
     expect(snapshot.stock.john.boh_staff_food[0].unitPrice).toBe(3);
+    expect(staffSheet.getRow(1).getCell(4).value).toBe("Qty (kg/L)");
   });
 
   test("preserves per-gram unit cost instead of rounding 0.00289 SAR/Gm to zero", async () => {
@@ -125,5 +126,80 @@ describe("v3WastageWorkbookParser", () => {
     expect(potato.unitCost).toBe(0.00298);
     expect(potato.estCost).toBe(0.149);
     expect(potato.sku).toBe("RM-POT");
+  });
+
+  test("matches Soda Water by unit and never falls back to an incompatible Pcs SKU", async () => {
+    const ExcelJSLib = (await import("exceljs")).default;
+    const workbook = new ExcelJSLib.Workbook();
+    const daily = workbook.addWorksheet("DAILY ENTRY");
+    daily.addRow(["Date", "Department", "Type", "Item", "Qty", "Unit", "Reason (Waste only)", "Staff", "Verified By", "Transfer Location (if Transfer)", "Est. Cost SAR", "Status"]);
+    daily.addRow(["2026-12-21", "BAR", "waste", "Soda Water", 640, "Ml", "spoilage", "Sara", "John", "", "", ""]);
+    const items = workbook.addWorksheet("ITEM MASTER");
+    items.addRow(["Display Item", "Item Name", "SKU", "Department", "Category", "Base Unit", "Unit Cost"]);
+    items.addRow(["Soda Water", "Soda Water", "sk-2574", "BAR", "Raw Materials", "Pcs", 0.05787]);
+    items.addRow(["Soda Water", "Soda Water", "sk-1158", "BAR", "Raw Materials", "Ml", ""]);
+    workbook.addWorksheet("RECIPE MASTER").addRow(["Product Name", "Ingredient Cost"]);
+    const parsed = await parseV3WastageWorkbook(await workbook.xlsx.writeBuffer());
+    const soda = parsed.records[0];
+    expect(soda.sku).toBe("sk-1158");
+    expect(soda.unitCost).toBeNull();
+    expect(soda.estCost).toBeNull();
+  });
+
+  test("converts White Sugar Gm against Kg cost and Beef Tenderloin Kg against Gm cost", async () => {
+    const ExcelJSLib = (await import("exceljs")).default;
+    const workbook = new ExcelJSLib.Workbook();
+    const daily = workbook.addWorksheet("DAILY ENTRY");
+    daily.addRow(["Date", "Department", "Type", "Item", "Qty", "Unit", "Reason (Waste only)", "Staff", "Verified By", "Transfer Location (if Transfer)", "Est. Cost SAR"]);
+    daily.addRow(["2026-12-22", "BOH", "Waste", "White Sugar", 326, "Gm", "spoilage", "Ali", "John", "", ""]);
+    daily.addRow(["2026-12-23", "BOH", "Staff Food", "Beef Tenderloin", 3, "Kg", "", "Ali", "John", "", ""]);
+    const items = workbook.addWorksheet("ITEM MASTER");
+    items.addRow(["Display Item", "Item Name", "SKU", "Department", "Category", "Base Unit", "Unit Cost"]);
+    items.addRow(["White Sugar", "White Sugar", "sk-sugar", "BOH", "Raw Materials", "Kg", 4]);
+    items.addRow(["Beef Tenderloin", "Beef Tenderloin", "sk-0330", "BOH", "Raw Materials", "Gm", 0.071088]);
+    workbook.addWorksheet("RECIPE MASTER").addRow(["Product Name", "Ingredient Cost"]);
+    const parsed = await parseV3WastageWorkbook(await workbook.xlsx.writeBuffer());
+    expect(parsed.records.find((row) => row.item === "White Sugar").estCost).toBe(1.304);
+    expect(parsed.records.find((row) => row.item === "Beef Tenderloin").estCost).toBe(213.264);
+    const mapped = mapV3RecordsToJohnSheets(parsed.records, ["2026-12-22", "2026-12-23"]);
+    expect(mapped.sheets.boh_staff_food[0].qty).toBe(3);
+    expect(mapped.sheets.boh_staff_food[0].unitPrice).toBe(71.088);
+  });
+
+  test("rejects incompatible Egg Gm to Pcs pricing and keeps cost blank", async () => {
+    const ExcelJSLib = (await import("exceljs")).default;
+    const workbook = new ExcelJSLib.Workbook();
+    const daily = workbook.addWorksheet("DAILY ENTRY");
+    daily.addRow(["Date", "Department", "Type", "Item", "Qty", "Unit", "Reason (Waste only)", "Staff", "Verified By", "Transfer Location (if Transfer)", "Est. Cost SAR"]);
+    daily.addRow(["2026-12-21", "BOH", "Waste", "Egg Fresh-Raw", 120, "Gm", "spoilage", "Ali", "John", "", ""]);
+    const items = workbook.addWorksheet("ITEM MASTER");
+    items.addRow(["Display Item", "Item Name", "SKU", "Department", "Category", "Base Unit", "Unit Cost"]);
+    items.addRow(["Egg Fresh-Raw", "Egg Fresh-Raw", "sk-egg", "BOH", "Raw Materials", "Pcs", 0.45]);
+    workbook.addWorksheet("RECIPE MASTER").addRow(["Product Name", "Ingredient Cost"]);
+    const parsed = await parseV3WastageWorkbook(await workbook.xlsx.writeBuffer());
+    expect(parsed.records[0].unitCost).toBeNull();
+    expect(parsed.records[0].estCost).toBeNull();
+    expect(parsed.exceptions.some((ex) => ex.reason === "incompatible_unit")).toBe(true);
+  });
+
+  test("excludes Pending status rows and keeps blank Status rows with honest counts", async () => {
+    const ExcelJSLib = (await import("exceljs")).default;
+    const workbook = new ExcelJSLib.Workbook();
+    const daily = workbook.addWorksheet("DAILY ENTRY");
+    daily.addRow(["Date", "Department", "Type", "Item", "Qty", "Unit", "Reason (Waste only)", "Staff", "Verified By", "Transfer Location (if Transfer)", "Est. Cost SAR", "Status"]);
+    daily.addRow(["2026-12-20", "BOH", "Waste", "Tomato", 1, "Gm", "spoilage", "Ali", "John", "", "", ""]);
+    daily.addRow(["2026-12-21", "BOH", "Waste", "Tomato", 2, "Gm", "spoilage", "Ali", "John", "", "", "Pending"]);
+    daily.addRow(["2026-12-22", "BOH", "staff food", "Tomato", 3, "Gm", "", "Ali", "John", "", "", ""]);
+    const items = workbook.addWorksheet("ITEM MASTER");
+    items.addRow(["Display Item", "Item Name", "SKU", "Department", "Category", "Base Unit", "Unit Cost"]);
+    items.addRow(["Tomato", "Tomato", "RM-1", "BOH", "Raw Materials", "Gm", 0.05]);
+    workbook.addWorksheet("RECIPE MASTER").addRow(["Product Name", "Ingredient Cost"]);
+    const parsed = await parseV3WastageWorkbook(await workbook.xlsx.writeBuffer());
+    expect(parsed.pendingExcludedCount).toBe(1);
+    expect(parsed.unverifiedBlankStatusCount).toBe(2);
+    expect(parsed.records).toHaveLength(2);
+    const sliced = parsed.records.filter((row) => row.date >= "2026-12-21" && row.date <= "2026-12-26");
+    expect(sliced).toHaveLength(1);
+    expect(sliced[0].date).toBe("2026-12-22");
   });
 });

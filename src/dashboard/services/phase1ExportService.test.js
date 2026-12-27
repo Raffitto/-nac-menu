@@ -107,9 +107,9 @@ describe("phase1ExportService", () => {
     expect(transfer.getCell("R2").value).toBe("Transfer to");
 
     const staff = workbook.getWorksheet("Staff Food");
-    expect(staff.getRow(1).values.slice(1)).toEqual(["Item", "SKU", "Unit Price", "Qty", "Cost"]);
-    expect(formulaOf(staff.getCell("E2"))).toBe("D2*C2");
-    expect(staff.getCell("A3").value).toBe("Total");
+    expect(staff.getRow(1).values.slice(1)).toEqual(["Item", "SKU", "Unit Price", "Qty (kg/L)", "Cost"]);
+    expect(formulaOf(staff.getCell("E2"))).toBe('IF(D2="","",IF(C2="","",D2*C2))');
+    expect(staff.getCell("A3").value).toBe("Known cost (partial)");
     expect(formulaOf(staff.getCell("E3"))).toBe("SUM(E2:E2)");
   });
 
@@ -241,10 +241,10 @@ describe("phase1ExportService", () => {
     const staff = boh.getWorksheet("Staff Food");
     expect(staff.getCell("A2").value).toBe("Tomato");
     expect(staff.getCell("B2").value).toBe("RM-1");
-    expect(staff.getCell("C2").value).toBe(1.5);
-    expect(staff.getCell("D2").value).toBe(2);
-    expect(formulaOf(staff.getCell("E2"))).toBe("D2*C2");
-    expect(staff.getCell("A3").value).toBe("Total");
+    expect(staff.getCell("C2").value).toBe(1500);
+    expect(staff.getCell("D2").value).toBe(0.002);
+    expect(formulaOf(staff.getCell("E2"))).toBe('IF(D2="","",IF(C2="","",D2*C2))');
+    expect(staff.getCell("A3").value).toBe("Known cost (partial)");
     expect(formulaOf(staff.getCell("E3"))).toBe("SUM(E2:E2)");
 
     const bar = await reopen(await buildBarWeeklyWorkbook(snap));
