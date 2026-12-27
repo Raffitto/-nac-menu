@@ -118,6 +118,33 @@ function isExcludedStatus(status) {
   return ["pending", "rejected", "voided", "void", "cancelled", "canceled"].includes(value);
 }
 
+function isMassOrVolumeUnit(unit) {
+  const normalized = normalizeUnit(unit);
+  return normalized === "gm" || normalized === "kg" || normalized === "ml" || normalized === "l";
+}
+
+function isFinishedPortionUnit(unit) {
+  const normalized = normalizeUnit(unit);
+  const raw = normalizeKey(unit);
+  return normalized === "order" || normalized === "pcs" || raw === "portion" || raw === "portions";
+}
+
+function isProductionItem({ item, category, itemType }) {
+  const name = String(item || "").trim();
+  const typeText = normalizeKey(itemType || "");
+  const categoryText = normalizeKey(category || "");
+  if (/^nac-/i.test(name)) return true;
+  return /production|prep|batch|sub-?recipe/.test(typeText) || /production|prep|batch|sub-?recipe/.test(categoryText);
+}
+
+function resolveClassifiedUnitCost({ incompatible, master, recipe, unit }) {
+  if (incompatible) return null;
+  if (master) return roundUnitCost(master.unitCost);
+  if (isMassOrVolumeUnit(unit)) return null;
+  if (isFinishedPortionUnit(unit)) return roundUnitCost(recipe?.ingredientCost ?? null);
+  return null;
+}
+
 function roundUnitCost(value) {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
@@ -163,14 +190,26 @@ function classifyItem({ department, type, item, unit, itemMaster, itemMasterByUn
   const recipe = recipeMaster.get(normalizeKey(item));
   const lookup = lookupItemMaster(itemMaster, itemMasterByUnit, item, unit);
   const master = lookup.master;
-  const category = normalizeKey(master?.category || recipe?.category || "");
+  const category = master?.category || recipe?.category || "";
+  const itemType = master?.itemType || "";
   const dept = String(department || master?.department || "").toUpperCase();
   const movement = normalizeKey(type);
+  const resolvedDept = dept.includes("BAR") ? "BAR" : dept.includes("BOH") || dept.includes("KITCHEN") ? "BOH" : dept;
+  const entryUnit = normalizeUnit(unit);
+  const typeText = normalizeKey(itemType);
   let itemClass = "raw";
-  if (/production|prep|batch/.test(category)) itemClass = "production";
-  else if (recipe || /\b(menu|products?|finished|plated)\b/.test(category)) itemClass = "finished";
-  else if (master?.category) {
-    if (/raw|ingredient|material/.test(category)) itemClass = "raw";
+  if (isProductionItem({ item, category, itemType })) itemClass = "production";
+  else if (
+    resolvedDept === "BAR" &&
+    (entryUnit === "order" || ((typeText === "product" || /\bproducts?\b/.test(normalizeKey(category))) && (entryUnit === "order" || entryUnit === "pcs")))
+  ) {
+    itemClass = "finished";
+  } else if (isMassOrVolumeUnit(unit)) {
+    itemClass = "raw";
+  } else if (recipe || /\b(menu|products?|finished|plated)\b/.test(normalizeKey(category)) || typeText === "product") {
+    itemClass = "finished";
+  } else if (master?.category && /raw|ingredient|material/.test(normalizeKey(master.category))) {
+    itemClass = "raw";
   }
   let movementKind = null;
   if (/staff/.test(movement)) movementKind = "staff_food";
@@ -178,13 +217,13 @@ function classifyItem({ department, type, item, unit, itemMaster, itemMasterByUn
   else if (/waste|wastage|spoil/.test(movement)) movementKind = "waste";
   const incompatible = lookup.match === "incompatible";
   return {
-    department: dept.includes("BAR") ? "BAR" : dept.includes("BOH") || dept.includes("KITCHEN") ? "BOH" : dept,
+    department: resolvedDept,
     itemClass,
     movementKind,
     sku: master?.sku || "",
     unit: master?.baseUnit || "",
     masterUnit: master?.baseUnit || "",
-    unitCost: incompatible ? null : roundUnitCost(master?.unitCost ?? recipe?.ingredientCost ?? null),
+    unitCost: resolveClassifiedUnitCost({ incompatible, master, recipe, unit }),
     lookupMatch: lookup.match,
     incompatible,
   };
@@ -250,6 +289,7 @@ export async function parseV3WastageWorkbook(buffer) {
           sku: cellText(readByHeaders(row, header.headers, ["sku"])),
           department: cellText(readByHeaders(row, header.headers, ["department"])),
           category: cellText(readByHeaders(row, header.headers, ["category"])),
+          itemType: cellText(readByHeaders(row, header.headers, ["item type", "type"])),
           baseUnit: cellText(readByHeaders(row, header.headers, ["base unit"])),
           unitCost: (() => {
             const raw = readByHeaders(row, header.headers, ["unit cost"]);
