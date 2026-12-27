@@ -5,11 +5,15 @@ import { allowedBranchIds } from "../config/rbac";
 import useWeeklyReporting from "../hooks/useWeeklyReporting";
 import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
 import {
+  addDaysIso,
   applyV3WastageToSnapshot,
   formatMinorSar,
   latestCompletedWeekEnding,
   sundayWeekStart,
 } from "../services/weeklyReportingService";
+import DataSourceCoverageSummary from "../components/DataSourceCoverageSummary";
+import { useDriveSyncState } from "../hooks/useDriveSyncState";
+import { useOperationalCoverage } from "../hooks/useOperationalCoverage";
 import { parseV3WastageWorkbook } from "../services/v3WastageWorkbookParser";
 import SalesBasisPills from "../components/SalesBasisPills";
 import DataStateBadge from "../components/DataStateBadge";
@@ -42,7 +46,8 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   const [branch, setBranch] = useState(branchId || "khobar");
   const [weekEnding, setWeekEnding] = useState(() => latestCompletedWeekEnding());
   const weekStart = sundayWeekStart(weekEnding);
-  const [deptStartDate, setDeptStartDate] = useState(weekStart);
+  const departmentalMonday = addDaysIso(weekStart, 1);
+  const [deptStartDate, setDeptStartDate] = useState(departmentalMonday);
   const [deptEndDate, setDeptEndDate] = useState(weekEnding);
   const [printJob, setPrintJob] = useState(null);
   const [exportStatus, setExportStatus] = useState("");
@@ -50,6 +55,8 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   const [v3Parsed, setV3Parsed] = useState(null);
   const [v3LoadedBranch, setV3LoadedBranch] = useState(null);
   const v3ParseReqIdRef = useRef(0);
+  const { coverage } = useOperationalCoverage({ branchId: branch, enabled: Boolean(rbac?.profile) });
+  const { syncState } = useDriveSyncState({ enabled: Boolean(rbac?.profile) });
   const { snapshot, loading, error, reload } = useWeeklyReporting({
     branchId: branch,
     weekEnding,
@@ -66,7 +73,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   }, [reload]);
 
   useEffect(() => {
-    setDeptStartDate(sundayWeekStart(weekEnding));
+    setDeptStartDate(addDaysIso(sundayWeekStart(weekEnding), 1));
     setDeptEndDate(weekEnding);
   }, [weekEnding]);
 
@@ -150,7 +157,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             <span className="nac-status-pill">Read-Only</span>
           </p>
           <p className="nac-p1-muted">
-            Sunday–Saturday management week stays intact. Departmental workbooks can use a separate date range.
+            Previous completed Sunday–Saturday management week is selected automatically. Departmental BOH and Bar workbooks default to Monday–Saturday.
           </p>
         </div>
         <div className="nac-p1-controls">
@@ -205,9 +212,13 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
         <>
           <div className="nac-p1-actions nac-p1-actions--primary">
             <button type="button" className="nac-pc-btn" onClick={exportBoth} data-testid="generate-both-workbooks">
-              Generate Both Workbooks (BOH + Bar)
+              Generate BOH (6-sheet) and Bar (5-sheet) workbooks
             </button>
           </div>
+          <p className="nac-p1-muted">
+            Completeness: {week?.coverage?.label || UNAVAILABLE_LABEL}
+            {managementSnapshot.exceptions?.length ? " · " + managementSnapshot.exceptions.length + " exceptions" : " · No management exceptions recorded"}
+          </p>
           <div className="nac-p1-actions">
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={() => setPrintJob(weeklyManagementPrintJob(managementSnapshot))}>Print / PDF Weekly Management</button>
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportWeekly}>Export Excel (.xlsx)</button>
@@ -277,8 +288,11 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
               </p>
             ) : null}
             <DataStateBadge state={departmentalSnapshot.stock.source === "v3_wastage_workbook" ? "live" : "stale"} lastUpdated="2026-09-30" />
-            <p className="nac-p1-muted">Drive Sync: Reconnect Required. You can still load a read-only workbook.</p>
+            <p className="nac-p1-muted">
+              Google Drive: {syncState.label}{syncState.reason ? " · " + syncState.reason : ""}. You can still load a read-only workbook.
+            </p>
             <DriveReconnectButton />
+            <DataSourceCoverageSummary branchId={branch} compact coverage={coverage} />
             <div className="nac-v3-dropzone">
               <label className="nac-file-picker">
                 <span className="nac-pc-btn nac-pc-btn--secondary">Load v3 Operational Wastage Workbook (read-only)</span>

@@ -7,7 +7,172 @@
 const RIYADH = "Asia/Riyadh";
 const SCHEDULER_STALE_MS = 26 * 60 * 60 * 1000;
 const SOURCE_STALE_MS = 36 * 60 * 60 * 1000;
+const SYNC_STALE_MS = 15 * 60 * 1000;
 const PRIORITY_REPORTS = new Set(["cash_up", "daily_logbook"]);
+
+export const DRIVE_SYNC_STATES = Object.freeze({
+  CONNECTING: "Connecting",
+  CONNECTED: "Connected",
+  SYNCHRONIZING: "Synchronizing",
+  UP_TO_DATE: "Up to Date",
+  SYNC_FAILED: "Sync Failed",
+});
+
+function timestampMs(value) {
+  if (!value) return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
+function runTimestamp(run) {
+  return run?.updated_at || run?.finished_at || run?.started_at || run?.created_at || null;
+}
+
+function isReconnectFailure(connection) {
+  const status = String(connection?.status || "");
+  const lastError = String(connection?.last_error || "");
+  return Boolean(
+    connection?.reconnect_required
+    || status === "reconnect_required"
+    || /invalid_grant|revoked/i.test(lastError),
+  );
+}
+
+/**
+ * Single Drive connection/ingestion selector used by vault, reports, overview,
+ * coverage, settings, and reconnect controls.
+ */
+export function deriveDriveSyncState({
+  loading = false,
+  connecting = false,
+  connection = null,
+  latestRun = null,
+  publication = null,
+  expectedPublicationDate = null,
+  now = new Date(),
+} = {}) {
+  const clock = now instanceof Date ? now : new Date(now);
+  if (loading || connecting) {
+    return {
+      state: DRIVE_SYNC_STATES.CONNECTING,
+      label: DRIVE_SYNC_STATES.CONNECTING,
+      reason: null,
+      connected: false,
+      reconnectRequired: false,
+    };
+  }
+
+  if (!connection) {
+    return {
+      state: DRIVE_SYNC_STATES.SYNC_FAILED,
+      label: DRIVE_SYNC_STATES.SYNC_FAILED,
+      reason: "Reconnect required",
+      connected: false,
+      reconnectRequired: true,
+    };
+  }
+
+  if (isReconnectFailure(connection)) {
+    return {
+      state: DRIVE_SYNC_STATES.SYNC_FAILED,
+      label: DRIVE_SYNC_STATES.SYNC_FAILED,
+      reason: "Reconnect required",
+      connected: false,
+      reconnectRequired: true,
+    };
+  }
+
+  const status = String(connection.status || "");
+  const lastError = connection.last_error == null ? "" : String(connection.last_error);
+  const active = status === "active" && lastError === "";
+  if (!active) {
+    return {
+      state: DRIVE_SYNC_STATES.SYNC_FAILED,
+      label: DRIVE_SYNC_STATES.SYNC_FAILED,
+      reason: lastError ? "Folder sync failed" : "Reconnect required",
+      connected: false,
+      reconnectRequired: true,
+    };
+  }
+
+  const connectionUpdated = timestampMs(connection.updated_at);
+  const runCreated = timestampMs(latestRun?.created_at);
+  const freshlyReconnected = Boolean(connectionUpdated && runCreated && connectionUpdated > runCreated);
+  const runStatus = String(latestRun?.status || "");
+  const runUpdated = timestampMs(runTimestamp(latestRun));
+  const runAge = runUpdated == null ? null : clock.getTime() - runUpdated;
+  const runInFlight = runStatus === "running" || runStatus === "queued";
+
+  if (runInFlight && runAge != null && runAge <= SYNC_STALE_MS) {
+    return {
+      state: DRIVE_SYNC_STATES.SYNCHRONIZING,
+      label: DRIVE_SYNC_STATES.SYNCHRONIZING,
+      reason: null,
+      connected: true,
+      reconnectRequired: false,
+    };
+  }
+
+  if (runInFlight && (runAge == null || runAge > SYNC_STALE_MS) && !freshlyReconnected) {
+    return {
+      state: DRIVE_SYNC_STATES.SYNC_FAILED,
+      label: DRIVE_SYNC_STATES.SYNC_FAILED,
+      reason: "Folder sync failed",
+      connected: true,
+      reconnectRequired: false,
+    };
+  }
+
+  const postReconnectFailure = Boolean(
+    latestRun
+    && !freshlyReconnected
+    && (
+      runStatus === "failed"
+      || latestRun.runtime_stage === "token_refresh_failed"
+      || latestRun.runtime_stage === "timed_out"
+    ),
+  );
+  if (postReconnectFailure) {
+    const reconnect = latestRun.runtime_stage === "token_refresh_failed";
+    return {
+      state: DRIVE_SYNC_STATES.SYNC_FAILED,
+      label: DRIVE_SYNC_STATES.SYNC_FAILED,
+      reason: reconnect ? "Reconnect required" : "Folder sync failed",
+      connected: !reconnect,
+      reconnectRequired: reconnect,
+    };
+  }
+
+  const publishedThrough = publication?.cashUpPeriodEnd || publication?.period_end || null;
+  const publicationCurrent = Boolean(
+    publishedThrough
+    && expectedPublicationDate
+    && publishedThrough >= expectedPublicationDate,
+  );
+  const postReconnectSuccess = Boolean(
+    latestRun
+    && !freshlyReconnected
+    && (runStatus === "completed" || runStatus === "success" || runStatus === "partial"),
+  );
+
+  if (postReconnectSuccess && publicationCurrent) {
+    return {
+      state: DRIVE_SYNC_STATES.UP_TO_DATE,
+      label: DRIVE_SYNC_STATES.UP_TO_DATE,
+      reason: null,
+      connected: true,
+      reconnectRequired: false,
+    };
+  }
+
+  return {
+    state: DRIVE_SYNC_STATES.CONNECTED,
+    label: DRIVE_SYNC_STATES.CONNECTED,
+    reason: freshlyReconnected ? "Awaiting first post-reconnect sync" : null,
+    connected: true,
+    reconnectRequired: false,
+  };
+}
 
 export { summarizeMonthlyLogbookRun } from "./parsers/parseMonthlyLogbookWorkbook";
 
@@ -73,17 +238,13 @@ export function assessDriveIngestionHealth({
           : "No Drive ingest attempt is recorded.",
       };
 
-  const status = String(connection?.status || "");
-  const lastError = String(connection?.last_error || "");
-  const authorizationExpired = Boolean(
-    connection
-    && (
-      connection.reconnect_required
-      || status === "reconnect_required"
-      || /reconnect|invalid_grant|token_refresh|revoked/i.test(lastError)
-      || latestRun?.runtime_stage === "token_refresh_failed"
-    ),
-  );
+  const syncState = deriveDriveSyncState({
+    connection,
+    latestRun,
+    publication,
+    expectedPublicationDate,
+    now: clock,
+  });
 
   let driveConnection;
   if (!connection) {
@@ -92,23 +253,23 @@ export function assessDriveIngestionHealth({
       label: "Not connected",
       detail: "Google Drive is not connected.",
     };
-  } else if (authorizationExpired) {
+  } else if (syncState.reconnectRequired) {
     driveConnection = {
       state: "AUTHORIZATION_EXPIRED",
       label: "Authorization expired",
       detail: "Google rejected the refresh token. Reconnect is required. Ingestion cannot list or download workbooks until then.",
     };
-  } else if (status === "active") {
+  } else if (syncState.connected) {
     driveConnection = {
       state: "CONNECTED",
-      label: "Connected",
-      detail: "Google Drive refresh token is accepted.",
+      label: syncState.label,
+      detail: syncState.reason || "Google Drive refresh token is accepted.",
     };
   } else {
     driveConnection = {
       state: "DEGRADED",
       label: "Degraded",
-      detail: lastError || "Drive connection is not active.",
+      detail: syncState.reason || "Drive connection is not active.",
     };
   }
 

@@ -21,6 +21,7 @@ import {
 } from "./inventoryShared";
 import "./invoice-intake.css";
 import "./foodBibleEditorUx.css";
+import "../dashboard/theme/enterpriseDesignSystem.css";
 import NacActionPresenter from "../dashboard/components/NacActionPresenter";
 
 export default function InventoryApp({ embedded = false }) {
@@ -64,6 +65,9 @@ export default function InventoryApp({ embedded = false }) {
           <p className="inv-kicker">NAC Hospitality OS</p>
           <h1>Inventory</h1>
           <p>Review supplier invoices, manage ingredients, document the Food Bible, and inspect inventory truth for this branch. Live stock remains inactive and read-only; VERIFY test rows stay excluded from KPIs.</p>
+          <p className="nac-ent-banner" data-testid="inventory-truth-banner">
+            Verified invoices, counts, and movements stay separate from theoretical consumption. Live stock deductions are inactive / off.
+          </p>
           <nav className="inv-tabs" aria-label="Inventory sections">
             {INVENTORY_TABS.map((tab) => (
               <button

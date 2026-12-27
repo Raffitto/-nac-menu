@@ -31,6 +31,7 @@ import {
 import {
   classifyTouchRelease,
   pointerMovedBeyond,
+  touchMovedOrScrolled,
   TOUCH_SELECT_HOLD_MS,
 } from "./menuInteraction/touchSelectGesture";
 
@@ -109,13 +110,13 @@ function useTouchSelectHandlers({
     },
     onPointerMove: (event) => {
       if (!startRef.current) return;
-      if (pointerMovedBeyond(startRef.current, pointFromEvent(event))) {
+      if (touchMovedOrScrolled(startRef.current, pointFromEvent(event))) {
         movedRef.current = true;
         clearTimer();
       }
     },
     onPointerUp: (event) => {
-      if (startRef.current && pointerMovedBeyond(startRef.current, pointFromEvent(event))) {
+      if (startRef.current && touchMovedOrScrolled(startRef.current, pointFromEvent(event))) {
         movedRef.current = true;
       }
       clearTimer();

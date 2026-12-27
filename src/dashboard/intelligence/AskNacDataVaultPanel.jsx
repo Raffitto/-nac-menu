@@ -71,6 +71,7 @@ import {
 } from "../../intelligence/askNac/vault/vaultConstants";
 import {
   assessDriveIngestionHealth,
+  deriveDriveSyncState,
   folderSyncLabel,
 } from "../../intelligence/askNac/vault/driveIngestionHealth";
 import {
@@ -143,6 +144,8 @@ function resolveDriveHealth({ connection, ingestStats, runActive, folders, lates
     publication,
     cronJobConfigured: true,
   });
+  const syncState = deriveDriveSyncState({ connection, latestRun, publication });
+  health.driveSyncState = syncState;
   if (runActive) {
     return {
       key: "SYNCING",
@@ -151,16 +154,6 @@ function resolveDriveHealth({ connection, ingestStats, runActive, folders, lates
       note: null,
       health,
     };
-  }
-  const stage = String(ingestStats?.runtimeStage || "");
-  if (stage === "token_refresh_failed" && health.driveConnection.state === "CONNECTED") {
-    health.driveConnection = {
-      state: "AUTHORIZATION_EXPIRED",
-      label: "Authorization expired",
-      detail: "The latest Drive run failed during token refresh.",
-    };
-    health.pipelineHealthy = false;
-    health.primaryIssue = "CONNECTION_REQUIRED";
   }
   if (health.primaryIssue === "CONNECTION_REQUIRED") {
     return {

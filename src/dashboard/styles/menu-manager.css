@@ -660,7 +660,7 @@
   position: relative;
   overflow: hidden;
   backdrop-filter: none;
-  touch-action: manipulation;
+  touch-action: pan-y;
 }
 
 .mm-item-card--sortable {
@@ -689,7 +689,7 @@
 }
 
 .mm-item-card {
-  touch-action: manipulation;
+  touch-action: pan-y;
 }
 
 .mm-item-drag-handle,

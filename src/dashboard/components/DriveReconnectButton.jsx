@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { startDriveOAuth } from "../../lib/askNacVaultApi";
 import { markDriveOAuthPending } from "../../lib/driveOAuthCallback";
+import { useDriveSyncState } from "../hooks/useDriveSyncState";
 
 function driveOAuthReturnView(fallback = "overview") {
   try {
@@ -13,6 +14,7 @@ function driveOAuthReturnView(fallback = "overview") {
 
 export default function DriveReconnectButton({ label = "Reconnect Google Drive" }) {
   const [status, setStatus] = useState("");
+  const { syncState } = useDriveSyncState({ enabled: true });
 
   async function onReconnect() {
     setStatus("Opening Google Drive reconnect…");
@@ -40,7 +42,9 @@ export default function DriveReconnectButton({ label = "Reconnect Google Drive" 
       <button type="button" className="nac-pc-btn" onClick={onReconnect} data-testid="drive-reconnect-btn">
         {label}
       </button>
-      {status ? <span className="nac-p1-muted">{status}</span> : null}
+      {status ? <span className="nac-p1-muted">{status}</span> : (
+        <span className="nac-p1-muted" data-testid="drive-reconnect-state">{syncState.label}</span>
+      )}
     </span>
   );
 }

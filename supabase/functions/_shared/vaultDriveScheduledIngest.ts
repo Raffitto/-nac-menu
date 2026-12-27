@@ -17,7 +17,7 @@ export const SCHEDULED_INGEST_BUDGET_MS = 50_000;
 export const SCHEDULED_BUDGET_RESERVE_MS = 3_000;
 /** One process loop per folder keeps the worker under the Edge timeout; remaining files continue next night. */
 export const SCHEDULED_MAX_LOOP_ATTEMPTS = 1;
-export const SCHEDULED_MAX_FILES_DEFAULT = 25;
+export const SCHEDULED_MAX_FILES_DEFAULT = 5;
 export const SCHEDULED_STUCK_RUN_MINUTES = 15;
 /** Nightly job only guarantees these registered report types (folder IDs stay authoritative). */
 export const SCHEDULED_PRIORITY_REPORT_TYPES = ["cash_up", "daily_logbook", "google_review_tracking"] as const;
@@ -126,7 +126,7 @@ export function resolveScheduledIngestLimits(options: ScheduledIngestOptions = {
   const maxFilesPerRun = Number(options.maxFilesPerRun ?? options.maxFilesToProcess)
     || Number(Deno.env.get("DRIVE_SCHEDULED_MAX_FILES_TO_PROCESS"))
     || SCHEDULED_MAX_FILES_DEFAULT;
-  const maxFolders = Number(options.maxFolders) > 0 ? Number(options.maxFolders) : null;
+  const maxFolders = Number(options.maxFolders) > 0 ? Number(options.maxFolders) : 1;
   const reportTypes = Array.isArray(options.reportTypes) && options.reportTypes.length
     ? options.reportTypes
     : [...SCHEDULED_PRIORITY_REPORT_TYPES];

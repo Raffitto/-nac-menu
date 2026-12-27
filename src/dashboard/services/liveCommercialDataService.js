@@ -821,8 +821,40 @@ export async function fetchLiveCommercialSnapshot({
     };
   }
 
+  const driveSyncPromise = (async () => {
+    let driveSync = { connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL };
+    try {
+      if (typeof supabaseClient.auth?.getSession === "function") {
+        const sessionRes = await supabaseClient.auth.getSession();
+        const session = sessionRes?.data?.session || null;
+        if (session) {
+          const status = await fetchDriveSyncStatus(supabaseClient, session);
+          const connectionStatus = String(status?.connection?.status || status?.status || "");
+          const reconnectRequired =
+            connectionStatus === "reconnect_required" ||
+            Boolean(status?.connection?.reconnect_required) ||
+            /invalid_grant|revoked/i.test(String(status?.connection?.last_error || status?.error || ""));
+          driveSync = {
+            connected: Boolean(status?.connected) && !reconnectRequired,
+            reconnectRequired,
+            label: reconnectRequired
+              ? "Drive Sync: Reconnect Required"
+              : status?.connected
+                ? "Drive Sync: Connected"
+                : UNAVAILABLE_LABEL,
+            connection: status?.connection || null,
+            latestRun: status?.latestRun || status?.latest_run || null,
+          };
+        }
+      }
+    } catch {
+      driveSync = { connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL };
+    }
+    return driveSync;
+  })();
+
   // First check freshness & sync state so our date window anchors to actual latest POS data
-  const [freshnessRes, syncStateRes] = await Promise.all([
+  const [freshnessRes, syncStateRes, driveSync] = await Promise.all([
     safeQuery("commerce_dataset_freshness", () =>
       supabaseClient
         .from("commerce_dataset_freshness")
@@ -835,6 +867,7 @@ export async function fetchLiveCommercialSnapshot({
         .select("report_type,branch_id,last_success_date,updated_at")
         .eq("branch_id", branch),
     ),
+    driveSyncPromise,
   ]);
 
   const freshnessRows = Array.isArray(freshnessRes.data) ? freshnessRes.data : [];
@@ -940,33 +973,6 @@ export async function fetchLiveCommercialSnapshot({
     rating: toFiniteNumber(snapshotRows[0]?.rating),
     reviewCount: toFiniteNumber(snapshotRows[0]?.review_count),
   };
-
-  let driveSync = { connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL };
-  try {
-    if (typeof supabaseClient.auth?.getSession === "function") {
-      const sessionRes = await supabaseClient.auth.getSession();
-      const session = sessionRes?.data?.session || null;
-      if (session) {
-        const status = await fetchDriveSyncStatus(supabaseClient, session);
-        const connectionStatus = String(status?.connection?.status || status?.status || "");
-        const reconnectRequired =
-          connectionStatus === "reconnect_required" ||
-          Boolean(status?.connection?.reconnect_required) ||
-          /reconnect/i.test(String(status?.connection?.last_error || status?.error || ""));
-        driveSync = {
-          connected: Boolean(status?.connected) && !reconnectRequired,
-          reconnectRequired,
-          label: reconnectRequired
-            ? "Drive Sync: Reconnect Required"
-            : status?.connected
-              ? "Drive Sync: Connected"
-              : UNAVAILABLE_LABEL,
-        };
-      }
-    }
-  } catch {
-    driveSync = { connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL };
-  }
 
   const latestSnapshot = snapshotsRes.ok && Array.isArray(snapshotsRes.data) ? snapshotsRes.data[0] : null;
   const sessionMix = latestSnapshot

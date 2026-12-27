@@ -75,8 +75,10 @@ import { filterDisplayInsights } from "../lib/operationalMetricsIntegrity";
 import { generateOperationalDashboardInsights } from "./utils/operationalInsightsIntegrity";
 import { markBoot } from "../lib/bootTelemetry";
 import { recordViewPerf } from "../lib/viewPerf";
+import { NAC_ADMIN_NAVIGATE_EVENT } from "./lib/adminNavigate";
 import "./styles/admin-dashboard.css";
 import "./styles/platform-os.css";
+import "./theme/enterpriseDesignSystem.css";
 import "./styles/settings-view.css";
 import "../staff.css";
 
@@ -257,6 +259,15 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   const rbac = useRbac();
 
   useEffect(() => {
+    if (!driveOAuthBanner || driveOAuthBanner.kind !== "success") return undefined;
+    const timer = window.setTimeout(() => {
+      driveOAuthSessionBanner = null;
+      setDriveOAuthBanner(null);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [driveOAuthBanner]);
+
+  useEffect(() => {
     if (!session?.access_token || typeof window === "undefined") return undefined;
 
     const pathname = window.location.pathname;
@@ -418,6 +429,15 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   useEffect(() => {
     syncAdminViewLocation(adminView);
   }, [adminView]);
+
+  useEffect(() => {
+    const onNavigate = (event) => {
+      const viewId = event?.detail?.viewId;
+      if (viewId && canAccessNav(viewId)) setAdminView(viewId);
+    };
+    window.addEventListener(NAC_ADMIN_NAVIGATE_EVENT, onNavigate);
+    return () => window.removeEventListener(NAC_ADMIN_NAVIGATE_EVENT, onNavigate);
+  }, [canAccessNav, setAdminView]);
 
   const configured = isSupabaseConfigured();
 
@@ -629,37 +649,6 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     >
       <RbacBranchConstraint activeView={adminView} />
       {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — this build cannot write to production.</p>}
-      {driveOAuthBanner ? (
-        <div
-          className="nac-drive-oauth-banner"
-          role="status"
-          data-testid="drive-oauth-banner"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            margin: "12px 16px 0",
-            padding: "10px 14px",
-            borderRadius: 10,
-            border: "1px solid rgba(255,255,255,0.12)",
-            background: driveOAuthBanner.kind === "success" ? "rgba(46, 125, 80, 0.18)" : "rgba(160, 64, 64, 0.18)",
-            color: "#f9f9f7",
-          }}
-        >
-          <span>{driveOAuthBanner.message}</span>
-          <button
-            type="button"
-            className="nac-pc-btn nac-pc-btn--secondary"
-            onClick={() => {
-              driveOAuthSessionBanner = null;
-              setDriveOAuthBanner(null);
-            }}
-          >
-            Dismiss
-          </button>
-        </div>
-      ) : null}
       {isMobileIntelligence ? (
         <nav className="nac-mobile-staff" aria-label="Staff shortcuts">
           <select aria-label="Go to workspace" value={adminView} onChange={(event) => setAdminView(event.target.value)}>
@@ -1047,6 +1036,25 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
         ) : null}
       </main>
     </motion.div>
+      {driveOAuthBanner ? (
+        <div
+          className="nac-drive-oauth-banner"
+          role="status"
+          data-testid="drive-oauth-banner"
+        >
+          <span>{driveOAuthBanner.message}</span>
+          <button
+            type="button"
+            className="nac-drive-oauth-banner__dismiss"
+            onClick={() => {
+              driveOAuthSessionBanner = null;
+              setDriveOAuthBanner(null);
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
     </ActiveViewProvider>
     </MotionConfig>
   );
