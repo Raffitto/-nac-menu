@@ -4,6 +4,7 @@
  */
 
 import { supabase } from "./supabase";
+import { hasPendingDriveOAuth, isDriveOAuthCallback } from "./driveOAuthCallback";
 
 const DEFAULT_LOCAL_RESET = "http://localhost:3000/reset-password";
 
@@ -53,17 +54,42 @@ function paramsFrom(raw) {
   return new URLSearchParams(trimmed);
 }
 
+function emptyRecoveryCallback() {
+  return {
+    type: "",
+    code: "",
+    tokenHash: "",
+    accessToken: "",
+    refreshToken: "",
+    error: "",
+    errorCode: "",
+    description: "",
+    isRecovery: false,
+    expired: false,
+  };
+}
+
+function normalizeRecoveryPathname(pathname) {
+  return String(pathname || "").replace(/\/$/, "") || "";
+}
+
 /** Detect a Supabase recovery callback without treating an ordinary login as recovery. */
-export function readRecoveryCallback({ search = "", hash = "" } = {}) {
+export function readRecoveryCallback({ pathname = "", search = "", hash = "" } = {}) {
+  if (isDriveOAuthCallback({ pathname, search, hasPending: hasPendingDriveOAuth() })) {
+    return emptyRecoveryCallback();
+  }
+
   const query = paramsFrom(search);
   const fragment = paramsFrom(hash);
   const type = String(query.get("type") || fragment.get("type") || "").toLowerCase();
   const errorCode = String(query.get("error_code") || fragment.get("error_code") || "").toLowerCase();
   const error = String(query.get("error") || fragment.get("error") || "").toLowerCase();
   const description = query.get("error_description") || fragment.get("error_description") || "";
+  const onResetPath = normalizeRecoveryPathname(pathname) === "/reset-password";
+  const code = query.get("code") || "";
   return {
     type,
-    code: query.get("code") || "",
+    code,
     tokenHash: query.get("token_hash") || fragment.get("token_hash") || "",
     accessToken: fragment.get("access_token") || "",
     refreshToken: fragment.get("refresh_token") || "",
@@ -71,10 +97,10 @@ export function readRecoveryCallback({ search = "", hash = "" } = {}) {
     errorCode,
     description,
     isRecovery: type === "recovery"
-      || Boolean(query.get("code"))
+      || (Boolean(code) && (onResetPath || type === "recovery"))
       || (Boolean(query.get("token_hash") || fragment.get("token_hash")) && type === "recovery")
       || errorCode === "otp_expired",
-    expired: errorCode === "otp_expired" || error === "access_denied",
+    expired: errorCode === "otp_expired" || (onResetPath && error === "access_denied"),
   };
 }
 
@@ -109,6 +135,7 @@ export async function hydrateRecoverySession(supabase) {
 
   try {
     const callback = readRecoveryCallback({
+      pathname: window.location.pathname,
       search: window.location.search,
       hash: window.location.hash,
     });

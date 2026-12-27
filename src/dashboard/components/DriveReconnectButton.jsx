@@ -1,6 +1,15 @@
 import React, { useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { startDriveOAuth } from "../../lib/askNacVaultApi";
+import { markDriveOAuthPending } from "../../lib/driveOAuthCallback";
+
+function driveOAuthReturnView(fallback = "overview") {
+  try {
+    return new URLSearchParams(window.location.search).get("view") || fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 export default function DriveReconnectButton({ label = "Reconnect Google Drive" }) {
   const [status, setStatus] = useState("");
@@ -19,6 +28,7 @@ export default function DriveReconnectButton({ label = "Reconnect Google Drive" 
         setStatus(result.error || "Drive reconnect is unavailable.");
         return;
       }
+      markDriveOAuthPending({ returnView: driveOAuthReturnView("overview") });
       window.location.href = result.authorizeUrl;
     } catch {
       setStatus("Drive reconnect is unavailable.");

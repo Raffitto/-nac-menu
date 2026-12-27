@@ -100,12 +100,58 @@ describe("password recovery hardening", () => {
 });
 
 describe("password recovery callbacks", () => {
+  afterEach(() => {
+    window.sessionStorage.clear();
+  });
+
   test("recognizes the PKCE code, hash recovery, token hash, and expired link", () => {
-    expect(readRecoveryCallback({ search: "?code=abc" }).isRecovery).toBe(true);
+    expect(readRecoveryCallback({ pathname: "/reset-password", search: "?code=abc" }).isRecovery).toBe(true);
     expect(readRecoveryCallback({ hash: "#access_token=a&refresh_token=b&type=recovery" }).type).toBe("recovery");
     expect(readRecoveryCallback({ search: "?token_hash=abc&type=recovery" }).tokenHash).toBe("abc");
-    expect(readRecoveryCallback({ search: "?error=access_denied&error_code=otp_expired" }).expired).toBe(true);
+    expect(readRecoveryCallback({ pathname: "/reset-password", search: "?error=access_denied&error_code=otp_expired" }).expired).toBe(true);
     expect(readRecoveryCallback({ search: "" }).isRecovery).toBe(false);
+  });
+
+  test("Google Drive OAuth callback on / is not password recovery", () => {
+    const callback = readRecoveryCallback({
+      pathname: "/",
+      search: "?state=raffiazarian2%40gmail.com&code=4/0AeanS0example&scope=https://www.googleapis.com/auth/drive.readonly",
+    });
+    expect(callback.isRecovery).toBe(false);
+    expect(callback.expired).toBe(false);
+    expect(callback.code).toBe("");
+  });
+
+  test("cancelled Drive OAuth on / is not an expired recovery link", () => {
+    const callback = readRecoveryCallback({
+      pathname: "/",
+      search: "?error=access_denied&state=raffiazarian2%40gmail.com",
+    });
+    expect(callback.isRecovery).toBe(false);
+    expect(callback.expired).toBe(false);
+  });
+
+  test("bare access_denied on / is not an expired recovery link", () => {
+    const callback = readRecoveryCallback({
+      pathname: "/",
+      search: "?error=access_denied",
+    });
+    expect(callback.isRecovery).toBe(false);
+    expect(callback.expired).toBe(false);
+  });
+
+  test("genuine Supabase recovery callbacks remain recovery", () => {
+    expect(readRecoveryCallback({ pathname: "/reset-password", search: "?code=abc" }).isRecovery).toBe(true);
+    expect(
+      readRecoveryCallback({
+        pathname: "/reset-password",
+        search: "?error=access_denied&error_code=otp_expired",
+      }),
+    ).toEqual(expect.objectContaining({ isRecovery: true, expired: true }));
+    expect(readRecoveryCallback({ search: "?token_hash=abc&type=recovery" }).isRecovery).toBe(true);
+    expect(
+      readRecoveryCallback({ hash: "#access_token=a&refresh_token=b&type=recovery" }).isRecovery,
+    ).toBe(true);
   });
 });
 

@@ -386,6 +386,14 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
     enabled,
   });
 
+  useEffect(() => {
+    const onDriveOAuthComplete = () => {
+      reload();
+    };
+    window.addEventListener("nac:drive-oauth-complete", onDriveOAuthComplete);
+    return () => window.removeEventListener("nac:drive-oauth-complete", onDriveOAuthComplete);
+  }, [reload]);
+
   const openEvidence = (tabId) => {
     setEvidenceTab(tabId);
     setEvidenceOpen(true);

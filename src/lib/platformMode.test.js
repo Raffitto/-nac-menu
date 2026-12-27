@@ -75,9 +75,9 @@ describe("resolveRootAppKind routing", () => {
     expect(resolveRootAppKind({ pathname: "/", platformMode: "admin" })).toBe("admin");
   });
 
-  test("a recovery code on the site root opens the reset form, not the dashboard", () => {
+  test("a recovery code on the reset page opens the reset form, not the dashboard", () => {
     expect(resolveRootAppKind({
-      pathname: "/",
+      pathname: "/reset-password",
       search: "?code=recovery-code",
       platformMode: "admin",
     })).toBe("reset-password");
@@ -86,7 +86,25 @@ describe("resolveRootAppKind routing", () => {
       search: "?error=access_denied&error_code=otp_expired",
       platformMode: "admin",
     })).toBe("reset-password");
+    expect(resolveRootAppKind({
+      pathname: "/",
+      search: "?code=recovery-code&type=recovery",
+      platformMode: "admin",
+    })).toBe("reset-password");
     expect(resolveRootAppKind({ pathname: "/", platformMode: "admin" })).toBe("admin");
+  });
+
+  test("Google Drive OAuth callback on / stays on the admin dashboard", () => {
+    expect(resolveRootAppKind({
+      pathname: "/",
+      search: "?state=raffiazarian2%40gmail.com&code=4/0AeanS0example&scope=https://www.googleapis.com/auth/drive.readonly",
+      platformMode: "admin",
+    })).toBe("admin");
+    expect(resolveRootAppKind({
+      pathname: "/",
+      search: "?error=access_denied&state=raffiazarian2%40gmail.com",
+      platformMode: "admin",
+    })).toBe("admin");
   });
 
   test("/reset-password stays the reset form in admin and public modes", () => {
