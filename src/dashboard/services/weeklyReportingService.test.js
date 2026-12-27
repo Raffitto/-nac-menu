@@ -7,6 +7,7 @@ import {
   eachIsoDateInclusive,
   fetchWeeklyReportingSnapshot,
   latestCompletedWeekEnding,
+  wastageV3ParsedFromFacts,
   matchedPriorYearDate,
   toHalalas,
   weightedAvgCheckMinor,
@@ -262,7 +263,9 @@ describe("weeklyReportingService", () => {
           gte() { return chain; },
           lte() { return chain; },
           order() { return chain; },
+          is() { return chain; },
           limit() { return Promise.resolve({ data: [], error: null }); },
+          range() { return Promise.resolve({ data: [], error: null }); },
         };
         return chain;
       },
@@ -285,5 +288,98 @@ describe("weeklyReportingService", () => {
     });
     expect(revoked.suppressed).toBe(true);
     expect(assertReportAccess({ profile: gmProfile, branchId: "khobar" }).ok).toBe(true);
+  });
+
+  test("reconstructs synced wastage_v3 facts without inventing rows", () => {
+    const parsed = wastageV3ParsedFromFacts([
+      {
+        dimensions: {
+          pendingExcludedCount: 1,
+          unverifiedBlankStatusCount: 0,
+          record: { date: "2026-12-21", item: "Tomato", qty: 12, department: "BOH", type: "Waste" },
+        },
+      },
+    ]);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.records).toHaveLength(1);
+    expect(parsed.pendingExcludedCount).toBe(1);
+    expect(wastageV3ParsedFromFacts([]).ok).toBe(false);
+  });
+
+  test("pages commerce_orders past the PostgREST 1,000-row cap so December completed and open orders are kept", async () => {
+    const orders = [];
+    for (let i = 0; i < 1200; i += 1) {
+      orders.push({
+        source: "foodics",
+        source_order_id: "old-" + i,
+        source_revision: "1",
+        branch_id: "khobar",
+        business_date: "2026-11-02",
+        covers: 1,
+        discount: 0,
+        net_sales: 10,
+        status: "completed",
+      });
+    }
+    eachIsoDateInclusive("2026-12-20", "2026-12-26").forEach((date) => {
+      orders.push({
+        source: "foodics",
+        source_order_id: date + "-c",
+        source_revision: "1",
+        branch_id: "khobar",
+        business_date: date,
+        covers: 2,
+        discount: 0,
+        net_sales: 115,
+        status: "completed",
+      });
+    });
+    orders.push({
+      source: "foodics",
+      source_order_id: "open-dec-26",
+      source_revision: "1",
+      branch_id: "khobar",
+      business_date: "2026-12-26",
+      covers: 1,
+      discount: 0,
+      net_sales: 50,
+      status: "open",
+    });
+
+    const client = {
+      from(table) {
+        const chain = {
+          select() { return chain; },
+          eq() { return chain; },
+          gte() { return chain; },
+          lte() { return chain; },
+          is() { return chain; },
+          order() { return chain; },
+          limit() { return Promise.resolve({ data: [], error: null }); },
+          range(from, to) {
+            if (table !== "commerce_orders") {
+              return Promise.resolve({ data: [], error: null });
+            }
+            return Promise.resolve({ data: orders.slice(from, to + 1), error: null });
+          },
+        };
+        return chain;
+      },
+      rpc() {
+        return Promise.resolve({ data: null, error: null });
+      },
+    };
+
+    const result = await fetchWeeklyReportingSnapshot({
+      branchId: "khobar",
+      weekEnding: "2026-12-26",
+      profile: gmProfile,
+      client,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.snapshot.commercial.week.coverage.complete).toBe(true);
+    expect(result.snapshot.commercial.week.orders).toBe(7);
+    expect(result.snapshot.commercial.week.openOrders).toBe(1);
+    expect(result.snapshot.commercial.week.netSalesMinor).not.toBeNull();
   });
 });

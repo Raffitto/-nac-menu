@@ -22,6 +22,12 @@ import {
   parseWeeklyDashboardFromXlsxBuffer,
   validateWeeklyDashboardParse,
 } from "./vaultWeeklyDashboardParser.ts";
+import {
+  attachWastageV3FactContext,
+  parseV3WastageWorkbookFromXlsxBuffer,
+  validateWastageV3Parse,
+  wastageV3Period,
+} from "./vaultWastageV3WorkbookParser.ts";
 import { replaceStructuredFactsForFile } from "./vaultStructuredFactsReplace.ts";
 import {
   classifyDrivePath,
@@ -50,6 +56,7 @@ const PARSEABLE_REPORT_TYPES = new Set([
   "weekly_sales_overview",
   "weekly_dashboard",
   "google_review_tracking",
+  "wastage_v3",
   "pnl",
 ]);
 
@@ -156,7 +163,9 @@ function normalizeFolderMetadata(folder: DriveFolder) {
       ? "weekly_dashboard"
       : /\breview\s+tracking\b/i.test(folderLabel)
         ? "google_review_tracking"
-        : folder.report_type || "other";
+        : /\bwastage[_-]?control[_-]?system[_-]?v3\b|\bwastage_v3\b/i.test(folderLabel)
+          ? "wastage_v3"
+          : folder.report_type || "other";
   const sensitivity = folder.sensitivity || "internal";
   return { branchId, department, reportType, sensitivity };
 }
@@ -946,6 +955,11 @@ function isCashUpSpreadsheet(reportType: string, extension: string) {
   return reportType === "cash_up" && (ext === "xlsx" || ext === "xls");
 }
 
+function isWastageV3Spreadsheet(reportType: string, extension: string) {
+  const ext = String(extension || "").toLowerCase();
+  return reportType === "wastage_v3" && (ext === "xlsx" || ext === "xlsm" || ext === "xls");
+}
+
 async function persistReviewTrackingEntries(
   admin: SupabaseLike,
   {
@@ -1296,6 +1310,43 @@ async function insertStructuredFacts(
         warnings: [],
       };
     }
+  }
+
+  if (isWastageV3Spreadsheet(fileRow.report_type, download?.extension || "")) {
+    if (!download?.buffer) {
+      throw new Error("Wastage v3 spreadsheet parse failed — workbook buffer missing.");
+    }
+    const parsed = await parseV3WastageWorkbookFromXlsxBuffer(download.buffer);
+    if (!validateWastageV3Parse(parsed)) {
+      throw new Error(parsed.error || "Wastage v3 workbook parse failed — existing facts preserved.");
+    }
+    const period = wastageV3Period(parsed.records || []);
+    const rows = attachWastageV3FactContext(parsed, fileRow, versionRowId, email);
+    if (rows.length) {
+      if (!period.periodStart || !period.periodEnd) {
+        throw new Error("Wastage v3 parse produced facts without a dated period — existing facts preserved.");
+      }
+      await persistParsedFacts(admin, {
+        fileRow,
+        versionRowId,
+        email,
+        rows,
+        periodStart: period.periodStart,
+        periodEnd: period.periodEnd,
+        minInserted: rows.length,
+      });
+    }
+    return {
+      factCount: rows.length,
+      stage: "wastage_v3_workbook_parsed",
+      confidence: 0.86,
+      confidenceLevel: "high",
+      publish: rows.length > 0,
+      parser: parsed.parser || "parseV3WastageWorkbookFromXlsxBuffer",
+      periodStart: period.periodStart,
+      periodEnd: period.periodEnd,
+      warnings: parsed.exceptions?.length ? [`${parsed.exceptions.length} v3 classification exceptions`] : [],
+    };
   }
 
   if (isCashUpSpreadsheet(fileRow.report_type, download?.extension || "")) {
@@ -1888,7 +1939,8 @@ async function processOneDriveFile(
       current_file_path: driveFile.relativePath || driveFile.name,
     }, counters);
 
-    const skipTextIndex = isCashUpSpreadsheet(registered.fileRow.report_type, download.extension);
+    const skipTextIndex = isCashUpSpreadsheet(registered.fileRow.report_type, download.extension)
+      || isWastageV3Spreadsheet(registered.fileRow.report_type, download.extension);
     let extracted = { text: "", sections: [] as Array<{ label?: string; text?: string }>, warnings: [] as string[] };
     let chunkCount = 0;
     if (skipTextIndex) {

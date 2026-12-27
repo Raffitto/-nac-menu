@@ -188,7 +188,10 @@ export function financeWeekRevenue(weeklySnapshot) {
 }
 
 export function buildLiveFinanceDraft(weeklySnapshot) {
-  const connectedRevenueMinor = weeklySnapshot?.commercial?.mtd?.netSalesMinor ?? null;
+  const weekRevenue = financeWeekRevenue(weeklySnapshot);
+  const connectedRevenueMinor = weekRevenue.netSalesMinor
+    ?? weeklySnapshot?.commercial?.mtd?.netSalesMinor
+    ?? null;
   const lines = OFFICIAL_NAC_KHOBAR_PNL_LINES.map((def) => ({
     ...def,
     ...emptyAmounts(),
@@ -208,8 +211,8 @@ export function buildLiveFinanceDraft(weeklySnapshot) {
     supplementaryConnectedRevenue: {
       label: "Supplementary Connected Revenue · Ex-VAT Net",
       netSalesMinor: connectedRevenueMinor,
-      grossSalesMinor: weeklySnapshot?.commercial?.mtd?.grossSalesMinor ?? null,
-      vatMinor: weeklySnapshot?.commercial?.mtd?.vatMinor ?? null,
+      grossSalesMinor: weekRevenue.grossSalesMinor ?? weeklySnapshot?.commercial?.mtd?.grossSalesMinor ?? null,
+      vatMinor: weekRevenue.vatMinor ?? weeklySnapshot?.commercial?.mtd?.vatMinor ?? null,
       display: formatMinorSar(connectedRevenueMinor),
       note: "Primary connected revenue is Ex-VAT Net Sales from completed orders (net_sales / 1.15). VAT-inclusive gross and 15% VAT stay in the audit breakdown. Tender splits, Gross Profit, EBITDA, and Net Profit/(Loss) are not inferred from revenue alone.",
     },

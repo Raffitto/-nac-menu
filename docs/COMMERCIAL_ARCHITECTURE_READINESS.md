@@ -10,7 +10,7 @@ Reusable management modules should read identity from `src/config/brandConfig.js
 - Colour tokens (`#30484e`, `#8f7a57`, `#f9f9f7`)
 - Typography (Josefin Sans display, Segoe UI body)
 - Branch labels for Khobar, Laysen Valley, Jeddah, and Hettin
-- Reporting windows: Sunday–Saturday management week, Monday–Saturday departmental workbooks
+- Reporting windows: Sunday–Saturday management week and Sunday–Saturday departmental workbooks
 
 `src/config/brandingConfig.js` and `src/config/companyConfig.js` remain the lower-level NAC defaults. Guest menus keep their existing brand presentation.
 

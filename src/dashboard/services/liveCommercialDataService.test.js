@@ -24,6 +24,8 @@ function createMockSupabase({ handlers = {}, rpcHandler = null } = {}) {
         gte() { return chain; },
         order() { return chain; },
         limit() { return chain; },
+        range() { return chain; },
+        is() { return chain; },
         then(resolve, reject) {
           const fn = handlers[table];
           const res = fn ? fn(state) : { data: [], error: null };
@@ -205,5 +207,72 @@ describe("liveCommercialDataService", () => {
     expect(snap.menuRollup.status).toBe("unavailable");
     expect(snap.menuRollup.qrScans).toBeNull();
     expect(snap.errors.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test("pages commerce_orders beyond 1,000 rows so the latest completed and open orders are not truncated", async () => {
+    const orders = [];
+    for (let i = 0; i < 1100; i += 1) {
+      orders.push({
+        source_order_id: "old-" + i,
+        business_date: "2026-11-20",
+        covers: 1,
+        net_sales: 11.5,
+        discount: 0,
+        tax: 1.5,
+        status: "completed",
+      });
+    }
+    orders.push({
+      source_order_id: "dec-complete",
+      business_date: "2026-12-25",
+      covers: 4,
+      net_sales: 115,
+      discount: 0,
+      tax: 15,
+      status: "completed",
+    });
+    orders.push({
+      source_order_id: "dec-open",
+      business_date: "2026-12-25",
+      covers: 2,
+      net_sales: 80,
+      discount: 0,
+      tax: 0,
+      status: "open",
+    });
+
+    const mockClient = {
+      from(table) {
+        const chain = {
+          select() { return chain; },
+          eq() { return chain; },
+          gte() { return chain; },
+          order() { return chain; },
+          limit() { return chain; },
+          range(from, to) {
+            if (table === "commerce_orders") {
+              return Promise.resolve({ data: orders.slice(from, Math.min(to + 1, from + 1000)), error: null });
+            }
+            return Promise.resolve({ data: [], error: null });
+          },
+          then(resolve, reject) {
+            const data = table === "commerce_dataset_freshness"
+              ? [{ dataset: "orders", branch_id: "khobar", data_through: "2026-12-25", status: "ready" }]
+              : [];
+            return Promise.resolve({ data, error: null }).then(resolve, reject);
+          },
+        };
+        return chain;
+      },
+      rpc() {
+        return Promise.resolve({ data: null, error: null });
+      },
+    };
+
+    const snap = await fetchLiveCommercialSnapshot({ branchId: "khobar", days: 90, supabaseClient: mockClient });
+    expect(snap.orders.status).toBe("live");
+    expect(snap.orders.latestDate).toBe("2026-12-25");
+    expect(snap.orders.orderCount).toBe(1101);
+    expect(snap.orders.openOrders).toBe(1);
   });
 });

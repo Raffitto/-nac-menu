@@ -339,11 +339,15 @@ describe("Drive indexing stall recovery", () => {
 });
 
 describe("scheduled Drive ingestion (Phase 2b timeout-safe)", () => {
-  test("cash_up folders are processed before daily_logbook", () => {
+  test("scheduled folders rotate by least-recently-synced, with cash_up as the priority tiebreaker", () => {
     expect(scheduledIngest).toMatch(/sortScheduledFolders/);
+    expect(scheduledIngest).toMatch(/last_sync_at/);
     expect(scheduledIngest).toMatch(/cash_up: 0/);
     expect(scheduledIngest).toMatch(/daily_logbook: 1/);
+    expect(scheduledIngest).toMatch(/wastage_v3: 2/);
     expect(scheduledIngest).toMatch(/scheduledFolderPriority/);
+    expect(scheduledIngest).toMatch(/scheduledMaxFilesForReportType/);
+    expect(scheduledIngest).toMatch(/daily_logbook: 1/);
   });
 
   test("scheduled ingest supports reportType, maxFolders, and maxFilesPerRun limits", () => {
@@ -353,11 +357,27 @@ describe("scheduled Drive ingestion (Phase 2b timeout-safe)", () => {
     expect(driveFunction).toMatch(/maxFilesPerRun: body\?\.maxFilesPerRun/);
     expect(scheduledIngest).toMatch(/filterScheduledFolders/);
     expect(scheduledIngest).toMatch(/maxFolders \? eligible\.slice\(0, maxFolders\)/);
-    expect(scheduledIngest).toMatch(/maxFilesToProcess: maxFilesPerRun/);
+    expect(scheduledIngest).toMatch(/maxFilesToProcess: scheduledMaxFilesForReportType/);
     expect(scheduledIngest).toMatch(/SCHEDULED_MAX_FILES_DEFAULT = 5/);
     expect(scheduledIngest).toMatch(/SCHEDULED_PRIORITY_REPORT_TYPES/);
     expect(scheduledIngest).toMatch(/cash_up/);
     expect(scheduledIngest).toMatch(/daily_logbook/);
+    expect(scheduledIngest).toMatch(/wastage_v3/);
+  });
+
+  test("wastage_v3 is parseable on Drive sync and Logbook stays capped at one file", () => {
+    expect(driveHelper).toMatch(/"wastage_v3"/);
+    expect(driveHelper).toMatch(/wastage_v3_workbook_parsed/);
+    expect(driveHelper).toMatch(/parseV3WastageWorkbookFromXlsxBuffer/);
+    const rotation = fs.readFileSync(
+      path.join(root, "supabase/migrations/20261227200000_drive_sync_rotation_and_wastage_v3.sql"),
+      "utf8",
+    );
+    expect(rotation).toMatch(/wastage_v3/);
+    expect(rotation).toMatch(/daily_logbook/);
+    expect(rotation).toMatch(/v_max_files := 1/);
+    expect(rotation).toMatch(/nac_scheduled_drive_logbook/);
+    expect(rotation).toMatch(/nac_scheduled_drive_wastage_v3/);
   });
 
   test("scheduled ingest returns partial 200 within strict time budget", () => {

@@ -23,7 +23,8 @@ import {
   isOpenOrder,
   vatMinorFromGrossMinor,
 } from "./canonicalSalesBasis";
-import { mapV3RecordsToJohnSheets } from "./v3WastageWorkbookParser";
+import { mapV3RecordsToJohnSheets, parseV3WastageWorkbook } from "./v3WastageWorkbookParser";
+import { fetchAllPagedRows } from "./postgrestPagedQuery";
 
 export const WEEKLY_REPORT_STATUS = "draft_requires_review";
 export const BASIS_STATUS = "proposed_pending_finance_signoff";
@@ -1034,7 +1035,85 @@ export function buildWeeklySnapshotFromSources({
   };
 
   snapshot.departmental = buildDepartmentalPacks(snapshot);
+  snapshot.v3Wastage = sources.v3Wastage?.ok ? sources.v3Wastage : null;
   return freezeSnapshot(snapshot);
+}
+
+const WASTAGE_V3_FACT_SELECT =
+  "id,file_id,branch_id,report_type,metric_key,metric_value,dimensions,period_start,period_end,archived_at";
+const WASTAGE_V3_FILE_SELECT =
+  "id,title,original_filename,storage_bucket,storage_path,primary_branch_id,report_type,status,updated_at";
+
+export function wastageV3ParsedFromFacts(facts = []) {
+  const records = [];
+  let pendingExcludedCount = 0;
+  let unverifiedBlankStatusCount = 0;
+  for (const fact of facts || []) {
+    const dimensions = fact?.dimensions || {};
+    if (dimensions.pendingExcludedCount != null) pendingExcludedCount = Number(dimensions.pendingExcludedCount) || 0;
+    if (dimensions.unverifiedBlankStatusCount != null) {
+      unverifiedBlankStatusCount = Number(dimensions.unverifiedBlankStatusCount) || 0;
+    }
+    if (dimensions.record && typeof dimensions.record === "object") records.push(dimensions.record);
+  }
+  if (!records.length) {
+    return { ok: false, error: "No wastage_v3 facts available.", records: [], exceptions: [] };
+  }
+  return {
+    ok: true,
+    error: null,
+    records,
+    exceptions: [],
+    pendingExcludedCount,
+    unverifiedBlankStatusCount,
+    source: "vault_wastage_v3_facts",
+  };
+}
+
+async function loadLatestWastageV3Dataset(client, branch) {
+  if (!client) return null;
+
+  const factsRes = await fetchAllPagedRows(() =>
+    client
+      .from("ask_nac_structured_facts")
+      .select(WASTAGE_V3_FACT_SELECT)
+      .eq("branch_id", branch)
+      .eq("report_type", "wastage_v3")
+      .is("archived_at", null)
+      .order("period_start", { ascending: true })
+      .order("id", { ascending: true }),
+  );
+  if (!factsRes.error && Array.isArray(factsRes.data) && factsRes.data.length) {
+    const parsed = wastageV3ParsedFromFacts(factsRes.data);
+    if (parsed.ok) return parsed;
+  }
+
+  const filesRes = await safeQuery("ask_nac_files", () =>
+    client
+      .from("ask_nac_files")
+      .select(WASTAGE_V3_FILE_SELECT)
+      .eq("primary_branch_id", branch)
+      .eq("report_type", "wastage_v3")
+      .eq("status", "active")
+      .order("updated_at", { ascending: false })
+      .limit(1),
+  );
+  const file = filesRes.ok && Array.isArray(filesRes.data) ? filesRes.data[0] : null;
+  if (!file?.storage_path || typeof client.storage?.from !== "function") return null;
+
+  try {
+    const bucket = file.storage_bucket || "ask-nac-vault-originals";
+    const downloaded = await client.storage.from(bucket).download(file.storage_path);
+    if (downloaded?.error || !downloaded?.data) return null;
+    const buffer = typeof downloaded.data.arrayBuffer === "function"
+      ? await downloaded.data.arrayBuffer()
+      : downloaded.data;
+    const parsed = await parseV3WastageWorkbook(buffer);
+    if (!parsed?.ok) return null;
+    return { ...parsed, source: "vault_wastage_v3_file", fileId: file.id };
+  } catch {
+    return null;
+  }
 }
 
 export function buildDepartmentalPacks(snapshot) {
@@ -1136,9 +1215,19 @@ export async function fetchWeeklyReportingSnapshot({
     recipesRes,
     ingredientsRes,
     rollupRes,
+    wastageV3,
   ] = await Promise.all([
     safeQuery("commerce_orders", () =>
-      client.from("commerce_orders").select(ORDER_SELECT).eq("branch_id", branch).gte("business_date", rangeStart).lte("business_date", end).order("business_date", { ascending: true }).limit(20000),
+      fetchAllPagedRows(() =>
+        client
+          .from("commerce_orders")
+          .select(ORDER_SELECT)
+          .eq("branch_id", branch)
+          .gte("business_date", rangeStart)
+          .lte("business_date", end)
+          .order("business_date", { ascending: true })
+          .order("source_order_id", { ascending: true }),
+      ),
     ),
     safeQuery("commerce_order_items", () =>
       client.from("commerce_order_items").select(ITEM_SELECT).eq("branch_id", branch).gte("business_date", windows.week.start).lte("business_date", end).limit(20000),
@@ -1173,6 +1262,7 @@ export async function fetchWeeklyReportingSnapshot({
     safeQuery("get_bi_dashboard_from_rollup", () =>
       client.rpc("get_bi_dashboard_from_rollup", { p_branch: branch, p_hours: 24 * 7 }),
     ),
+    loadLatestWastageV3Dataset(client, branch),
   ]);
 
   const after = assertReportAccess({ profile: readProfile(), branchId: branch, exportRequired });
@@ -1202,10 +1292,11 @@ export async function fetchWeeklyReportingSnapshot({
       recipes: recipesRes.ok ? recipesRes.data || [] : null,
       ingredients: ingredientsRes.ok ? ingredientsRes.data || [] : null,
       rollup: rollupRes.ok ? rollupRes.data : null,
+      v3Wastage: wastageV3,
     },
   });
 
-  if (truncated) {
+  if (truncated || ordersRes.data?.truncated) {
     const mutable = JSON.parse(JSON.stringify(snapshot));
     mutable.exceptions.push({ type: "query_truncated", message: "A source query hit its row limit; totals may be incomplete." });
     return { ok: true, snapshot: freezeSnapshot(mutable) };
