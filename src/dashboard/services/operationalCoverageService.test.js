@@ -11,6 +11,7 @@ function createMockSupabase({ handlers = {} } = {}) {
       const chain = {
         select() { return chain; },
         eq() { return chain; },
+        in() { return chain; },
         order() { return chain; },
         limit() { return chain; },
         then(resolve, reject) {
@@ -38,7 +39,7 @@ describe("operationalCoverageService", () => {
     expect(wastageFromMovements(null).value).toBeNull();
     expect(wastageFromMovements([]).value).toBeNull();
     expect(wastageFromMovements([
-      { movement_type: "purchase", total_cost: 12, business_date: "2026-12-20" },
+      { movement_type: "purchase_receipt", total_cost: 12, effective_at: "2026-12-20T10:00:00Z" },
     ], { asOfDate: "2026-12-21" }).value).toBe(0);
   });
 
@@ -67,7 +68,7 @@ describe("operationalCoverageService", () => {
         inventory_recipes: () => ({ data: [{ name: "Big NAC", active: true }], error: null }),
         inventory_ingredients: () => ({ data: [{ canonical_name: "Beef" }], error: null }),
         inventory_movements: () => ({
-          data: [{ movement_type: "waste", total_cost: 20, business_date: "2026-09-30" }],
+          data: [{ movement_type: "wastage", total_cost: 20, effective_at: "2026-09-30T12:00:00Z" }],
           error: null,
         }),
         ask_nac_files: () => ({
@@ -102,5 +103,29 @@ describe("operationalCoverageService", () => {
     const sales = snap.sources.find((row) => row.id === "foodics_sales");
     expect(sales.state).toBe("unavailable");
     expect(sales.coverage).toBe("Unavailable");
+    expect(sales.note).not.toMatch(/permission denied|column|does not exist/i);
+  });
+
+  test("does not query inventory_movements.business_date", async () => {
+    const seen = [];
+    const client = {
+      from(table) {
+        const chain = {
+          select(cols) { seen.push({ table, cols }); return chain; },
+          eq() { return chain; },
+          in() { return chain; },
+          order() { return chain; },
+          limit() { return chain; },
+          then(resolve, reject) {
+            return Promise.resolve({ data: [], count: 0, error: null }).then(resolve, reject);
+          },
+        };
+        return chain;
+      },
+    };
+    await fetchOperationalCoverage({ branchId: "khobar", supabaseClient: client });
+    const movementSelects = seen.filter((row) => row.table === "inventory_movements").map((row) => String(row.cols));
+    expect(movementSelects.join(" ")).not.toMatch(/business_date/);
+    expect(movementSelects.join(" ")).toMatch(/effective_at/);
   });
 });

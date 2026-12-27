@@ -74,6 +74,10 @@ jest.mock("../components/DataSourceCoverageSummary", () => function MockCoverage
   return <div data-testid="data-source-coverage">coverage</div>;
 });
 
+jest.mock("../hooks/useDriveSyncState", () => ({
+  useDriveSyncState: () => ({ syncState: { label: "Connected", reason: null } }),
+}));
+
 jest.mock("../context/RbacContext", () => ({
   useRbacOptional: jest.fn(),
 }));

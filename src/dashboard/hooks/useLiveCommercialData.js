@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchLiveCommercialSnapshot } from "../services/liveCommercialDataService";
+import { cachedDashboardQuery, invalidateDashboardQueryCache } from "../services/dashboardQueryCache";
 
 export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled = true } = {}) {
   const [snapshot, setSnapshot] = useState(null);
@@ -19,7 +20,11 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
       }
       setError(null);
       try {
-        const result = await fetchLiveCommercialSnapshot({ branchId, days });
+        const result = await cachedDashboardQuery(
+          ["commercial", branchId, days],
+          () => fetchLiveCommercialSnapshot({ branchId, days }),
+          { bypass: silent },
+        );
         if (reqId !== reqIdRef.current) return;
         setSnapshot(result);
       } catch (err) {
@@ -39,7 +44,10 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
     load({ silent: false });
   }, [load]);
 
-  const reload = useCallback(() => load({ silent: true }), [load]);
+  const reload = useCallback(() => {
+    invalidateDashboardQueryCache("commercial|" + branchId);
+    return load({ silent: true });
+  }, [load, branchId]);
 
   return {
     snapshot,

@@ -60,7 +60,7 @@ export async function fetchReviewPortalStaff(branchId = DEFAULT_BRANCH, rbacProf
   const branch = hettin ? "hettin" : resolveRbacQueryBranch(rbacProfile, branchId) || DEFAULT_BRANCH;
   const { data, error } = await supabase
     .from("review_portal_staff")
-    .select("*")
+    .select("id,branch_id,employee_name,role,active,url_slug")
     .eq("branch_id", branch.toLowerCase())
     .eq("active", true)
     .order("employee_name");

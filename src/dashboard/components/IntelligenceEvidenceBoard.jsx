@@ -1,5 +1,6 @@
 import React from "react";
 import { useLiveCommercialData } from "../hooks/useLiveCommercialData";
+import { useOperationalCoverage } from "../hooks/useOperationalCoverage";
 import {
   UNAVAILABLE_LABEL,
   formatCountMetric,
@@ -23,6 +24,7 @@ function winnersAndLaggards(items) {
 
 export default function IntelligenceEvidenceBoard({ branchId = "khobar" }) {
   const { snapshot, loading } = useLiveCommercialData({ branchId, days: 14, enabled: true });
+  const { coverage } = useOperationalCoverage({ branchId, enabled: true });
   const menu = winnersAndLaggards(snapshot?.menuEngineering?.topItems);
   const leaders = snapshot?.creatorSales?.leaders || [];
   const rating = snapshot?.googleSnapshots?.rating;
@@ -78,7 +80,7 @@ export default function IntelligenceEvidenceBoard({ branchId = "khobar" }) {
         </button>
       </div>
 
-      <DataSourceCoverageSummary branchId={branchId} compact />
+      <DataSourceCoverageSummary branchId={branchId} compact coverage={coverage} />
     </section>
   );
 }

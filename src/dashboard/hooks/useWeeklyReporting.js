@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWeeklyReportingSnapshot, latestCompletedWeekEnding } from "../services/weeklyReportingService";
+import { cachedDashboardQuery, invalidateDashboardQueryCache } from "../services/dashboardQueryCache";
 
 export function useWeeklyReporting({
   branchId = "khobar",
@@ -15,7 +16,7 @@ export function useWeeklyReporting({
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ bypass = false } = {}) => {
     if (!enabled) return;
     const reqId = ++reqIdRef.current;
     const requestedBranch = branchId;
@@ -23,11 +24,15 @@ export function useWeeklyReporting({
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchWeeklyReportingSnapshot({
-        branchId: requestedBranch,
-        weekEnding: requestedWeek,
-        getProfile: () => profileRef.current,
-      });
+      const result = await cachedDashboardQuery(
+        ["weekly", requestedBranch, requestedWeek],
+        () => fetchWeeklyReportingSnapshot({
+          branchId: requestedBranch,
+          weekEnding: requestedWeek,
+          getProfile: () => profileRef.current,
+        }),
+        { bypass },
+      );
       if (reqId !== reqIdRef.current) return;
       if (result.suppressed) {
         setSnapshot(null);
@@ -53,7 +58,12 @@ export function useWeeklyReporting({
     load();
   }, [load]);
 
-  return { snapshot, loading, error, reload: load, weekEnding: resolvedWeek };
+  const reload = useCallback(() => {
+    invalidateDashboardQueryCache("weekly|" + branchId);
+    return load({ bypass: true });
+  }, [load, branchId]);
+
+  return { snapshot, loading, error, reload, weekEnding: resolvedWeek };
 }
 
 export default useWeeklyReporting;

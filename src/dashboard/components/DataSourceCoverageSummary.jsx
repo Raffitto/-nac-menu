@@ -1,6 +1,7 @@
 import React from "react";
 import DriveReconnectButton from "./DriveReconnectButton";
 import { useOperationalCoverage } from "../hooks/useOperationalCoverage";
+import { useDriveSyncState } from "../hooks/useDriveSyncState";
 
 function stateClass(state) {
   if (state === "fresh") return "is-fresh";
@@ -15,8 +16,18 @@ export default function DataSourceCoverageSummary({
   enabled = true,
   showReconnect = true,
   compact = false,
+  coverage: coverageProp = undefined,
+  loading: loadingProp = undefined,
+  error: errorProp = undefined,
 }) {
-  const { coverage, loading, error } = useOperationalCoverage({ branchId, enabled });
+  const fetched = useOperationalCoverage({
+    branchId,
+    enabled: enabled && coverageProp === undefined,
+  });
+  const coverage = coverageProp !== undefined ? coverageProp : fetched.coverage;
+  const loading = loadingProp !== undefined ? loadingProp : fetched.loading;
+  const error = errorProp !== undefined ? errorProp : fetched.error;
+  const { syncState } = useDriveSyncState({ enabled });
   const summary = coverage?.summary;
 
   return (
@@ -27,10 +38,13 @@ export default function DataSourceCoverageSummary({
         <p className="nac-ent-muted">
           Connected and fresh, stale, partial, unreconciled, and unavailable feeds stay distinct. Missing numbers are never shown as zero.
         </p>
+        <p className="nac-ent-muted" data-testid="drive-sync-state">
+          Google Drive: {syncState.label}{syncState.reason ? " · " + syncState.reason : ""}
+        </p>
       </header>
 
       {loading ? <p className="nac-ent-muted">Checking connected sources…</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? <p role="alert">Coverage could not be loaded.</p> : null}
 
       {summary ? (
         <p className="nac-ent-muted" data-testid="coverage-summary-counts">

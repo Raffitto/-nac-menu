@@ -177,6 +177,16 @@ function emptyAmounts() {
   return { mtdActual: null, mtdBudget: null, ytdActual: null, ytdBudget: null, priorYear: null };
 }
 
+export function financeWeekRevenue(weeklySnapshot) {
+  const week = weeklySnapshot?.commercial?.week || null;
+  return {
+    netSalesMinor: week?.netSalesMinor ?? null,
+    grossSalesMinor: week?.grossSalesMinor ?? null,
+    vatMinor: week?.vatMinor ?? null,
+    discountMinor: week?.discountMinor ?? null,
+  };
+}
+
 export function buildLiveFinanceDraft(weeklySnapshot) {
   const connectedRevenueMinor = weeklySnapshot?.commercial?.mtd?.netSalesMinor ?? null;
   const lines = OFFICIAL_NAC_KHOBAR_PNL_LINES.map((def) => ({

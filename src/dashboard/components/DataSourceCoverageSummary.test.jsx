@@ -20,6 +20,10 @@ jest.mock("./DriveReconnectButton", () => function MockReconnect() {
   return <button type="button">Reconnect Google Drive</button>;
 });
 
+jest.mock("../hooks/useDriveSyncState", () => ({
+  useDriveSyncState: () => ({ syncState: { label: "Connected", reason: null } }),
+}));
+
 describe("DataSourceCoverageSummary", () => {
   test("shows freshness counts and keeps unavailable sources distinct from zero", () => {
     render(<DataSourceCoverageSummary branchId="khobar" />);

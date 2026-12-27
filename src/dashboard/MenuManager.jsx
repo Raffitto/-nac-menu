@@ -1450,7 +1450,7 @@ export default function MenuManager() {
       try {
         const { data: full } = await supabase
           .from("menu_items")
-          .select("*")
+          .select("id,branch_id,name_en,name_ar,desc_en,desc_ar,price,calories,image,section_id,slug,sold_out,featured,new_item,vegetarian,vegan,active,hidden_until,sort_order,available_from,available_until,placement_group_id")
           .eq("id", item.id)
           .eq("branch_id", menuBranch)
           .maybeSingle();

@@ -22,6 +22,10 @@ jest.mock("./DataSourceCoverageSummary", () => function MockCoverage() {
   return <div data-testid="data-source-coverage">coverage</div>;
 });
 
+jest.mock("../hooks/useOperationalCoverage", () => ({
+  useOperationalCoverage: () => ({ coverage: { sources: [] }, loading: false }),
+}));
+
 describe("IntelligenceEvidenceBoard", () => {
   test("renders evidence-backed winners, staff, and review movement", () => {
     render(<IntelligenceEvidenceBoard branchId="khobar" />);

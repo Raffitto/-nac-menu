@@ -7,6 +7,7 @@ import {
   HISTORICAL_VARIANCE_NOTE,
   buildLiveFinanceDraft,
   buildReconciliationPanel,
+  financeWeekRevenue,
   parseHistoricalPnlWorkbook,
 } from "../services/financeCenterService";
 import { formatMinorSar, latestCompletedWeekEnding } from "../services/weeklyReportingService";
@@ -17,6 +18,7 @@ import {
 } from "../services/phase1ExportService";
 import SalesBasisPills from "../components/SalesBasisPills";
 import DataSourceCoverageSummary from "../components/DataSourceCoverageSummary";
+import { useOperationalCoverage } from "../hooks/useOperationalCoverage";
 import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
 import "../theme/enterpriseDesignSystem.css";
@@ -29,6 +31,10 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
   const [printJob, setPrintJob] = useState(null);
   const [validator, setValidator] = useState(null);
   const [validatorError, setValidatorError] = useState("");
+  const { coverage, loading: coverageLoading } = useOperationalCoverage({
+    branchId,
+    enabled: Boolean(rbac?.profile),
+  });
   const { snapshot, loading, error, reload } = useWeeklyReporting({
     branchId,
     weekEnding,
@@ -37,6 +43,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
   });
 
   const financeDraft = useMemo(() => (snapshot ? buildLiveFinanceDraft(snapshot) : null), [snapshot]);
+  const weekRevenue = useMemo(() => financeWeekRevenue(snapshot), [snapshot]);
   const recon = useMemo(() => {
     if (!snapshot) return null;
     return buildReconciliationPanel({
@@ -103,26 +110,26 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
           <div className="nac-ent-kpi-strip" data-testid="finance-metric-strip">
             <article className="nac-ent-kpi">
               <span className="nac-ent-kpi-label">Revenue Ex-VAT</span>
-              <span className="nac-ent-kpi-value">{financeDraft.supplementaryConnectedRevenue.display}</span>
+              <span className={"nac-ent-kpi-value" + (weekRevenue.netSalesMinor == null ? " is-unavailable" : "")}>
+                {weekRevenue.netSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.netSalesMinor)}
+              </span>
             </article>
             <article className="nac-ent-kpi">
               <span className="nac-ent-kpi-label">Gross</span>
-              <span className="nac-ent-kpi-value">
-                {financeDraft.supplementaryConnectedRevenue.grossSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.grossSalesMinor)}
+              <span className={"nac-ent-kpi-value" + (weekRevenue.grossSalesMinor == null ? " is-unavailable" : "")}>
+                {weekRevenue.grossSalesMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.grossSalesMinor)}
               </span>
             </article>
             <article className="nac-ent-kpi">
               <span className="nac-ent-kpi-label">VAT</span>
-              <span className="nac-ent-kpi-value">
-                {financeDraft.supplementaryConnectedRevenue.vatMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(financeDraft.supplementaryConnectedRevenue.vatMinor)}
+              <span className={"nac-ent-kpi-value" + (weekRevenue.vatMinor == null ? " is-unavailable" : "")}>
+                {weekRevenue.vatMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.vatMinor)}
               </span>
             </article>
             <article className="nac-ent-kpi">
               <span className="nac-ent-kpi-label">Discounts</span>
-              <span className="nac-ent-kpi-value">
-                {snapshot?.commercial?.week?.discountMinor == null
-                  ? UNAVAILABLE_LABEL
-                  : formatMinorSar(snapshot.commercial.week.discountMinor)}
+              <span className={"nac-ent-kpi-value" + (weekRevenue.discountMinor == null ? " is-unavailable" : "")}>
+                {weekRevenue.discountMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(weekRevenue.discountMinor)}
               </span>
             </article>
             <article className="nac-ent-kpi">
@@ -243,7 +250,13 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             ) : null}
           </article>
 
-          <DataSourceCoverageSummary branchId={branchId} compact showReconnect={false} />
+          <DataSourceCoverageSummary
+            branchId={branchId}
+            compact
+            showReconnect={false}
+            coverage={coverage}
+            loading={coverageLoading}
+          />
 
           <article className="nac-p1-card nac-p1-section">
             <h2>Historical Income Statement validator</h2>

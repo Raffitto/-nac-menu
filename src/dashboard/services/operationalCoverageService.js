@@ -2,10 +2,12 @@
  * Read-only operational source coverage.
  * Queries existing browser-readable tables. Missing, failed, stale, partial,
  * and unreconciled states stay distinct. Never synthesizes 0 for absent feeds.
+ * Never exposes raw Postgres error strings in management UI.
  */
 
 import { supabase } from "../../lib/supabase";
 import { UNAVAILABLE_LABEL, toFiniteNumber } from "./liveCommercialDataService";
+import { cachedDashboardQuery } from "./dashboardQueryCache";
 
 export const COVERAGE_STATES = Object.freeze({
   FRESH: "fresh",
@@ -16,6 +18,7 @@ export const COVERAGE_STATES = Object.freeze({
 });
 
 const STALE_AFTER_DAYS = 3;
+const SAFE_READ_FAILURE = "Source could not be read.";
 
 function isoDate(value) {
   if (!value) return null;
@@ -63,11 +66,17 @@ async function safeQuery(label, run) {
   try {
     const result = await run();
     if (result?.error) {
-      return { ok: false, label, data: null, error: result.error.message || String(result.error) };
+      return { ok: false, label, data: null, count: null, error: SAFE_READ_FAILURE };
     }
-    return { ok: true, label, data: result?.data ?? null, error: null };
-  } catch (err) {
-    return { ok: false, label, data: null, error: err?.message || String(err) };
+    return {
+      ok: true,
+      label,
+      data: result?.data ?? null,
+      count: Number.isFinite(Number(result?.count)) ? Number(result.count) : null,
+      error: null,
+    };
+  } catch {
+    return { ok: false, label, data: null, count: null, error: SAFE_READ_FAILURE };
   }
 }
 
@@ -80,7 +89,13 @@ function latestFrom(rows, field) {
     .at(-1) || null;
 }
 
-function sourceRow({
+function sliceCount(query) {
+  if (!query?.ok) return null;
+  if (query.count != null) return query.count;
+  return Array.isArray(query.data) ? query.data.length : null;
+}
+
+function sourceFromSlice({
   id,
   domain,
   source,
@@ -92,11 +107,12 @@ function sourceRow({
   countLabel = "records",
 }) {
   const rows = query.ok && Array.isArray(query.data) ? query.data : [];
+  const rowCount = sliceCount(query);
   const latestDate = latestFrom(rows, latestField);
   const classified = classifyCoverage({
     available: query.ok,
     failed: !query.ok,
-    rowCount: query.ok ? rows.length : null,
+    rowCount,
     latestDate,
     asOfDate,
     unreconciled,
@@ -109,10 +125,10 @@ function sourceRow({
     label: classified.label,
     latestDate: latestDate || UNAVAILABLE_LABEL,
     coverage: query.ok
-      ? (rows.length ? rows.length + " " + countLabel : "No rows returned")
+      ? (rowCount ? rowCount + " " + countLabel : "No rows returned")
       : UNAVAILABLE_LABEL,
-    note: query.ok ? note : (query.error || note),
-    rowCount: query.ok ? rows.length : null,
+    note: query.ok ? note : SAFE_READ_FAILURE,
+    rowCount: query.ok ? rowCount : null,
   };
 }
 
@@ -138,7 +154,7 @@ function vaultSource({ id, domain, reportTypes, filesQuery, asOfDate, note }) {
     coverage: filesQuery.ok
       ? (rows.length ? rows.length + " vault files" : "No ingested files")
       : UNAVAILABLE_LABEL,
-    note: filesQuery.ok ? note : (filesQuery.error || note),
+    note: filesQuery.ok ? note : SAFE_READ_FAILURE,
     rowCount: filesQuery.ok ? rows.length : null,
   };
 }
@@ -155,12 +171,20 @@ export function summarizeCoverage(sources) {
   };
 }
 
+function movementDate(row) {
+  return isoDate(row?.effective_at) || isoDate(row?.created_at) || isoDate(row?.business_date);
+}
+
 export function wastageFromMovements(rows, { asOfDate } = {}) {
   if (!Array.isArray(rows)) {
     return { value: null, state: COVERAGE_STATES.UNAVAILABLE, latestDate: null };
   }
-  const waste = rows.filter((row) => ["disposal", "waste"].includes(String(row.movement_type || "")));
-  const latestDate = latestFrom(rows, "business_date");
+  const waste = rows.filter((row) => ["wastage", "disposal", "waste"].includes(String(row.movement_type || "")));
+  const latestDate = rows
+    .map(movementDate)
+    .filter(Boolean)
+    .sort()
+    .at(-1) || null;
   const classified = classifyCoverage({
     available: true,
     rowCount: rows.length,
@@ -183,7 +207,7 @@ export function wastageFromMovements(rows, { asOfDate } = {}) {
   };
 }
 
-export async function fetchOperationalCoverage({
+async function fetchOperationalCoverageUncached({
   branchId = "khobar",
   asOfDate = new Date().toISOString().slice(0, 10),
   supabaseClient = supabase,
@@ -206,50 +230,58 @@ export async function fetchOperationalCoverage({
     recon,
     reviews,
     reviewEvents,
-    portalStaff,
+    portalStaffCount,
     invoices,
-    recipes,
-    ingredients,
-    movements,
+    recipesCount,
+    ingredientsCount,
+    movementsLatest,
+    wasteRows,
     vaultFiles,
   ] = await Promise.all([
     safeQuery("commerce_dataset_freshness", () =>
       supabaseClient.from("commerce_dataset_freshness").select("dataset,branch_id,data_through,last_success_at,status").eq("branch_id", branch),
     ),
     safeQuery("commerce_orders", () =>
-      supabaseClient.from("commerce_orders").select("business_date,status,net_sales").eq("branch_id", branch).order("business_date", { ascending: false }).limit(40),
+      supabaseClient.from("commerce_orders").select("business_date,status,net_sales").eq("branch_id", branch).order("business_date", { ascending: false }).limit(1),
     ),
     safeQuery("commerce_reconciliation", () =>
-      supabaseClient.from("commerce_reconciliation").select("business_date,cash_up_sales,foodics_sales").eq("branch_id", branch).order("business_date", { ascending: false }).limit(40),
+      supabaseClient.from("commerce_reconciliation").select("business_date,cash_up_sales,foodics_sales").eq("branch_id", branch).order("business_date", { ascending: false }).limit(1),
     ),
     safeQuery("google_review_snapshots", () =>
-      supabaseClient.from("google_review_snapshots").select("snapshot_date,rating,review_count").eq("branch_id", branch).order("snapshot_date", { ascending: false }).limit(20),
+      supabaseClient.from("google_review_snapshots").select("snapshot_date,rating,review_count").eq("branch_id", branch).order("snapshot_date", { ascending: false }).limit(1),
     ),
     safeQuery("review_events", () =>
-      supabaseClient.from("review_events").select("created_at,branch_id").eq("branch_id", branch).order("created_at", { ascending: false }).limit(40),
+      supabaseClient.from("review_events").select("created_at,branch_id").eq("branch_id", branch).order("created_at", { ascending: false }).limit(1),
     ),
     safeQuery("review_portal_staff", () =>
-      supabaseClient.from("review_portal_staff").select("branch_id,employee_name,url_slug").eq("branch_id", branch).limit(200),
+      supabaseClient.from("review_portal_staff").select("id", { count: "exact", head: true }).eq("branch_id", branch),
     ),
     safeQuery("inventory_invoices", () =>
-      supabaseClient.from("inventory_invoices").select("id,branch_id,invoice_number,invoice_date,notes,status").eq("branch_id", branch).order("invoice_date", { ascending: false }).limit(80),
+      supabaseClient.from("inventory_invoices").select("id,branch_id,invoice_number,invoice_date,notes,status").eq("branch_id", branch).order("invoice_date", { ascending: false }).limit(1),
     ),
     safeQuery("inventory_recipes", () =>
-      supabaseClient.from("inventory_recipes").select("id,name,branch_id,active").eq("branch_id", branch).limit(400),
+      supabaseClient.from("inventory_recipes").select("id", { count: "exact", head: true }).eq("branch_id", branch),
     ),
     safeQuery("inventory_ingredients", () =>
-      supabaseClient.from("inventory_ingredients").select("id,canonical_name,branch_id,active").eq("branch_id", branch).limit(400),
+      supabaseClient.from("inventory_ingredients").select("id", { count: "exact", head: true }).eq("branch_id", branch),
     ),
     safeQuery("inventory_movements", () =>
-      supabaseClient.from("inventory_movements").select("id,branch_id,movement_type,total_cost,business_date,notes").eq("branch_id", branch).order("business_date", { ascending: false }).limit(400),
+      supabaseClient.from("inventory_movements").select("id,movement_type,total_cost,effective_at,created_at").eq("branch_id", branch).order("effective_at", { ascending: false }).limit(1),
+    ),
+    safeQuery("inventory_movements", () =>
+      supabaseClient.from("inventory_movements").select("movement_type,total_cost,effective_at,created_at").eq("branch_id", branch).in("movement_type", ["wastage", "staff_meal", "transfer_in", "transfer_out"]).order("effective_at", { ascending: false }).limit(40),
     ),
     safeQuery("ask_nac_files", () =>
-      supabaseClient.from("ask_nac_files").select("id,report_type,primary_branch_id,period_end,updated_at,status").eq("primary_branch_id", branch).limit(200),
+      supabaseClient.from("ask_nac_files").select("id,report_type,primary_branch_id,period_end,updated_at,status").eq("primary_branch_id", branch).order("updated_at", { ascending: false }).limit(40),
     ),
   ]);
 
   const freshnessRows = freshness.ok && Array.isArray(freshness.data) ? freshness.data : [];
   const ordersThrough = freshnessRows.find((row) => row.dataset === "orders")?.data_through || latestFrom(orders.data, "business_date");
+  const movementRows = [
+    ...(movementsLatest.ok && Array.isArray(movementsLatest.data) ? movementsLatest.data : []),
+    ...(wasteRows.ok && Array.isArray(wasteRows.data) ? wasteRows.data : []),
+  ];
 
   const sources = [
     {
@@ -259,15 +291,17 @@ export async function fetchOperationalCoverage({
       ...classifyCoverage({
         available: orders.ok || freshness.ok,
         failed: !orders.ok && !freshness.ok,
-        rowCount: orders.ok && Array.isArray(orders.data) ? orders.data.length : null,
+        rowCount: orders.ok ? (sliceCount(orders) || (Array.isArray(orders.data) ? orders.data.length : null)) : null,
         latestDate: isoDate(ordersThrough),
         asOfDate,
       }),
       latestDate: isoDate(ordersThrough) || UNAVAILABLE_LABEL,
-      coverage: orders.ok && Array.isArray(orders.data) ? orders.data.length + " recent orders" : UNAVAILABLE_LABEL,
+      coverage: orders.ok && Array.isArray(orders.data) && orders.data.length
+        ? "Latest completed order " + (isoDate(orders.data[0]?.business_date) || UNAVAILABLE_LABEL)
+        : (orders.ok ? "No rows returned" : UNAVAILABLE_LABEL),
       note: "Completed-order sales basis. Open orders stay excluded.",
     },
-    sourceRow({
+    sourceFromSlice({
       id: "cash_up",
       domain: "Cash-Up and reconciliation",
       source: "commerce_reconciliation",
@@ -278,7 +312,7 @@ export async function fetchOperationalCoverage({
       unreconciled: recon.ok && Array.isArray(recon.data) && recon.data.length > 0 && isoDate(latestFrom(recon.data, "business_date")) < "2026-12-01",
       countLabel: "reconciled days",
     }),
-    sourceRow({
+    sourceFromSlice({
       id: "google_reviews",
       domain: "Google reviews",
       source: "google_review_snapshots",
@@ -288,16 +322,16 @@ export async function fetchOperationalCoverage({
       note: "Published rating snapshots.",
       countLabel: "snapshots",
     }),
-    sourceRow({
+    sourceFromSlice({
       id: "staff_qr",
       domain: "Staff QR / review events",
       source: "review_events · review_portal_staff",
-      query: reviewEvents.ok ? reviewEvents : portalStaff,
-      latestField: reviewEvents.ok ? "created_at" : "url_slug",
+      query: reviewEvents.ok ? reviewEvents : portalStaffCount,
+      latestField: "created_at",
       asOfDate,
-      note: portalStaff.ok && Array.isArray(portalStaff.data)
-        ? portalStaff.data.length + " review-portal staff mappings"
-        : "Staff QR mappings unavailable.",
+      note: portalStaffCount.ok
+        ? (sliceCount(portalStaffCount) || 0) + " review-portal staff mappings"
+        : SAFE_READ_FAILURE,
       countLabel: "events",
     }),
     vaultSource({
@@ -324,27 +358,40 @@ export async function fetchOperationalCoverage({
       asOfDate,
       note: "Expense evidence comes from ingested cash workbooks when present.",
     }),
-    sourceRow({
+    sourceFromSlice({
       id: "wastage_transfers_staff_meals",
       domain: "Wastage, transfers, staff meals",
       source: "inventory_movements",
-      query: movements,
-      latestField: "business_date",
+      query: {
+        ...movementsLatest,
+        data: movementRows.map((row) => ({ ...row, effective_at: row.effective_at || row.created_at })),
+      },
+      latestField: "effective_at",
       asOfDate,
       note: "Live stock deductions remain inactive. VERIFY rows are not treated as commercial truth.",
       countLabel: "movements",
     }),
-    sourceRow({
+    {
       id: "recipes_costing",
       domain: "Recipes and ingredient costing",
       source: "inventory_recipes · inventory_ingredients",
-      query: recipes.ok ? recipes : ingredients,
-      latestField: "name",
-      asOfDate,
-      note: "Unverified recipe cost stays blank. Missing cost is never shown as 0.",
-      countLabel: "recipes",
-    }),
-    sourceRow({
+      ...classifyCoverage({
+        available: recipesCount.ok || ingredientsCount.ok,
+        failed: !recipesCount.ok && !ingredientsCount.ok,
+        rowCount: recipesCount.ok ? sliceCount(recipesCount) : (ingredientsCount.ok ? sliceCount(ingredientsCount) : null),
+        latestDate: null,
+        asOfDate,
+      }),
+      latestDate: UNAVAILABLE_LABEL,
+      coverage: recipesCount.ok
+        ? ((sliceCount(recipesCount) || 0) + " recipes")
+        : UNAVAILABLE_LABEL,
+      note: recipesCount.ok || ingredientsCount.ok
+        ? "Unverified recipe cost stays blank. Missing cost is never shown as 0."
+        : SAFE_READ_FAILURE,
+      rowCount: recipesCount.ok ? sliceCount(recipesCount) : null,
+    },
+    sourceFromSlice({
       id: "supplier_invoices",
       domain: "Supplier invoices and purchasing",
       source: "inventory_invoices",
@@ -381,22 +428,33 @@ export async function fetchOperationalCoverage({
       note: "No authorized SevenRooms API client is connected. Floor reference data is not live reservation performance.",
       rowCount: null,
     },
-  ].map((row) => ({
-    ...row,
-    state: row.state,
-    label: row.label,
-  }));
+  ];
 
   const errors = [
-    freshness, orders, recon, reviews, reviewEvents, portalStaff, invoices, recipes, ingredients, movements, vaultFiles,
-  ].filter((row) => !row.ok).map((row) => row.label + ": " + row.error);
+    freshness, orders, recon, reviews, reviewEvents, portalStaffCount, invoices, recipesCount, ingredientsCount, movementsLatest, wasteRows, vaultFiles,
+  ].filter((row) => !row.ok).map((row) => row.label + " unavailable");
 
   return {
     branchId: branch,
     asOfDate,
     sources,
     summary: summarizeCoverage(sources),
-    wastage: wastageFromMovements(movements.ok ? movements.data : null, { asOfDate }),
+    wastage: wastageFromMovements(
+      wasteRows.ok ? wasteRows.data : (movementsLatest.ok ? movementsLatest.data : null),
+      { asOfDate },
+    ),
     errors,
   };
+}
+
+export async function fetchOperationalCoverage(options = {}) {
+  const branchId = options.branchId || "khobar";
+  if (options.supabaseClient && options.supabaseClient !== supabase) {
+    return fetchOperationalCoverageUncached(options);
+  }
+  return cachedDashboardQuery(
+    ["coverage", branchId, options.asOfDate || ""],
+    () => fetchOperationalCoverageUncached(options),
+    { bypass: Boolean(options.bypassCache) },
+  );
 }

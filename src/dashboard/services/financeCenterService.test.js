@@ -4,6 +4,7 @@ import {
   PNL_SUBTOTAL_CHECKS,
   buildLiveFinanceDraft,
   buildReconciliationPanel,
+  financeWeekRevenue,
   officialPnlLineCount,
   parseHistoricalPnlWorkbook,
   verifyPnlSubtotals,
@@ -142,5 +143,32 @@ describe("financeCenterService", () => {
     expect(matched.matchedThrough).toBe("2026-12-24");
     expect(matched.staleSkipped).toBe(2);
     expect(matched.coveredDays).toBe(5);
+  });
+
+  test("week revenue KPIs use completed-week canonical totals and stay Unavailable when the week is missing", () => {
+    const snapshot = buildWeeklySnapshotFromSources({
+      branchId: "khobar",
+      weekEnding: "2026-12-26",
+      sources: {
+        orders: eachIsoDateInclusive("2026-12-20", "2026-12-26").map((date) => ({
+          source: "foodics",
+          source_order_id: date,
+          source_revision: "1",
+          business_date: date,
+          covers: 2,
+          net_sales: 115,
+          discount: 10,
+          status: "completed",
+        })),
+      },
+    });
+    const week = financeWeekRevenue(snapshot);
+    expect(week.netSalesMinor).toBe(snapshot.commercial.week.netSalesMinor);
+    expect(week.grossSalesMinor).toBe(snapshot.commercial.week.grossSalesMinor);
+    expect(week.vatMinor).toBe(snapshot.commercial.week.vatMinor);
+    expect(week.discountMinor).toBe(snapshot.commercial.week.discountMinor);
+    expect(week.netSalesMinor).not.toBeNull();
+    expect(financeWeekRevenue({ commercial: { week: { netSalesMinor: null } } }).netSalesMinor).toBeNull();
+    expect(financeWeekRevenue(null).grossSalesMinor).toBeNull();
   });
 });

@@ -354,7 +354,7 @@ describe("scheduled Drive ingestion (Phase 2b timeout-safe)", () => {
     expect(scheduledIngest).toMatch(/filterScheduledFolders/);
     expect(scheduledIngest).toMatch(/maxFolders \? eligible\.slice\(0, maxFolders\)/);
     expect(scheduledIngest).toMatch(/maxFilesToProcess: maxFilesPerRun/);
-    expect(scheduledIngest).toMatch(/SCHEDULED_MAX_FILES_DEFAULT = 25/);
+    expect(scheduledIngest).toMatch(/SCHEDULED_MAX_FILES_DEFAULT = 5/);
     expect(scheduledIngest).toMatch(/SCHEDULED_PRIORITY_REPORT_TYPES/);
     expect(scheduledIngest).toMatch(/cash_up/);
     expect(scheduledIngest).toMatch(/daily_logbook/);

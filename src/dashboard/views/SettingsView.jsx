@@ -24,6 +24,7 @@ import { useRbacOptional } from "../context/RbacContext";
 import AuthForgotPassword from "../components/AuthForgotPassword";
 import DriveReconnectButton from "../components/DriveReconnectButton";
 import DataSourceCoverageSummary from "../components/DataSourceCoverageSummary";
+import { useDriveSyncState } from "../hooks/useDriveSyncState";
 import DataHealthPanel from "../health/DataHealthPanel";
 import "../styles/platform-os.css";
 import "../styles/settings-view.css";
@@ -75,6 +76,7 @@ export default function SettingsView({ session: sessionProp = undefined }) {
   const [busy, setBusy] = useState(false);
   const [prefsNote, setPrefsNote] = useState("");
   const [prefsTick, setPrefsTick] = useState(0);
+  const { syncState } = useDriveSyncState({ enabled: Boolean(session?.user) });
 
   const signedIn = Boolean(session?.user);
   const displayName = profile?.name || session?.user?.email?.split("@")[0] || "Not configured";
@@ -254,6 +256,9 @@ export default function SettingsView({ session: sessionProp = undefined }) {
             <h3>Google Drive</h3>
             <p className="nac-settings-muted">
               Reconnect Drive without leaving NAC OS. Authorization stays separate from staff sign-in and password recovery.
+            </p>
+            <p className="nac-settings-muted" data-testid="settings-drive-state">
+              Status: {syncState.label}{syncState.reason ? " · " + syncState.reason : ""}
             </p>
             <DriveReconnectButton label="Reconnect Google Drive" />
           </section>

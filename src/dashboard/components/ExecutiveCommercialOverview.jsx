@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Database, FileSearch, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useLiveCommercialData } from "../hooks/useLiveCommercialData";
 import {
@@ -333,7 +333,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
     days,
     enabled,
   });
-  const { coverage } = useOperationalCoverage({ branchId, enabled });
+  const { coverage, loading: coverageLoading } = useOperationalCoverage({ branchId, enabled });
 
   useEffect(() => {
     const onDriveOAuthComplete = () => {
@@ -353,7 +353,10 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
   const rollup = snapshot?.menuRollup;
   const reviews = snapshot?.reviewTracking;
   const snapshots = snapshot?.googleSnapshots;
-  const trendSeries = (orders?.dailySeries || []).slice(days === 7 ? -7 : -14);
+  const trendSeries = useMemo(
+    () => (orders?.dailySeries || []).slice(days === 7 ? -7 : -14),
+    [orders?.dailySeries, days],
+  );
 
   return (
     <section
@@ -708,7 +711,12 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </div>
       ) : null}
 
-      <DataSourceCoverageSummary branchId={branchId} enabled={enabled} />
+      <DataSourceCoverageSummary
+        branchId={branchId}
+        enabled={enabled}
+        coverage={coverage}
+        loading={coverageLoading}
+      />
 
       <CommercialEvidenceDrawer
         open={evidenceOpen}

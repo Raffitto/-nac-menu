@@ -54,7 +54,7 @@ const REVIEW_SELECT = "branch_id,review_date,staff_name,review_count";
 const FRESHNESS_SELECT = "dataset,branch_id,data_through,last_success_at,status,quality";
 const SYNC_SELECT = "report_type,branch_id,last_success_date,updated_at";
 const MOVEMENT_SELECT =
-  "id,branch_id,ingredient_id,movement_type,signed_canonical_quantity,canonical_unit,original_quantity,original_unit,unit_cost,total_cost,business_date,notes,source_reference,reason_code,status,metadata";
+  "id,branch_id,ingredient_id,movement_type,signed_canonical_quantity,canonical_unit,original_quantity,original_unit,unit_cost,total_cost,effective_at,created_at,notes,status,metadata";
 const INVOICE_SELECT = "id,branch_id,invoice_number,invoice_date,notes,status,source_filename";
 const RECIPE_SELECT = "id,name,recipe_type,output_quantity,output_unit,portion_count,portion_size,portion_unit,active,branch_id";
 const INGREDIENT_SELECT =
@@ -1159,7 +1159,7 @@ export async function fetchWeeklyReportingSnapshot({
       client.from("foodics_sync_state").select(SYNC_SELECT).eq("branch_id", branch),
     ),
     safeQuery("inventory_movements", () =>
-      client.from("inventory_movements").select(MOVEMENT_SELECT).eq("branch_id", branch).gte("business_date", windows.week.start).lte("business_date", end).limit(8000),
+      client.from("inventory_movements").select(MOVEMENT_SELECT).eq("branch_id", branch).gte("effective_at", windows.week.start).lte("effective_at", end + "T23:59:59").limit(8000),
     ),
     safeQuery("inventory_invoices", () =>
       client.from("inventory_invoices").select(INVOICE_SELECT).eq("branch_id", branch).limit(2000),
@@ -1192,7 +1192,12 @@ export async function fetchWeeklyReportingSnapshot({
       reviews: reviewRes.ok ? reviewRes.data || [] : [],
       freshness: freshnessRes.ok ? freshnessRes.data || [] : [],
       syncState: syncRes.ok ? syncRes.data || [] : [],
-      movements: movementsRes.ok ? movementsRes.data || [] : null,
+      movements: movementsRes.ok
+        ? (movementsRes.data || []).map((row) => ({
+          ...row,
+          business_date: row.business_date || String(row.effective_at || row.created_at || "").slice(0, 10),
+        }))
+        : null,
       invoices: invoicesRes.ok ? invoicesRes.data || [] : [],
       recipes: recipesRes.ok ? recipesRes.data || [] : null,
       ingredients: ingredientsRes.ok ? ingredientsRes.data || [] : null,

@@ -56,6 +56,12 @@ jest.mock("../components/DataSourceCoverageSummary", () => function MockCoverage
 jest.mock("../components/DriveReconnectButton", () => function MockDrive() {
   return <button type="button">Reconnect Google Drive</button>;
 });
+jest.mock("../hooks/useDriveSyncState", () => ({
+  useDriveSyncState: () => ({ syncState: { label: "Connected", reason: null } }),
+}));
+jest.mock("../hooks/useOperationalCoverage", () => ({
+  useOperationalCoverage: () => ({ coverage: { sources: [], summary: { fresh: 0, stale: 0, unreconciled: 0, unavailable: 0 } }, loading: false }),
+}));
 
 function snapshotFor(branchId = "khobar", weekEnding = "2026-12-26") {
   return buildWeeklySnapshotFromSources({

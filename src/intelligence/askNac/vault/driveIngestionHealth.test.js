@@ -3,6 +3,7 @@ const path = require("path");
 const {
   addCalendarDays,
   assessDriveIngestionHealth,
+  deriveDriveSyncState,
   buildCatchUpPlan,
   classifyCatchUpDate,
   summarizeMonthlyLogbookRun,
@@ -252,5 +253,63 @@ describe("October Cash Up catch-up classification", () => {
     ]);
     expect(summary.state).toBe("partial");
     expect(summary.unpublishedDates).toEqual(["2026-10-18"]);
+  });
+});
+
+describe("deriveDriveSyncState", () => {
+  const now = new Date("2026-12-27T12:00:00Z");
+
+  test("Connecting covers handshake and initial load", () => {
+    expect(deriveDriveSyncState({ loading: true }).state).toBe("Connecting");
+    expect(deriveDriveSyncState({ connecting: true }).state).toBe("Connecting");
+  });
+
+  test("Connected when active and freshly reconnected despite a pre-reconnect token_refresh_failed run", () => {
+    const state = deriveDriveSyncState({
+      now,
+      connection: {
+        status: "active",
+        last_error: null,
+        updated_at: "2026-12-27T11:50:00Z",
+      },
+      latestRun: {
+        created_at: "2026-12-27T10:00:00Z",
+        status: "failed",
+        runtime_stage: "token_refresh_failed",
+      },
+    });
+    expect(state.state).toBe("Connected");
+    expect(state.state).not.toBe("Sync Failed");
+    expect(state.reconnectRequired).toBe(false);
+  });
+
+  test("Synchronizing when an active connection has a fresh running sync", () => {
+    expect(deriveDriveSyncState({
+      now,
+      connection: { status: "active", last_error: null, updated_at: "2026-12-27T09:00:00Z" },
+      latestRun: { created_at: "2026-12-27T11:50:00Z", updated_at: "2026-12-27T11:55:00Z", status: "running" },
+    }).state).toBe("Synchronizing");
+  });
+
+  test("Up to Date when post-reconnect sync succeeded and publication is current", () => {
+    expect(deriveDriveSyncState({
+      now,
+      connection: { status: "active", last_error: null, updated_at: "2026-12-26T09:00:00Z" },
+      latestRun: { created_at: "2026-12-27T08:00:00Z", status: "completed" },
+      publication: { cashUpPeriodEnd: "2026-12-26" },
+      expectedPublicationDate: "2026-12-26",
+    }).state).toBe("Up to Date");
+  });
+
+  test("Sync Failed for genuine reconnect or a post-reconnect failed run", () => {
+    expect(deriveDriveSyncState({
+      now,
+      connection: { status: "reconnect_required", last_error: "invalid_grant" },
+    })).toMatchObject({ state: "Sync Failed", reason: "Reconnect required" });
+    expect(deriveDriveSyncState({
+      now,
+      connection: { status: "active", last_error: null, updated_at: "2026-12-26T09:00:00Z" },
+      latestRun: { created_at: "2026-12-27T08:00:00Z", status: "failed", runtime_stage: "folder_sync_failed" },
+    })).toMatchObject({ state: "Sync Failed", reason: "Folder sync failed" });
   });
 });

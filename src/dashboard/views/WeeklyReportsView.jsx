@@ -12,6 +12,8 @@ import {
   sundayWeekStart,
 } from "../services/weeklyReportingService";
 import DataSourceCoverageSummary from "../components/DataSourceCoverageSummary";
+import { useDriveSyncState } from "../hooks/useDriveSyncState";
+import { useOperationalCoverage } from "../hooks/useOperationalCoverage";
 import { parseV3WastageWorkbook } from "../services/v3WastageWorkbookParser";
 import SalesBasisPills from "../components/SalesBasisPills";
 import DataStateBadge from "../components/DataStateBadge";
@@ -53,6 +55,8 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   const [v3Parsed, setV3Parsed] = useState(null);
   const [v3LoadedBranch, setV3LoadedBranch] = useState(null);
   const v3ParseReqIdRef = useRef(0);
+  const { coverage } = useOperationalCoverage({ branchId: branch, enabled: Boolean(rbac?.profile) });
+  const { syncState } = useDriveSyncState({ enabled: Boolean(rbac?.profile) });
   const { snapshot, loading, error, reload } = useWeeklyReporting({
     branchId: branch,
     weekEnding,
@@ -284,9 +288,11 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
               </p>
             ) : null}
             <DataStateBadge state={departmentalSnapshot.stock.source === "v3_wastage_workbook" ? "live" : "stale"} lastUpdated="2026-09-30" />
-            <p className="nac-p1-muted">Reconnect Google Drive if workbook sync is stale. You can still load a read-only workbook.</p>
+            <p className="nac-p1-muted">
+              Google Drive: {syncState.label}{syncState.reason ? " · " + syncState.reason : ""}. You can still load a read-only workbook.
+            </p>
             <DriveReconnectButton />
-            <DataSourceCoverageSummary branchId={branch} compact />
+            <DataSourceCoverageSummary branchId={branch} compact coverage={coverage} />
             <div className="nac-v3-dropzone">
               <label className="nac-file-picker">
                 <span className="nac-pc-btn nac-pc-btn--secondary">Load v3 Operational Wastage Workbook (read-only)</span>

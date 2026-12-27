@@ -39,10 +39,25 @@
 }
 
 .admin-shell {
-  --nac-ent-canvas: #f9f9f7;
+  --nac-ent-canvas: #1b2a2e;
+  --nac-ent-surface: #223439;
+  --nac-ent-ivory: #f4f1ea;
+  --nac-ent-ink: #f4f1ea;
+  --nac-ent-ink-muted: #c5d0d2;
+  --nac-ent-hairline: rgba(244, 241, 234, 0.16);
   background: var(--nac-ent-canvas);
   color: var(--nac-ent-ink);
   font-family: var(--nac-ent-body);
+}
+
+[data-theme="light"] .admin-shell,
+.admin-shell[data-theme="light"] {
+  --nac-ent-canvas: #f9f9f7;
+  --nac-ent-surface: #ffffff;
+  --nac-ent-ivory: #f4f1ea;
+  --nac-ent-ink: #1a282c;
+  --nac-ent-ink-muted: #3d5258;
+  --nac-ent-hairline: rgba(48, 72, 78, 0.18);
 }
 
 .admin-shell .admin-bg-glow {
@@ -302,7 +317,113 @@
 .nac-ent-btn--secondary,
 .nac-pc-btn--secondary {
   background: transparent;
-  color: var(--nac-ent-teal);
+  color: var(--nac-ent-ink);
+  border-color: var(--nac-ent-hairline);
+}
+
+.admin-shell .nac-exec-commercial,
+.admin-shell .nac-p1-report,
+.admin-shell .nac-print-center,
+.admin-shell .nacos-food-bible,
+.admin-shell .inv-page,
+.admin-shell .nac-settings,
+.admin-shell .nac-intelligence-hub,
+.admin-shell .nac-ent-page {
+  color: var(--nac-ent-ink);
+}
+
+.admin-shell h1,
+.admin-shell h2,
+.admin-shell h3,
+.admin-shell .nac-ent-title,
+.admin-shell .nac-exec-title,
+.admin-shell .nac-p1-header h1,
+.admin-shell .nac-pc-header h1,
+.admin-shell .nacos-food-bible-header h1,
+.admin-shell .inv-header h1,
+.admin-shell .nac-platform-header h1 {
+  color: var(--nac-ent-ink);
+}
+
+.admin-shell .nac-ent-muted,
+.admin-shell .nac-p1-muted,
+.admin-shell .nac-pc-sub,
+.admin-shell .nac-exec-sub,
+.admin-shell .nac-platform-sub,
+.admin-shell .nac-settings-muted {
+  color: var(--nac-ent-ink-muted);
+}
+
+.admin-shell .nac-ent-kpi,
+.admin-shell .nac-ent-surface,
+.admin-shell .nac-p1-card,
+.admin-shell .nac-pc-card,
+.admin-shell .nac-exec-panel,
+.admin-shell .nac-exec-kpi-card,
+.admin-shell .nac-settings-card {
+  background: var(--nac-ent-surface);
+  color: var(--nac-ent-ink);
+  border-color: var(--nac-ent-hairline);
+}
+
+.admin-shell .nac-ent-kpi-value,
+.admin-shell .nac-exec-kpi-value,
+.admin-shell .nac-p1-card p,
+.admin-shell .nac-pc-card p {
+  color: var(--nac-ent-ink);
+}
+
+.admin-shell .nac-pc-btn,
+.admin-shell .nac-ent-btn {
+  background: #8f7a57;
+  border-color: #8f7a57;
+  color: #1a282c;
+}
+
+.admin-shell .nac-pc-btn--secondary,
+.admin-shell .nac-ent-btn--secondary {
+  background: transparent;
+  color: var(--nac-ent-ink);
+  border-color: var(--nac-ent-hairline);
+}
+
+.nac-drive-oauth-banner {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 9999;
+  max-width: 380px;
+  width: auto;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(48, 72, 78, 0.18);
+  background: #f9f9f7;
+  color: #1a282c;
+  box-shadow: 0 8px 24px rgba(26, 40, 44, 0.16);
+}
+
+.nac-drive-oauth-banner__dismiss {
+  border: 1px solid rgba(48, 72, 78, 0.24);
+  background: transparent;
+  color: #1a282c;
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.nac-ent-kpi-strip,
+.nac-ent-chart,
+.nac-ent-coverage {
+  min-height: 108px;
+}
+
+.nac-ent-coverage {
+  min-height: 180px;
 }
 
 .nac-ent-exception {
