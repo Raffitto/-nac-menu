@@ -112,6 +112,12 @@ export function latestCompletedWeekEnding(now = new Date()) {
   return addDaysIso(today, -(weekday + 1));
 }
 
+export function defaultDepartmentWeek(now = new Date()) {
+  const end = latestCompletedWeekEnding(now);
+  const start = sundayWeekStart(end);
+  return { start, end };
+}
+
 export function eachIsoDateInclusive(startIso, endIso) {
   const start = parseIsoDate(startIso);
   const end = parseIsoDate(endIso);

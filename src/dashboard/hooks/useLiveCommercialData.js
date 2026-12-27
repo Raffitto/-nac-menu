@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchLiveCommercialSnapshot } from "../services/liveCommercialDataService";
 import {
-  cachedDashboardQuery,
   invalidateDashboardQueryCache,
   peekDashboardQueryCache,
 } from "../services/dashboardQueryCache";
@@ -29,7 +28,11 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
 
   const load = useCallback(
     async ({ silent = false } = {}) => {
-      if (!enabled) return;
+      if (!enabled) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
       const reqId = ++reqIdRef.current;
       const warm = !silent ? peekDashboardQueryCache(["commercial", branchId, days]) : undefined;
       if (warm !== undefined) {
@@ -42,12 +45,10 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
       }
       setError(null);
       try {
+        // fetchLiveCommercialSnapshot owns the commercial cache key.
+        // Wrapping it again with the same key deadlocks the in-flight entry.
         const result = await withDeadline(
-          cachedDashboardQuery(
-            ["commercial", branchId, days],
-            () => fetchLiveCommercialSnapshot({ branchId, days }),
-            { bypass: silent },
-          ),
+          fetchLiveCommercialSnapshot({ branchId, days, bypassCache: silent }),
           COMMERCIAL_LOAD_DEADLINE_MS,
           { __timedOut: true },
         );
@@ -55,7 +56,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
         if (result?.__timedOut) {
           setError("Completed-order performance did not arrive. Retry.");
         } else {
-          setSnapshot(result);
+          setSnapshot(result || null);
         }
       } catch (err) {
         if (reqId !== reqIdRef.current) return;

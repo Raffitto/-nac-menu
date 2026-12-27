@@ -32,6 +32,14 @@ describe("Overview polish contracts", () => {
     expect(execCss).toContain("#d8c39e");
     expect(execCss).toContain("#0f1a1d");
     expect(premiumCss).not.toMatch(/\.nac-exec-window-btn\.is-active[\s\S]{0,80}#1b2a2e/);
+    expect(execCss).toContain('.admin-shell[data-theme="light"] .nac-exec-window-btn');
+    expect(execCss).toContain("#f1efe9");
+    expect(execCss).toContain("#30484e");
+  });
+
+  test("settled Overview loading clears the subtitle and shimmer", () => {
+    expect(overviewSrc).toContain("loading && !snapshot && !error");
+    expect(overviewSrc).toContain("Loading completed-order performance");
   });
 
   test("manager Overview copy never shows raw table names or unavailable wastage zeros", () => {

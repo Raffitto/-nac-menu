@@ -10,10 +10,8 @@ import { fetchWeeklyReportingSnapshot, latestCompletedWeekEnding } from "./weekl
 
 export function prefetchManagementSnapshots({ branchId = "khobar", profile, includeWeekly = false } = {}) {
   const branch = branchId && branchId !== "all" ? branchId : "khobar";
-  cachedDashboardQuery(
-    ["commercial", branch, 30],
-    () => fetchLiveCommercialSnapshot({ branchId: branch, days: 30 }),
-  ).catch(() => {});
+  // fetchLiveCommercialSnapshot already caches ["commercial", branch, 30].
+  fetchLiveCommercialSnapshot({ branchId: branch, days: 30 }).catch(() => {});
   fetchOperationalCoverage({ branchId: branch }).catch(() => {});
   if (!includeWeekly) return;
   const weekEnding = latestCompletedWeekEnding();

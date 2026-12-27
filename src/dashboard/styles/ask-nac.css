@@ -1428,6 +1428,76 @@
   color: #f9f9f7;
 }
 
+.admin-shell[data-theme="light"] .nac-ask-nac-hero,
+.admin-shell[data-theme="light"] .nac-ask-nac-workspace .nac-ask-nac-hero {
+  background: linear-gradient(130deg, #143337, #0f252a);
+  color: #ffffff;
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-hero h2,
+.admin-shell[data-theme="light"] .nac-ask-nac-hero .nac-ask-nac-eyebrow,
+.admin-shell[data-theme="light"] .nac-ask-nac-hero .nac-ask-nac-subtitle,
+.admin-shell[data-theme="light"] .nac-intelligence-mobile-topbar,
+.admin-shell[data-theme="light"] .nac-intelligence-mobile-topbar h1 {
+  color: #ffffff;
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-response,
+.admin-shell[data-theme="light"] .nac-ask-nac-response h3,
+.admin-shell[data-theme="light"] .nac-ask-nac-response h4,
+.admin-shell[data-theme="light"] .nac-ask-nac-response p,
+.admin-shell[data-theme="light"] .nac-ask-nac-response li,
+.admin-shell[data-theme="light"] .nac-ask-nac-response__answer,
+.admin-shell[data-theme="light"] .nac-ask-nac-response__answer--lead,
+.admin-shell[data-theme="light"] .nac-ask-nac-executive-brief__summary,
+.admin-shell[data-theme="light"] .nac-ask-nac-executive-kpis__value,
+.admin-shell[data-theme="light"] .nac-ask-nac-block,
+.admin-shell[data-theme="light"] .nac-ask-nac-block h4,
+.admin-shell[data-theme="light"] .nac-ask-nac-block ul,
+.admin-shell[data-theme="light"] .nac-ask-nac-block--missing,
+.admin-shell[data-theme="light"] .nac-ask-nac-block--missing h4,
+.admin-shell[data-theme="light"] .nac-ask-nac-block--missing li,
+.admin-shell[data-theme="light"] .nac-ask-nac-missing-banner,
+.admin-shell[data-theme="light"] .nac-ask-nac-quote,
+.admin-shell[data-theme="light"] .nac-ask-nac-quote li,
+.admin-shell[data-theme="light"] .nac-ask-nac-details,
+.admin-shell[data-theme="light"] .nac-ask-nac-details__block h4,
+.admin-shell[data-theme="light"] .nac-ask-nac-details__block ul,
+.admin-shell[data-theme="light"] .nac-ask-nac-details__meta dt,
+.admin-shell[data-theme="light"] .nac-ask-nac-details__meta dd,
+.admin-shell[data-theme="light"] .nac-ask-nac-metrics__label,
+.admin-shell[data-theme="light"] .nac-ask-nac-metrics__value,
+.admin-shell[data-theme="light"] .nac-ask-nac-metrics__note,
+.admin-shell[data-theme="light"] .nac-ask-nac-sources,
+.admin-shell[data-theme="light"] .nac-ask-nac-answer-block p {
+  color: #1b2a2e;
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-badge,
+.admin-shell[data-theme="light"] .nac-ask-nac-trust-pill,
+.admin-shell[data-theme="light"] .nac-ask-nac-trust-pill--partial,
+.admin-shell[data-theme="light"] .nac-ask-nac-trust-pill--error {
+  color: #1b2a2e;
+  border-color: rgba(48, 72, 78, 0.28);
+  background: #f1efe9;
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-badge--verified,
+.admin-shell[data-theme="light"] .nac-ask-nac-trust-pill--verified {
+  color: #1b2a2e;
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-quote summary,
+.admin-shell[data-theme="light"] .nac-ask-nac-outcome,
+.admin-shell[data-theme="light"] .nac-ask-nac-details-toggle {
+  color: #30484e;
+}
+
+.admin-shell[data-theme="light"] .nac-ask-nac-missing-banner {
+  background: #fef3c7;
+  color: #1b2a2e;
+}
+
 @media (max-width: 640px) {
   .nac-ask-nac-workspace__column {
     max-width: 100%;

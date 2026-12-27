@@ -183,6 +183,21 @@
   border-color: var(--p1-gold);
 }
 
+.admin-shell[data-theme="light"] .nac-p1-report .nac-basis-pill,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-basis-pill.is-primary,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-status-pill,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state--live,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state--unavailable,
+.admin-shell[data-theme="light"] .nac-p1-report .nac-data-state--stale,
+[data-theme="light"] .nac-p1-report .nac-basis-pill,
+[data-theme="light"] .nac-p1-report .nac-status-pill,
+[data-theme="light"] .nac-p1-report .nac-data-state {
+  background: #e8eef0;
+  color: #1b2a2e;
+  border-color: rgba(48, 72, 78, 0.22);
+}
+
 .nac-p1-group-toggle {
   width: 100%;
   text-align: left;

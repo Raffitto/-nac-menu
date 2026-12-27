@@ -111,10 +111,17 @@
   transition: background 0.15s ease, color 0.15s ease;
 }
 
+.admin-shell[data-theme="light"] .nac-exec-window-btn {
+  background: #f1efe9;
+  color: #30484e;
+  border: 1px solid rgba(48, 72, 78, 0.22);
+}
+
 .nac-exec-window-btn.is-active,
 .admin-shell[data-theme="light"] .nac-exec-window-btn.is-active {
   background: #243b40;
   color: #ffffff;
+  border-color: #243b40;
 }
 
 .admin-shell[data-theme="dark"] .nac-exec-window-btn.is-active,

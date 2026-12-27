@@ -431,7 +431,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
           <p className="nac-exec-kicker">{BRAND_CONFIG.copy.commandCenter}</p>
           <h2 className="nac-exec-title">Overview</h2>
           <p className="nac-exec-sub">
-            {loading && !snapshot
+            {loading && !snapshot && !error
               ? "Loading completed-order performance…"
               : orders?.latestDate
                 ? "Completed orders through " + orders.latestDate + " · Ex-VAT is the primary sales figure"
@@ -474,7 +474,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </div>
       </header>
 
-      {loading && !snapshot ? <EnterpriseSkeleton rows={4} label="Loading commercial overview" /> : null}
+      {loading && !snapshot && !error ? <EnterpriseSkeleton rows={4} label="Loading commercial overview" /> : null}
 
       {snapshot?.alerts?.length ? (
         <div className="nac-alert-bar" data-testid="overview-alerts">

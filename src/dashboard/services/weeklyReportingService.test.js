@@ -6,6 +6,7 @@ import {
   detectOrderRevisionConflicts,
   eachIsoDateInclusive,
   fetchWeeklyReportingSnapshot,
+  defaultDepartmentWeek,
   latestCompletedWeekEnding,
   wastageV3ParsedFromFacts,
   matchedPriorYearDate,
@@ -152,6 +153,14 @@ describe("weeklyReportingService", () => {
   test("defaults to the latest Sunday-Saturday week ending in Asia/Riyadh", () => {
     expect(latestCompletedWeekEnding(new Date("2026-12-26T12:00:00+03:00"))).toBe("2026-12-26");
     expect(coverageForDates(WEEK_DATES, new Set(WEEK_DATES)).complete).toBe(true);
+  });
+
+  test("defaults department dates to the Sunday six days before the completed Saturday", () => {
+    expect(defaultDepartmentWeek(new Date("2026-12-28T09:00:00+03:00"))).toEqual({
+      start: "2026-12-20",
+      end: "2026-12-26",
+    });
+    expect(defaultDepartmentWeek(new Date("2026-12-28T09:00:00+03:00")).start <= "2026-12-26").toBe(true);
   });
 
   test("builds an immutable draft snapshot with unmapped feeds and no publish flag", () => {

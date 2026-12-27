@@ -7,6 +7,7 @@ import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
 import {
   applyV3WastageToSnapshot,
   formatMinorSar,
+  defaultDepartmentWeek,
   latestCompletedWeekEnding,
   sundayWeekStart,
 } from "../services/weeklyReportingService";
@@ -44,9 +45,9 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   const branches = allowedBranchIds(rbac?.profile);
   const [branch, setBranch] = useState(branchId || "khobar");
   const [weekEnding, setWeekEnding] = useState(() => latestCompletedWeekEnding());
-  const weekStart = sundayWeekStart(weekEnding);
-  const [deptStartDate, setDeptStartDate] = useState(weekStart);
-  const [deptEndDate, setDeptEndDate] = useState(weekEnding);
+  const initialDepartmentWeek = defaultDepartmentWeek();
+  const [deptStartDate, setDeptStartDate] = useState(() => sundayWeekStart(weekEnding) || initialDepartmentWeek.start);
+  const [deptEndDate, setDeptEndDate] = useState(() => weekEnding || initialDepartmentWeek.end);
   const [printJob, setPrintJob] = useState(null);
   const [exportStatus, setExportStatus] = useState("");
   const [v3Status, setV3Status] = useState("");
@@ -71,8 +72,11 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   }, [reload]);
 
   useEffect(() => {
-    setDeptStartDate(sundayWeekStart(weekEnding));
-    setDeptEndDate(weekEnding);
+    const next = defaultDepartmentWeek();
+    const end = weekEnding || next.end;
+    const start = sundayWeekStart(end) || next.start;
+    setDeptStartDate(start);
+    setDeptEndDate(end);
   }, [weekEnding]);
 
   const v3Snapshot = useMemo(() => {

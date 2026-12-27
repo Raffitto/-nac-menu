@@ -6,7 +6,6 @@
 import { canFetchCrossBranchComparison } from "../../lib/rbacQueryScope";
 import { allowedBranchIds } from "../config/rbac";
 import { fetchLiveCommercialSnapshot } from "./liveCommercialDataService";
-import { cachedDashboardQuery } from "./dashboardQueryCache";
 import { branchComparisonRows } from "./executiveChartData";
 
 const PUBLIC_HIDDEN_BRANCHES = new Set(["hettin"]);
@@ -27,10 +26,7 @@ export async function fetchBranchCommercialComparison({ profile, days = 7 } = {}
   const snapshots = {};
   await Promise.all(
     branchIds.map(async (branchId) => {
-      snapshots[branchId] = await cachedDashboardQuery(
-        ["commercial", branchId, days],
-        () => fetchLiveCommercialSnapshot({ branchId, days }),
-      );
+      snapshots[branchId] = await fetchLiveCommercialSnapshot({ branchId, days });
     }),
   );
 

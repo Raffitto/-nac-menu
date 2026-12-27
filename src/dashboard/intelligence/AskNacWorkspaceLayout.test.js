@@ -113,6 +113,10 @@ describe("Ask NAC workspace vs Knowledge separation", () => {
     expect(css).toMatch(/\.nac-ask-nac-mobile__footer\s*\{[^}]*flex-shrink:\s*0/s);
     expect(css).toMatch(/@media \(min-width: 921px\)[\s\S]*\.nac-ask-nac-chat--page\s*\{[^}]*overflow-y:\s*auto/s);
     expect(css).toMatch(/@media \(min-width: 921px\)[\s\S]*\.nac-ask-nac-composer\s*\{[^}]*position:\s*relative/s);
+    expect(css).toContain('.admin-shell[data-theme="light"] .nac-ask-nac-response__answer');
+    expect(css).toContain("color: #1b2a2e");
+    expect(css).toContain('.admin-shell[data-theme="light"] .nac-ask-nac-hero h2');
+    expect(css).toContain("color: #ffffff");
     expect(mobileCss).toMatch(/nac-intelligence-hub--ask[\s\S]*overflow:\s*hidden/);
 
     const { container } = render(<AskNacTab showVaultPanel={false} />);

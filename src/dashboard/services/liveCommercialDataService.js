@@ -800,6 +800,7 @@ export async function fetchLiveCommercialSnapshot(options = {}) {
     return cachedDashboardQuery(
       ["commercial", branchId, days],
       () => fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient }),
+      { bypass: Boolean(options.bypassCache) },
     );
   }
   return fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient });
@@ -849,7 +850,12 @@ async function fetchLiveCommercialSnapshotUncached({
         const sessionRes = await supabaseClient.auth.getSession();
         const session = sessionRes?.data?.session || null;
         if (session) {
-          const status = await fetchDriveSyncStatus(supabaseClient, session);
+          const status = await Promise.race([
+            fetchDriveSyncStatus(supabaseClient, session),
+            new Promise((resolve) => {
+              setTimeout(() => resolve({ connected: false, error: "Drive status timed out" }), 2500);
+            }),
+          ]);
           const connectionStatus = String(status?.connection?.status || status?.status || "");
           const reconnectRequired =
             connectionStatus === "reconnect_required" ||
