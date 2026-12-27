@@ -26,6 +26,7 @@ import {
 import { classifyDataState } from "./dataStateTaxonomy";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
 import { cachedDashboardQuery } from "./dashboardQueryCache";
+import { enrichReconciliationRows } from "./cashUpReconciliation";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
 
@@ -427,6 +428,11 @@ function aggregateReconciliation(rows) {
       foodicsSales: toFiniteNumber(r.foodics_sales),
       absoluteDifference: toFiniteNumber(r.absolute_difference),
       percentageDifference: toFiniteNumber(r.percentage_difference),
+      historicalFoodicsSales: toFiniteNumber(r.historical_foodics_sales ?? r.stored_foodics_sales),
+      historicalAbsoluteDifference: toFiniteNumber(r.historical_absolute_difference),
+      postDiscountExVat: toFiniteNumber(r.post_discount_ex_vat),
+      comparisonBasis: r.comparison_basis || "stored_foodics_sales",
+      auditNote: r.audit_note || null,
     })),
   };
 }
@@ -980,7 +986,12 @@ async function fetchLiveCommercialSnapshotUncached({
   const orders = aggregateCommerceOrders(ordersRes.ok ? ordersRes.data : [], { windowDays });
   const menuEngineering = aggregateMenuEngineering(menuObsRes.ok ? menuObsRes.data : []);
   const creatorSales = aggregateCreatorSales(creatorObsRes.ok ? creatorObsRes.data : []);
-  const reconciliation = aggregateReconciliation(reconciliationRes.ok ? reconciliationRes.data : []);
+  const reconciliation = aggregateReconciliation(
+    enrichReconciliationRows(
+      reconciliationRes.ok ? reconciliationRes.data : [],
+      ordersRes.ok ? ordersRes.data : [],
+    ),
+  );
   const menuRollup = aggregateMenuRollup(rollupRes.ok ? rollupRes.data : null);
   const reviewTracking = aggregateReviewTracking(reviewTrackingRes.ok ? reviewTrackingRes.data : []);
   const snapshotRows = googleSnapshotsRes.ok && Array.isArray(googleSnapshotsRes.data) ? googleSnapshotsRes.data : [];

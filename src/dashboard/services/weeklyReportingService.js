@@ -25,6 +25,7 @@ import {
 } from "./canonicalSalesBasis";
 import { mapV3RecordsToJohnSheets, parseV3WastageWorkbook } from "./v3WastageWorkbookParser";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
+import { enrichReconciliationRows } from "./cashUpReconciliation";
 
 export const WEEKLY_REPORT_STATUS = "draft_requires_review";
 export const BASIS_STATUS = "proposed_pending_finance_signoff";
@@ -1278,7 +1279,9 @@ export async function fetchWeeklyReportingSnapshot({
       orders: ordersRes.ok ? ordersRes.data || [] : null,
       orderItems: itemsRes.ok ? itemsRes.data || [] : null,
       observations: obsRes.ok ? obsRes.data || [] : [],
-      reconciliation: reconRes.ok ? reconRes.data || [] : [],
+      reconciliation: reconRes.ok
+        ? enrichReconciliationRows(reconRes.data || [], ordersRes.ok ? ordersRes.data || [] : [])
+        : [],
       reviews: reviewRes.ok ? reviewRes.data || [] : [],
       freshness: freshnessRes.ok ? freshnessRes.data || [] : [],
       syncState: syncRes.ok ? syncRes.data || [] : [],

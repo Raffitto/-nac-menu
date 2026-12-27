@@ -236,6 +236,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
                 <p>Signed delta: {recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</p>
                 <p>Abs variance: {recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</p>
                 <p>Status: {recon.status}</p>
+                <p className="nac-p1-muted">Current comparison uses post-discount Ex-VAT (completed net_sales / 1.15). Stored foodics_sales remains the historical audit figure.</p>
               </div>
             ) : null}
           </article>

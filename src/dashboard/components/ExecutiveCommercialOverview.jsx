@@ -226,9 +226,10 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                     <tr>
                       <th>Date</th>
                       <th>Cash-Up</th>
-                      <th>Foodics</th>
+                      <th>Foodics Ex-VAT</th>
                       <th>Diff</th>
                       <th>Variance %</th>
+                      <th>Historical Foodics</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -236,13 +237,21 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                       <tr key={r.businessDate}>
                         <td>{r.businessDate}</td>
                         <td>{formatSarMetric(r.cashUpSales)}</td>
-                        <td>{formatSarMetric(r.foodicsSales)}</td>
+                        <td>{formatSarMetric(r.postDiscountExVat ?? r.foodicsSales)}</td>
                         <td>{formatSarMetric(r.absoluteDifference)}</td>
                         <td>{formatPercentMetric(r.percentageDifference, { decimals: 2, signed: true })}</td>
+                        <td>{formatSarMetric(r.historicalFoodicsSales)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {snapshot.reconciliation.rows.some((r) => r.auditNote) ? (
+                  <div className="nac-ent-muted" data-testid="recon-audit-history">
+                    {snapshot.reconciliation.rows.filter((r) => r.auditNote).map((r) => (
+                      <p key={r.businessDate}>{r.businessDate}: {r.auditNote}</p>
+                    ))}
+                  </div>
+                ) : null}
               </>
             ) : (
               <p className="nac-exec-panel-sub">Cash-Up vs. Foodics reconciliation: {UNAVAILABLE_LABEL}</p>
