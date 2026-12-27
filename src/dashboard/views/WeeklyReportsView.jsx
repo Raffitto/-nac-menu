@@ -58,6 +58,14 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   });
 
   useEffect(() => {
+    const onDriveOAuthComplete = () => {
+      reload();
+    };
+    window.addEventListener("nac:drive-oauth-complete", onDriveOAuthComplete);
+    return () => window.removeEventListener("nac:drive-oauth-complete", onDriveOAuthComplete);
+  }, [reload]);
+
+  useEffect(() => {
     setDeptStartDate(sundayWeekStart(weekEnding));
     setDeptEndDate(weekEnding);
   }, [weekEnding]);

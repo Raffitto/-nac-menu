@@ -33,7 +33,6 @@ import {
   fetchDriveSyncStatus,
   browseDriveFolder,
   startDriveOAuth,
-  completeDriveOAuth,
   registerDriveSyncFolder,
   triggerDriveSync,
   triggerDriveSyncAndIngest,
@@ -91,6 +90,7 @@ import {
 } from "../../intelligence/askNac/vault/vaultUploadQueue";
 import { partitionVaultUploadFiles } from "../../intelligence/askNac/vault/vaultBulkIngestion";
 import { branchDashboardName } from "../config/branchDisplayConfig";
+import { markDriveOAuthPending } from "../../lib/driveOAuthCallback";
 import "../styles/ask-nac-data-vault.css";
 
 function formatDate(value) {
@@ -594,28 +594,12 @@ export default function AskNacDataVaultPanel({ session }) {
   }, [schemaReady, loadCoverage, loadDriveStatus]);
 
   useEffect(() => {
-    if (!session?.access_token || typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    if (!code) return;
-
-    let cancelled = false;
-    (async () => {
-      const result = await completeDriveOAuth(session, { code });
-      if (cancelled) return;
-      window.history.replaceState({}, "", `${window.location.origin}${window.location.pathname}`);
-      if (!result.ok) {
-        setError(result.error || "Google Drive connection failed.");
-        return;
-      }
-      setNotice(`Google Drive connected${result.googleAccountEmail ? `: ${result.googleAccountEmail}` : ""}.`);
-      await loadDriveStatus();
-    })();
-
-    return () => {
-      cancelled = true;
+    const onDriveOAuthComplete = () => {
+      loadDriveStatus();
     };
-  }, [session, loadDriveStatus]);
+    window.addEventListener("nac:drive-oauth-complete", onDriveOAuthComplete);
+    return () => window.removeEventListener("nac:drive-oauth-complete", onDriveOAuthComplete);
+  }, [loadDriveStatus]);
 
   useEffect(() => {
     setForm((prev) => ({
@@ -1105,6 +1089,13 @@ export default function AskNacDataVaultPanel({ session }) {
       setError(result.error || "Could not start Google Drive connection.");
       return;
     }
+    let returnView = "intelligence";
+    try {
+      returnView = new URLSearchParams(window.location.search).get("view") || "intelligence";
+    } catch {
+      returnView = "intelligence";
+    }
+    markDriveOAuthPending({ returnView });
     window.location.href = result.authorizeUrl;
   };
 

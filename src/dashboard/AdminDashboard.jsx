@@ -33,6 +33,14 @@ import { SIDEBAR_EVENTS, SIDEBAR_KEYS } from "../lib/sidebarPrefs";
 import { isEditableTarget, isModKey } from "../lib/menuInteraction/platform";
 import { isSupabaseConfigured } from "../lib/supabase";
 import { isAdminPlatformMode } from "../lib/platformMode";
+import { completeDriveOAuth } from "../lib/askNacVaultApi";
+import {
+  clearDriveOAuthPending,
+  hasPendingDriveOAuth,
+  isDriveOAuthCallback,
+  parseDriveOAuthCallback,
+  readDriveOAuthPending,
+} from "../lib/driveOAuthCallback";
 import { useMenuBiDashboard } from "./hooks/useMenuBiDashboard";
 import { useOperationalDashboard } from "./hooks/useOperationalDashboard";
 import { PlatformFiltersProvider, usePlatformFilters } from "./context/PlatformFiltersContext";
@@ -100,6 +108,11 @@ const VIEW_PREFETCHERS = {
   finance: () => import("./views/FinanceCenterView"),
   settings: () => import("./views/SettingsView"),
 };
+
+const handledDriveOAuthCodes = new Set();
+const driveOAuthInflight = new Map();
+let driveOAuthSessionReturnView = "";
+let driveOAuthSessionBanner = null;
 
 const NAV_ICONS = {
   overview: LayoutDashboard,
@@ -209,7 +222,10 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     setActiveView: setAdminView,
     schedulePrefetch,
     cancelPrefetch,
-  } = useKeepAliveNav(adminViewFromLocation("overview", { restaurantSection: restaurantAdminSectionEnabled() }));
+  } = useKeepAliveNav(
+    readDriveOAuthPending()?.returnView
+      || adminViewFromLocation("overview", { restaurantSection: restaurantAdminSectionEnabled() }),
+  );
   const {
     collapsed: globalSidebarCollapsed,
     toggle: toggleGlobalSidebar,
@@ -237,7 +253,122 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
 
   const unifiedOverview = isUnifiedOverviewEnabled();
   const [overviewTab, setOverviewTab] = useState("operations");
+  const [driveOAuthBanner, setDriveOAuthBanner] = useState(driveOAuthSessionBanner);
   const rbac = useRbac();
+
+  useEffect(() => {
+    if (!session?.access_token || typeof window === "undefined") return undefined;
+
+    const pathname = window.location.pathname;
+    const search = window.location.search;
+    const pending = readDriveOAuthPending();
+    const callback = isDriveOAuthCallback({
+      pathname,
+      search,
+      hasPending: hasPendingDriveOAuth(),
+    });
+    if (!callback && !driveOAuthInflight.size) {
+      if (driveOAuthSessionBanner) setDriveOAuthBanner(driveOAuthSessionBanner);
+      return undefined;
+    }
+
+    const parsed = parseDriveOAuthCallback({ search });
+    const returnView = pending?.returnView
+      || driveOAuthSessionReturnView
+      || adminViewFromLocation("overview", { restaurantSection: restaurantAdminSectionEnabled() });
+    driveOAuthSessionReturnView = returnView;
+    if (pending) clearDriveOAuthPending();
+    if (callback || pending) {
+      setAdminView(returnView);
+      window.history.replaceState(
+        {},
+        "",
+        `${window.location.pathname}?view=${encodeURIComponent(returnView)}`,
+      );
+    } else if (driveOAuthSessionReturnView) {
+      setAdminView(driveOAuthSessionReturnView);
+    }
+
+    const applyBanner = (banner) => {
+      driveOAuthSessionBanner = banner;
+      setDriveOAuthBanner(banner);
+    };
+
+    if (parsed.error) {
+      const errorKey = `error:${parsed.error}:${parsed.state || ""}`;
+      if (!handledDriveOAuthCodes.has(errorKey)) {
+        handledDriveOAuthCodes.add(errorKey);
+        applyBanner({ kind: "error", message: "Google Drive reconnect was cancelled." });
+      } else if (driveOAuthSessionBanner) {
+        setDriveOAuthBanner(driveOAuthSessionBanner);
+      }
+      return undefined;
+    }
+
+    const code = parsed.code || [...driveOAuthInflight.keys()][0] || "";
+    if (!code) {
+      if (driveOAuthSessionBanner) setDriveOAuthBanner(driveOAuthSessionBanner);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const finish = (result) => {
+      if (cancelled) return;
+      const banner = result?.ok
+        ? {
+            kind: "success",
+            message: result.googleAccountEmail
+              ? `Google Drive connected: ${result.googleAccountEmail}`
+              : "Google Drive connected.",
+          }
+        : {
+            kind: "error",
+            message: result?.error || "Google Drive reconnect failed.",
+          };
+      applyBanner(banner);
+      window.dispatchEvent(new CustomEvent("nac:drive-oauth-complete", { detail: result }));
+    };
+
+    if (driveOAuthInflight.has(code)) {
+      driveOAuthInflight.get(code).then(finish);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (handledDriveOAuthCodes.has(code)) {
+      if (driveOAuthSessionBanner) setDriveOAuthBanner(driveOAuthSessionBanner);
+      return undefined;
+    }
+
+    handledDriveOAuthCodes.add(code);
+    const request = completeDriveOAuth(session, {
+      code,
+      redirectUri: `${window.location.origin}${window.location.pathname}`,
+    })
+      .catch(() => ({ ok: false, error: "Google Drive reconnect failed." }))
+      .then((result) => {
+        driveOAuthInflight.delete(code);
+        driveOAuthSessionBanner = result?.ok
+          ? {
+              kind: "success",
+              message: result.googleAccountEmail
+                ? `Google Drive connected: ${result.googleAccountEmail}`
+                : "Google Drive connected.",
+            }
+          : {
+              kind: "error",
+              message: result?.error || "Google Drive reconnect failed.",
+            };
+        return result;
+      });
+    driveOAuthInflight.set(code, request);
+    request.then(finish);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session, setAdminView]);
 
   const filters = usePlatformFilters();
   const liveMode = filters.liveMode;
@@ -498,6 +629,37 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
     >
       <RbacBranchConstraint activeView={adminView} />
       {nacStagingEnabled() && <p data-testid="staging-banner">{STAGING_LABEL} — this build cannot write to production.</p>}
+      {driveOAuthBanner ? (
+        <div
+          className="nac-drive-oauth-banner"
+          role="status"
+          data-testid="drive-oauth-banner"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            margin: "12px 16px 0",
+            padding: "10px 14px",
+            borderRadius: 10,
+            border: "1px solid rgba(255,255,255,0.12)",
+            background: driveOAuthBanner.kind === "success" ? "rgba(46, 125, 80, 0.18)" : "rgba(160, 64, 64, 0.18)",
+            color: "#f9f9f7",
+          }}
+        >
+          <span>{driveOAuthBanner.message}</span>
+          <button
+            type="button"
+            className="nac-pc-btn nac-pc-btn--secondary"
+            onClick={() => {
+              driveOAuthSessionBanner = null;
+              setDriveOAuthBanner(null);
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
       {isMobileIntelligence ? (
         <nav className="nac-mobile-staff" aria-label="Staff shortcuts">
           <select aria-label="Go to workspace" value={adminView} onChange={(event) => setAdminView(event.target.value)}>

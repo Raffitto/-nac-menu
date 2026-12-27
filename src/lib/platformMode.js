@@ -1,6 +1,7 @@
 /** Deployment platform mode — public guest menu vs internal NAC OS admin site. */
 
 import { readRecoveryCallback } from "./passwordRecovery";
+import { hasPendingDriveOAuth, isDriveOAuthCallback } from "./driveOAuthCallback";
 
 export const PLATFORM_MODES = {
   PUBLIC: "public",
@@ -33,6 +34,14 @@ function isRecoveryCallback(location) {
   return callback.isRecovery || callback.expired;
 }
 
+function isDriveOAuthRootCallback({ pathname, search }) {
+  return isDriveOAuthCallback({
+    pathname,
+    search,
+    hasPending: hasPendingDriveOAuth(),
+  });
+}
+
 /**
  * Resolve which root experience to mount. Special routes take priority over platform mode.
  * Review QR detection is unchanged — callers pass the same flag as index.js.
@@ -46,7 +55,10 @@ export function resolveRootAppKind({
 } = {}) {
   const path = String(pathname || "/").replace(/\/$/, "") || "/";
 
-  if (path === "/reset-password" || isRecoveryCallback({ search, hash })) return "reset-password";
+  if (path !== "/reset-password" && isDriveOAuthRootCallback({ pathname: path, search })) {
+    return "admin";
+  }
+  if (path === "/reset-password" || isRecoveryCallback({ pathname: path, search, hash })) return "reset-password";
   if (path === "/leaderboard") return "leaderboard";
   if (isReviewQr) return "review";
   if (path === "/inventory") return "inventory";
