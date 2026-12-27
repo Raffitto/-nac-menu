@@ -209,8 +209,8 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             <p>BOH sheets: 6 · Bar sheets: 5 · Unmapped departments stay in exceptions.</p>
             <DataStateBadge state={activeSnapshot.stock.source === "v3_wastage_workbook" ? "live" : "stale"} lastUpdated="2026-09-30" />
             <div className="nac-v3-dropzone">
-              <label>
-                Load v3 Operational Wastage Workbook (read-only)
+              <label className="nac-file-picker">
+                <span className="nac-pc-btn nac-pc-btn--secondary">Load v3 Operational Wastage Workbook (read-only)</span>
                 <input
                   type="file"
                   accept=".xlsx"

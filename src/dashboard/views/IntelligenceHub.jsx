@@ -194,8 +194,6 @@ function IntelligenceHubDesktop() {
 
       <IntelligenceDataStatus />
 
-      {activeTab !== "ask" ? <ExecutiveAnalyticsWorkspace /> : null}
-
       <HubTabs
         tabs={visibleTabs}
         active={activeTab}
@@ -233,6 +231,8 @@ function IntelligenceHubDesktop() {
           {workspaceControlsOpen ? workspaceChrome : null}
         </section>
       ) : workspaceChrome}
+
+      <ExecutiveAnalyticsWorkspace />
 
       <IntelligenceTabPanels
         activeTab={activeTab}

@@ -599,6 +599,21 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
             <span>{snapshots?.latestDate || "Snapshot date unavailable"}</span>
           </div>
         </button>
+
+        <button type="button" className="nac-exec-kpi-card" onClick={() => openEvidence("orders")}>
+          <div className="nac-exec-kpi-top">
+            <span className="nac-exec-kpi-label">Open Orders</span>
+            <span className={"nac-exec-status-pill " + (orders?.openOrders ? "is-lagged" : statusClass(orders?.status))}>
+              {orders?.openOrders == null ? UNAVAILABLE_LABEL : "Operational alert"}
+            </span>
+          </div>
+          <div className={"nac-exec-kpi-value" + (orders?.openOrders == null ? " is-unavailable" : "")}>
+            {formatCountMetric(orders?.openOrders)}
+          </div>
+          <div className="nac-exec-kpi-meta">
+            <span>Excluded from Ex-VAT Net, orders, and covers</span>
+          </div>
+        </button>
       </div>
 
       {/* Trends & Top Performers */}

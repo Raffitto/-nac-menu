@@ -19,18 +19,20 @@
 }
 
 [data-theme="dark"] .nac-p1-report,
-.dark .nac-p1-report {
-  --p1-canvas: #121c1f;
-  --p1-surface: #182529;
-  --p1-border: rgba(249, 249, 247, 0.12);
-  --p1-ink: #f3f5f4;
-  --p1-muted: #a6b7bc;
+.dark .nac-p1-report,
+.admin-shell .nac-p1-report {
+  --p1-canvas: #1b2a2e;
+  --p1-surface: #223439;
+  --p1-border: rgba(212, 189, 146, 0.16);
+  --p1-ink: #f4f1ea;
+  --p1-muted: #a9b9bc;
 }
 
 .nac-p1-header {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: flex-start;
   gap: 16px;
   margin-bottom: 18px;
 }

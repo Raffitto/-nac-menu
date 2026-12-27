@@ -90,7 +90,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             Connected revenue uses completed-order Ex-VAT Net Sales.
           </p>
         </div>
-        <button type="button" className="nac-pc-btn" onClick={reload}>Refresh Weekly Snapshot</button>
+        <button type="button" className="nac-pc-btn nac-p1-refresh" onClick={reload}>Refresh Weekly Snapshot</button>
       </header>
 
       {loading ? <p className="nac-p1-muted">Loading finance snapshot…</p> : null}
@@ -200,7 +200,10 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
           <article className="nac-p1-card nac-p1-section">
             <h2>Historical Income Statement validator</h2>
             <p className="nac-p1-muted">Parsed locally in the browser. Nothing is uploaded or stored.</p>
-            <input className="nac-p1-input" type="file" accept=".xlsx" onChange={onFile} data-testid="pnl-validator-file" />
+            <label className="nac-file-picker">
+              <span className="nac-pc-btn nac-pc-btn--secondary">Choose P&amp;L workbook</span>
+              <input type="file" accept=".xlsx" onChange={onFile} data-testid="pnl-validator-file" />
+            </label>
             {validatorError ? <p role="alert">{validatorError}</p> : null}
             {validator ? (
               <div>

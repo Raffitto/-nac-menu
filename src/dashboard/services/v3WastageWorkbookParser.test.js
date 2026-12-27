@@ -78,5 +78,52 @@ describe("v3WastageWorkbookParser", () => {
     expect(barWb.worksheets.map((s) => s.name)).toEqual(BAR_SHEET_NAMES);
     expect(bohWb.worksheets).toHaveLength(6);
     expect(barWb.worksheets).toHaveLength(5);
+
+    const staffSheet = bohWb.getWorksheet("Staff Food");
+    expect(staffSheet.getRow(2).getCell(4).value).toBe(3);
+    expect(typeof staffSheet.getRow(2).getCell(4).value).toBe("number");
+    const staffTotal = staffSheet.getRow(3).getCell(5).value;
+    expect(staffTotal && staffTotal.formula).toMatch(/SUM\(E2:E2\)/);
+    expect(snapshot.stock.john.boh_staff_food[0].qty).toBe(3);
+    expect(snapshot.stock.john.boh_staff_food[0].unitPrice).toBe(3);
+  });
+
+  test("preserves per-gram unit cost instead of rounding 0.00289 SAR/Gm to zero", async () => {
+    const loaded = await import("exceljs");
+    const ExcelJSLib = loaded.default || loaded;
+    const workbook = new ExcelJSLib.Workbook();
+    const daily = workbook.addWorksheet("DAILY ENTRY");
+    daily.addRow(["Date", "Department", "Type", "Item", "Qty", "Unit", "Reason (Waste only)", "Staff", "Verified By", "Transfer Location (if Transfer)", "Est. Cost SAR"]);
+    daily.addRow(["2026-12-21", "BOH", "Waste", "Onion Red", 100, "Gm", "spoilage", "Ali", "John", "", ""]);
+    const items = workbook.addWorksheet("ITEM MASTER");
+    items.addRow(["Display Item", "Item Name", "SKU", "Department", "Category", "Base Unit", "Unit Cost"]);
+    items.addRow(["Onion Red", "Onion Red", "RM-ONION", "BOH", "Raw Materials", "Gm", 0.00289]);
+    workbook.addWorksheet("RECIPE MASTER").addRow(["Product Name", "Ingredient Cost"]);
+    const parsed = await parseV3WastageWorkbook(await workbook.xlsx.writeBuffer());
+    const onion = parsed.records.find((row) => row.item === "Onion Red");
+    expect(onion.unitCost).toBe(0.00289);
+    expect(onion.estCost).toBe(0.289);
+    const mapped = mapV3RecordsToJohnSheets(parsed.records, ["2026-12-21"]);
+    expect(mapped.sheets.boh_raw_waste[0].unitPrice).toBe(0.00289);
+    expect(mapped.sheets.boh_raw_waste[0].unitPrice).not.toBe(0);
+  });
+
+  test("does not let a later blank-cost ITEM MASTER row overwrite a priced duplicate Item Name", async () => {
+    const loaded = await import("exceljs");
+    const ExcelJSLib = loaded.default || loaded;
+    const workbook = new ExcelJSLib.Workbook();
+    const daily = workbook.addWorksheet("DAILY ENTRY");
+    daily.addRow(["Date", "Department", "Type", "Item", "Qty", "Unit", "Reason (Waste only)", "Staff", "Verified By", "Transfer Location (if Transfer)", "Est. Cost SAR"]);
+    daily.addRow(["2026-12-21", "BOH", "Waste", "Potato", 50, "Gm", "spoilage", "Ali", "John", "", ""]);
+    const items = workbook.addWorksheet("ITEM MASTER");
+    items.addRow(["Display Item", "Item Name", "SKU", "Department", "Category", "Base Unit", "Unit Cost"]);
+    items.addRow(["Potato", "Potato", "RM-POT", "BOH", "Raw Materials", "Gm", 0.00298]);
+    items.addRow(["Potato peeled", "Potato", "RM-POT-2", "BOH", "Raw Materials", "Kg", ""]);
+    workbook.addWorksheet("RECIPE MASTER").addRow(["Product Name", "Ingredient Cost"]);
+    const parsed = await parseV3WastageWorkbook(await workbook.xlsx.writeBuffer());
+    const potato = parsed.records.find((row) => row.item === "Potato");
+    expect(potato.unitCost).toBe(0.00298);
+    expect(potato.estCost).toBe(0.149);
+    expect(potato.sku).toBe("RM-POT");
   });
 });

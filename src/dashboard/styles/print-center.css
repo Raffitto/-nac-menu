@@ -17,12 +17,13 @@
 }
 
 [data-theme="dark"] .nac-print-center,
-.dark .nac-print-center {
-  --pc-canvas: #121c1f;
-  --pc-surface: #182529;
-  --pc-border: rgba(249, 249, 247, 0.12);
-  --pc-ink: #f3f5f4;
-  --pc-muted: #a6b7bc;
+.dark .nac-print-center,
+.admin-shell .nac-print-center {
+  --pc-canvas: #1b2a2e;
+  --pc-surface: #223439;
+  --pc-border: rgba(212, 189, 146, 0.16);
+  --pc-ink: #f4f1ea;
+  --pc-muted: #a9b9bc;
 }
 
 .nac-pc-header {

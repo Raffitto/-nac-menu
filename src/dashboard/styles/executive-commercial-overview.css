@@ -24,12 +24,13 @@
 }
 
 [data-theme="dark"] .nac-exec-commercial,
-.dark .nac-exec-commercial {
-  --nac-canvas: #121c1f;
-  --nac-surface: #182529;
-  --nac-border: rgba(249, 249, 247, 0.11);
-  --nac-ink: #f3f5f4;
-  --nac-ink-muted: #a6b7bc;
+.dark .nac-exec-commercial,
+.admin-shell .nac-exec-commercial {
+  --nac-canvas: #1b2a2e;
+  --nac-surface: #223439;
+  --nac-border: rgba(212, 189, 146, 0.16);
+  --nac-ink: #f4f1ea;
+  --nac-ink-muted: #a9b9bc;
   --nac-ok: #5cd6a6;
   --nac-ok-bg: rgba(92, 214, 166, 0.14);
   --nac-warn: #f0b86c;
@@ -122,9 +123,21 @@
 
 .nac-exec-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 22px;
+}
+
+@media (max-width: 1100px) {
+  .nac-exec-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .nac-exec-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .nac-exec-kpi-card {
@@ -399,7 +412,8 @@
 }
 
 [data-theme="dark"] .nac-evidence-drawer,
-.dark .nac-evidence-drawer {
+.dark .nac-evidence-drawer,
+.admin-shell .nac-evidence-drawer {
   background: #162226;
   color: #f3f5f4;
 }

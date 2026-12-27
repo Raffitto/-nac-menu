@@ -72,9 +72,31 @@ function normalizeKey(value) {
   return cellText(value).toLowerCase().replace(/\s+/g, " ");
 }
 
-function classifyItem({ department, type, item, itemMaster, recipeMaster }) {
+function roundUnitCost(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100000) / 100000;
+}
+
+function rememberItemMaster(map, key, record) {
+  if (!key) return;
+  const existing = map.get(key);
+  if (existing && existing.unitCost !== null && record.unitCost === null) return;
+  if (existing && existing.unitCost !== null && record.unitCost !== null) return;
+  map.set(key, record);
+}
+
+function lookupItemMaster(itemMaster, itemMasterByUnit, item, unit) {
+  if (unit) {
+    const unitHit = itemMasterByUnit.get(normalizeKey(item) + "|" + normalizeKey(unit));
+    if (unitHit) return unitHit;
+  }
+  return itemMaster.get(normalizeKey(item)) || null;
+}
+
+function classifyItem({ department, type, item, unit, itemMaster, itemMasterByUnit, recipeMaster }) {
   const recipe = recipeMaster.get(normalizeKey(item));
-  const master = itemMaster.get(normalizeKey(item));
+  const master = lookupItemMaster(itemMaster, itemMasterByUnit, item, unit);
   const category = normalizeKey(master?.category || recipe?.category || "");
   const dept = String(department || master?.department || "").toUpperCase();
   const movement = normalizeKey(type);
@@ -94,7 +116,7 @@ function classifyItem({ department, type, item, itemMaster, recipeMaster }) {
     movementKind,
     sku: master?.sku || "",
     unit: master?.baseUnit || "",
-    unitCost: master?.unitCost ?? recipe?.ingredientCost ?? null,
+    unitCost: roundUnitCost(master?.unitCost ?? recipe?.ingredientCost ?? null),
   };
 }
 
@@ -143,6 +165,7 @@ export async function parseV3WastageWorkbook(buffer) {
   }
 
   const itemMaster = new Map();
+  const itemMasterByUnit = new Map();
   const itemRows = [];
   if (items) {
     const header = findHeaderRow(items, ["item name"]) || findHeaderRow(items, ["display item"]);
@@ -162,8 +185,16 @@ export async function parseV3WastageWorkbook(buffer) {
         };
         if (!record.displayItem && !record.itemName) return;
         itemRows.push(record);
-        if (record.displayItem) itemMaster.set(normalizeKey(record.displayItem), record);
-        if (record.itemName) itemMaster.set(normalizeKey(record.itemName), record);
+        if (record.displayItem) rememberItemMaster(itemMaster, normalizeKey(record.displayItem), record);
+        if (record.itemName) rememberItemMaster(itemMaster, normalizeKey(record.itemName), record);
+        if (record.baseUnit) {
+          if (record.displayItem) {
+            rememberItemMaster(itemMasterByUnit, normalizeKey(record.displayItem) + "|" + normalizeKey(record.baseUnit), record);
+          }
+          if (record.itemName) {
+            rememberItemMaster(itemMasterByUnit, normalizeKey(record.itemName) + "|" + normalizeKey(record.baseUnit), record);
+          }
+        }
       });
     }
   }
@@ -207,9 +238,9 @@ export async function parseV3WastageWorkbook(buffer) {
     const verifiedBy = cellText(readByHeaders(row, dailyHeader.headers, ["verified by"]));
     const transferLocation = cellText(readByHeaders(row, dailyHeader.headers, ["transfer location (if transfer)", "transfer location"]));
     let estCost = cellNumber(readByHeaders(row, dailyHeader.headers, ["est. cost sar", "est cost sar", "est. cost"]));
-    const classified = classifyItem({ department, type, item, itemMaster, recipeMaster });
+    const classified = classifyItem({ department, type, item, unit, itemMaster, itemMasterByUnit, recipeMaster });
     if (estCost === null && qty !== null && classified.unitCost !== null) {
-      estCost = Math.round(qty * classified.unitCost * 100) / 100;
+      estCost = roundUnitCost(qty * classified.unitCost);
     }
     records.push({
       date,
@@ -223,6 +254,7 @@ export async function parseV3WastageWorkbook(buffer) {
       verifiedBy,
       transferLocation,
       estCost,
+      unitCost: classified.unitCost,
       sku: classified.sku,
       itemClass: classified.itemClass,
       movementKind: classified.movementKind,
@@ -263,7 +295,12 @@ export function mapV3RecordsToJohnSheets(records, weekDates = []) {
         unit: record.unit || "",
         reason: record.reason || "",
         destination: dest,
-        unitPrice: record.estCost !== null && record.qty ? Math.round((record.estCost / record.qty) * 100) / 100 : null,
+        unitPrice: record.unitCost != null
+          ? roundUnitCost(record.unitCost)
+          : record.estCost !== null && record.qty
+            ? roundUnitCost(record.estCost / record.qty)
+            : null,
+        qty: 0,
         days: Object.fromEntries((weekDates || []).map((d) => [d, null])),
         destinationsByDay: Object.fromEntries((weekDates || []).map((d) => [d, ""])),
       });
@@ -271,6 +308,10 @@ export function mapV3RecordsToJohnSheets(records, weekDates = []) {
     const row = index[record.sheetKey].get(key);
     if (record.qty !== null) {
       row.days[record.date] = (row.days[record.date] || 0) + record.qty;
+      row.qty = (row.qty || 0) + record.qty;
+    }
+    if (row.unitPrice == null && record.unitCost != null) {
+      row.unitPrice = roundUnitCost(record.unitCost);
     }
     if (dest) row.destinationsByDay[record.date] = dest;
     if (record.reason) row.reason = record.reason;

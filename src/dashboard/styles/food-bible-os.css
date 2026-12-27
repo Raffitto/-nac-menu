@@ -25,6 +25,13 @@
   font-size: 12px;
 }
 
+.nacos-food-bible input[type="date"] {
+  color-scheme: dark;
+  background: #223439;
+  color: #f4f1ea;
+  border: 1px solid rgba(212, 189, 146, 0.16);
+}
+
 .nacos-food-bible-branch select {
   min-height: 42px;
   border-radius: 10px;
