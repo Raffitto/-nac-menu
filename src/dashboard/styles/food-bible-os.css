@@ -41,6 +41,15 @@
   padding: 0 10px;
 }
 
+.admin-shell[data-theme="light"] .nacos-food-bible-branch {
+  color: #3d5258;
+}
+.admin-shell[data-theme="light"] .nacos-food-bible-branch select {
+  background: #ffffff;
+  color: #1a282c;
+  border-color: rgba(48, 72, 78, 0.18);
+}
+
 .nacos-food-bible .inv-food-bible {
   max-width: none;
 }

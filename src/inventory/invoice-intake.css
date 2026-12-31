@@ -1249,5 +1249,23 @@
 .admin-shell[data-theme="light"] .inv-post-status--posted,
 .admin-shell[data-theme="light"] .inv-fb-checklist .is-complete { color: #1f6f54; }
 .admin-shell[data-theme="light"] .inv-button--danger { color: #8f3d36; }
+.admin-shell[data-theme="light"] .inv-button--ghost {
+  color: #1a282c;
+  border-color: rgba(48, 72, 78, 0.28);
+  background: transparent;
+}
 .admin-shell[data-theme="light"] .inv-file { color: #6f5b38; }
+
+.admin-shell[data-theme="light"] .nacos-food-bible,
+.admin-shell[data-theme="light"] .inv-food-bible {
+  --inv-muted: #3d5258;
+  --inv-border: rgba(48, 72, 78, 0.16);
+  color: #1a282c;
+}
+.admin-shell[data-theme="light"] .nacos-food-bible .inv-ingredients-filter,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-ingredients-filter,
+.admin-shell[data-theme="light"] .nacos-food-bible .inv-ingredients-count,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-fb-summary span {
+  color: #3d5258;
+}
 
