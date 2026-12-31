@@ -5,12 +5,14 @@ import { navigateAdminView } from "../lib/adminNavigate";
 import { useRbacOptional } from "../context/RbacContext";
 import { usePlatformFiltersOptional } from "../context/PlatformFiltersContext";
 import { useAdminTheme } from "../theme/adminTheme";
+import { resolveOverviewCommercialBranch } from "../utils/overviewCommercialBranch";
 
 export default function AdminShellChrome({ branchId = "khobar", enabled = true }) {
   const rbac = useRbacOptional();
   const filters = usePlatformFiltersOptional();
   const canNetwork = Boolean(rbac?.canAccessAllBranches?.());
   const { theme, toggleTheme } = useAdminTheme();
+  const healthBranchId = resolveOverviewCommercialBranch(filters?.branch || branchId, rbac?.profile);
 
   return (
     <div className="nac-ent-shell-chrome" data-testid="admin-shell-chrome">
@@ -44,7 +46,7 @@ export default function AdminShellChrome({ branchId = "khobar", enabled = true }
         <button type="button" className="nac-ent-btn nac-ent-btn--secondary" onClick={() => navigateAdminView("weekly-reports")}>
           Reports
         </button>
-        <SourceHealthPill branchId={branchId === "all" || !branchId ? "khobar" : branchId} enabled={enabled} />
+        <SourceHealthPill branchId={healthBranchId || branchId} enabled={enabled && Boolean(healthBranchId)} />
       </div>
     </div>
   );

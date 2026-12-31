@@ -46,7 +46,10 @@ describe("Overview polish contracts", () => {
     expect(overviewSrc).not.toContain("commerce_orders");
     expect(overviewSrc).toContain("Completed orders");
     expect(overviewSrc).toContain("Sales by order type");
-    expect(overviewSrc).toContain("wastageKpiMeta");
+    expect(overviewSrc).toContain("v3WasteRows");
+    expect(overviewSrc).toContain("mapped entries");
+    expect(overviewSrc).toContain("cost not mapped");
+    expect(overviewSrc).not.toContain("wastageKpiMeta");
     expect(overviewSrc).not.toMatch(/BOH 0/);
     const chartSrc = fs.readFileSync(path.join(__dirname, "services/executiveChartData.js"), "utf8");
     expect(chartSrc).toContain("No connected wastage feed");
@@ -56,6 +59,11 @@ describe("Overview polish contracts", () => {
   test("Overview does not stay blocked on BI skeletons before commercial data", () => {
     expect(opsSrc).toContain("ExecutiveCommercialOverview");
     expect(opsSrc).not.toMatch(/if \(loading && !data\) \{\s*return \(\s*<section className="nac-ops-dash">/);
+  });
+
+  test("network Overview commercial sales follow allowed branches instead of forcing Khobar", () => {
+    expect(opsSrc).toContain("resolveOverviewCommercialBranch");
+    expect(opsSrc).not.toMatch(/\["all", "network"\]\.includes\(filters\.branch\) \? "khobar"/);
   });
 
   test("coverage cards keep status, timestamps, and notes on separate lines", () => {

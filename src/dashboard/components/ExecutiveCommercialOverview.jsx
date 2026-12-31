@@ -530,11 +530,13 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => navigateAdminView("weekly-reports")}>
           <span className="nac-ent-kpi-label">Wastage · last completed week</span>
-          <span className={"nac-ent-kpi-value" + (coverage?.wastage?.value == null ? " is-unavailable" : "")}>
-            {v3WasteRows > 0 ? formatCountMetric(v3WasteRows) + " mapped entries" : UNAVAILABLE_LABEL}
+          <span className={"nac-ent-kpi-value" + (v3WasteRows != null ? "" : " is-unavailable")}>
+            {v3WasteRows != null ? formatCountMetric(v3WasteRows) + " mapped entries" : UNAVAILABLE_LABEL}
           </span>
           <span className="nac-ent-kpi-meta">
-            {v3WasteRows > 0 ? "V3 workbook · " + v3Stock.weekStart + " to " + v3Stock.weekEnding + " · cost not verified" : "No verified mapped wastage entries for this week"}
+            {v3WasteRows != null
+              ? "V3 workbook · " + v3Stock.weekStart + " to " + v3Stock.weekEnding + " · cost not mapped"
+              : "No verified mapped wastage entries for this week"}
           </span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => navigateAdminView("reviews")}>
