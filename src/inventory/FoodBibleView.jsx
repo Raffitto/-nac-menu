@@ -96,17 +96,22 @@ export default function FoodBibleView({
   const canEditNetwork = canManageNetworkRecipes(access);
   const canEdit = canEditBranch || canEditNetwork;
 
+  const requestId = useRef(0);
   const refresh = useCallback(async ({ force = true } = {}) => {
+    const id = ++requestId.current;
+    setLoading(true);
     setError("");
     try {
       const [data, staffAccess] = await Promise.all([
         fetchFoodBibleOverview({ branchId, asOf: costAsOf, forceRefresh: force }),
-        fetchInventoryStaffAccess(),
+        fetchInventoryStaffAccess().catch(() => null),
       ]);
+      if (id !== requestId.current) return;
       setOverview({ ...data, costByCanonicalId: data.costByCanonicalId || {} });
       setAccess(staffAccess);
       fetchCanonicalCostContext({ branchId, asOf: `${costAsOf}T23:59:59+03:00` })
         .then((costContext) => {
+          if (id !== requestId.current) return;
           setOverview((current) => current ? {
             ...current,
             costByCanonicalId: costContext.costByCanonicalId || {},
@@ -114,14 +119,17 @@ export default function FoodBibleView({
         })
         .catch(() => {});
     } catch (err) {
-      setError(friendlyRecipeError(err, "Could not load Food Bible."));
+      if (id === requestId.current) setError(friendlyRecipeError(err, "Could not load Food Bible."));
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [branchId, costAsOf]);
 
   useEffect(() => {
+    setOverview(null);
+    setAccess(null);
     refresh({ force: false });
+    return () => { requestId.current++; };
   }, [refresh]);
 
   useEffect(() => {
@@ -594,7 +602,7 @@ export default function FoodBibleView({
 
       {enablePrint&&printJob?.branchId===branchId&&<PrintPreview job={printJob.job} onClose={()=>setPrintJob(null)}/>}
       <p className="inv-ingredients-count" data-testid="food-bible-result-count">
-        {loading ? "Loading Food Bible…" : `${filtered.length} item${filtered.length === 1 ? "" : "s"}`}
+        {loading ? "Loading Food Bible…" : error && !overview ? "Catalogue read failed — retry" : `${filtered.length} item${filtered.length === 1 ? "" : "s"}`}
         {!loading && !canEdit ? " · Read-only access" : ""}
       </p>
 
@@ -602,6 +610,11 @@ export default function FoodBibleView({
         <div className="inv-ingredients-state" data-testid="food-bible-loading-state">
           <Loader2 size={22} className="inv-spin" aria-hidden="true" />
           Loading Food Bible…
+        </div>
+      ) : error && !overview ? (
+        <div className="inv-ingredients-state" role="alert">
+          <p>Catalogue could not be loaded. Existing recipes have not been removed.</p>
+          <button type="button" className="inv-button" onClick={() => refresh()}>Retry</button>
         </div>
       ) : !loading && filtered.length === 0 && (overview?.rows || []).length === 0 ? (
         <div className="inv-ingredients-state" data-testid="food-bible-empty-state">

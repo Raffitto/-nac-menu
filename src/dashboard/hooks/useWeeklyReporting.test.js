@@ -4,6 +4,7 @@ import useWeeklyReporting from "./useWeeklyReporting";
 const mockFetch = jest.fn();
 
 jest.mock("../services/weeklyReportingService", () => ({
+  assertReportAccess: () => ({ ok: true }),
   latestCompletedWeekEnding: () => "2026-12-26",
   fetchWeeklyReportingSnapshot: (...args) => mockFetch(...args),
 }));

@@ -888,7 +888,6 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
     recipeRows,
     ingredientRows,
     versionRows,
-    lineCountRows,
   ] = await Promise.all([
     mark("menuCatalogue", () => fetchMenuCatalogueForBranch({
       branchId,
@@ -948,13 +947,6 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
       }
       throw new Error(`Fetch recipe versions: ${error.message}`);
     }),
-    mark("lineCounts", () => unwrap(
-      requireClient()
-        .from("inventory_recipe_version_lines")
-        .select("recipe_version_id")
-        .order("recipe_version_id"),
-      "Fetch recipe line counts",
-    )),
   ]);
   timings.parallelWall = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - waveStarted);
   if (menuError) throw new Error(`Fetch menu for Food Bible: ${menuError.message}`);
@@ -969,6 +961,23 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
   for (const recipe of recipes) {
     versionByRecipe.set(recipe.id, mapVersionRow(pickWorkingVersion(versions, recipe.id)));
   }
+
+  // Only visible working versions need counts; never scan historical lines for every branch.
+  const workingIds = [...new Set([...versionByRecipe.values()].map((v) => v?.id).filter(Boolean))];
+  const lineCountRows = await mark("lineCounts", async () => {
+    const all = [];
+    for (let i = 0; i < workingIds.length; i += 20) {
+      const ids = workingIds.slice(i, i + 20);
+      const read = () => requireClient().from("inventory_recipe_version_lines")
+        .select("recipe_version_id").in("recipe_version_id", ids).order("recipe_version_id");
+      let rows;
+      try { rows = await unwrap(read(), "Fetch recipe line counts"); }
+      catch { rows = await unwrap(read(), "Fetch recipe line counts (retry)"); }
+      if ((rows || []).length >= 1000) throw new Error("Recipe line counts exceeded the safe read limit. Retry after narrowing the catalogue.");
+      all.push(...(rows || []));
+    }
+    return all;
+  });
 
   const ingredientById = new Map(ingredientRows.map((ingredient) => [ingredient.id, ingredient]));
   const recipeById = new Map(recipes.map((recipe) => [recipe.id, recipe]));
@@ -1104,7 +1113,7 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
     detailsDeferred: true,
     meta: {
       timings,
-      requestCount: 7,
+      requestCount: 6 + Math.ceil(workingIds.length / 20),
       fetchedAt: new Date().toISOString(),
       cacheHit: false,
     },

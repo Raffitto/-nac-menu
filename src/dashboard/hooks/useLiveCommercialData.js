@@ -5,7 +5,7 @@ import {
   peekDashboardQueryCache,
 } from "../services/dashboardQueryCache";
 
-const COMMERCIAL_LOAD_DEADLINE_MS = 12000;
+const COMMERCIAL_LOAD_DEADLINE_MS = 16000;
 
 function withDeadline(promise, ms, fallback) {
   let timer;
@@ -17,8 +17,8 @@ function withDeadline(promise, ms, fallback) {
   });
 }
 
-export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled = true } = {}) {
-  const cacheKey = ["commercial", branchId, days];
+export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate = null, enabled = true } = {}) {
+  const cacheKey = ["commercial", branchId, days, ...(endDate ? [endDate] : [])];
   const peeked = enabled ? peekDashboardQueryCache(cacheKey) : undefined;
   const [snapshot, setSnapshot] = useState(peeked || null);
   const [loading, setLoading] = useState(Boolean(enabled) && peeked === undefined);
@@ -29,12 +29,14 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
   const load = useCallback(
     async ({ silent = false } = {}) => {
       if (!enabled) {
+        ++reqIdRef.current;
         setLoading(false);
         setRefreshing(false);
         return;
       }
       const reqId = ++reqIdRef.current;
-      const warm = !silent ? peekDashboardQueryCache(["commercial", branchId, days]) : undefined;
+      setSnapshot((old) => old?.branchId === branchId && old?.windowDays === days && (old?.requestedEndDate || null) === endDate ? old : null);
+      const warm = !silent ? peekDashboardQueryCache(["commercial", branchId, days, ...(endDate ? [endDate] : [])]) : undefined;
       if (warm !== undefined) {
         setSnapshot(warm);
         setLoading(false);
@@ -48,15 +50,18 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
         // fetchLiveCommercialSnapshot owns the commercial cache key.
         // Wrapping it again with the same key deadlocks the in-flight entry.
         const result = await withDeadline(
-          fetchLiveCommercialSnapshot({ branchId, days, bypassCache: silent }),
+          fetchLiveCommercialSnapshot({ branchId, days, endDate, bypassCache: silent }),
           COMMERCIAL_LOAD_DEADLINE_MS,
           { __timedOut: true },
         );
         if (reqId !== reqIdRef.current) return;
         if (result?.__timedOut) {
           setError("Completed-order performance did not arrive. Retry.");
+        } else if (result?.errors?.some((message) => message.startsWith("commerce_orders:"))) {
+          setError("Sales source failed to load. Retry; previously verified values are retained.");
         } else {
           setSnapshot(result || null);
+          if (result?.errors?.length) setError("Some connected sources could not be loaded. Retry for missing data.");
         }
       } catch (err) {
         if (reqId !== reqIdRef.current) return;
@@ -68,11 +73,12 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
         }
       }
     },
-    [branchId, days, enabled],
+    [branchId, days, endDate, enabled],
   );
 
   useEffect(() => {
     load({ silent: false });
+    return () => { reqIdRef.current++; };
   }, [load]);
 
   const reload = useCallback(() => {
@@ -82,7 +88,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, enabled 
   }, [load, branchId]);
 
   return {
-    snapshot,
+    snapshot: snapshot?.branchId === branchId && snapshot?.windowDays === days && (snapshot?.requestedEndDate || null) === endDate ? snapshot : null,
     loading,
     refreshing,
     error,

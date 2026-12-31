@@ -22,5 +22,6 @@ export function prefetchManagementSnapshots({ branchId = "khobar", profile, incl
       weekEnding,
       getProfile: () => profile,
     }),
+    { shouldCache: (value) => !value?.suppressed && !value?.sourceErrors?.length },
   ).catch(() => {});
 }

@@ -392,3 +392,39 @@ describe("weeklyReportingService", () => {
     expect(result.snapshot.commercial.week.netSalesMinor).not.toBeNull();
   });
 });
+
+test("selected week remains complete when historical orders fail (synthetic audit regression)", async () => {
+  // Synthetic data reproduces the audit's totals; not production order records.
+  const rows = Array.from({ length: 728 }, (_, i) => order(WEEK_DATES[i % 7], {
+    id: "synthetic-" + i, covers: i < 114 ? 3 : 2,
+    net_sales: i === 0 ? 128214 - 727 * 176 : 176,
+    discount: i === 0 ? 69 : 0,
+  }));
+  for (let i = 0; i < 28; i++) rows.push(order(WEEK_DATES[i % 7], { id: "open-" + i, status: "open" }));
+  const client = {
+    from(table) {
+      let start;
+      const chain = {
+        select() { return chain; }, eq() { return chain; }, is() { return chain; },
+        gte(col, value) { if (col === "business_date") start = value; return chain; },
+        lte() { return chain; }, order() { return chain; },
+        limit() { return Promise.resolve({ data: [], error: null }); },
+        range(from, to) {
+          if (table !== "commerce_orders") return Promise.resolve({ data: [], error: null });
+          if (start !== WEEK_DATES[0]) return Promise.resolve({ error: { message: "history timeout" } });
+          return Promise.resolve({ data: rows.slice(from, to + 1), error: null });
+        },
+        then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+      };
+      return chain;
+    },
+    rpc() { return Promise.resolve({ data: null, error: null }); },
+  };
+  const result = await fetchWeeklyReportingSnapshot({ branchId: "khobar", weekEnding: "2026-12-26", profile: gmProfile, client });
+  expect(result.sourceErrors).toContain("commerce_orders_history");
+  expect(result.snapshot.commercial.week).toMatchObject({
+    orders: 728, guests: 1570, netSalesMinor: 11149043, grossSalesMinor: 12821400,
+    vatMinor: 1672357, openOrders: 28, coverage: { available: 7, complete: true },
+  });
+  expect(result.snapshot.commercial.mtd.netSalesMinor).toBeNull();
+});

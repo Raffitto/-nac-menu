@@ -9,7 +9,7 @@ import DataStateBadge from "./DataStateBadge";
 import SalesBasisPills from "./SalesBasisPills";
 
 export default function ExecutiveAnalyticsWorkspace({ branchId = "khobar" }) {
-  const { snapshot, loading } = useLiveCommercialData({ branchId, days: 14, enabled: true });
+  const { snapshot, loading, error, reload } = useLiveCommercialData({ branchId, days: 14, enabled: true });
   const orders = snapshot?.orders;
 
   return (
@@ -26,7 +26,8 @@ export default function ExecutiveAnalyticsWorkspace({ branchId = "khobar" }) {
           lastUpdated={orders?.latestDate}
         />
       </div>
-      {loading ? <p className="nac-exec-panel-sub">Loading connected sources…</p> : null}
+      {error ? <p role="alert">{error} <button type="button" onClick={reload}>Retry</button></p> : null}
+      {loading && !snapshot ? <p role="status" className="nac-exec-panel-sub">Loading connected sources…</p> : <>
       <div className="nac-exec-kpi-grid">
         <article className="nac-exec-kpi-card">
           <span className="nac-exec-kpi-label">Ex-VAT Net Sales</span>
@@ -76,6 +77,7 @@ export default function ExecutiveAnalyticsWorkspace({ branchId = "khobar" }) {
       ) : (
         <p className="nac-exec-panel-sub">Weekday ranking: {UNAVAILABLE_LABEL}</p>
       )}
+      </>}
     </section>
   );
 }

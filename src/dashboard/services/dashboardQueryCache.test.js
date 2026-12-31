@@ -60,3 +60,28 @@ describe("dashboardQueryCache", () => {
     expect(peekDashboardQueryCache(["weekly", "khobar", "2026-12-26"])).toBeUndefined();
   });
 });
+
+test("invalidated in-flight response cannot overwrite a newer refresh", async () => {
+  process.env.NAC_QUERY_CACHE = "1";
+  invalidateDashboardQueryCache();
+  const key = ["commercial", "khobar", 7];
+  let finishOld;
+  const old = cachedDashboardQuery(key, () => new Promise((resolve) => { finishOld = resolve; }));
+  await Promise.resolve();
+  invalidateDashboardQueryCache("commercial|khobar");
+  await cachedDashboardQuery(key, async () => ({ netSales: 200 }));
+  finishOld({ netSales: 100 });
+  await old;
+  expect(peekDashboardQueryCache(key)).toEqual({ netSales: 200 });
+  process.env.NAC_QUERY_CACHE = "0";
+});
+
+test("failed RPC responses are not cached", async () => {
+  process.env.NAC_QUERY_CACHE = "1";
+  invalidateDashboardQueryCache();
+  const client = { rpc: jest.fn().mockResolvedValueOnce({ error: { message: "timeout" } }).mockResolvedValueOnce({ data: 42 }) };
+  await cachedRpcQuery(client, "example", {});
+  await expect(cachedRpcQuery(client, "example", {})).resolves.toEqual({ data: 42 });
+  expect(client.rpc).toHaveBeenCalledTimes(2);
+  process.env.NAC_QUERY_CACHE = "0";
+});
