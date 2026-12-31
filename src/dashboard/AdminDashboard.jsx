@@ -46,6 +46,7 @@ import { useOperationalDashboard } from "./hooks/useOperationalDashboard";
 import { PlatformFiltersProvider, usePlatformFilters } from "./context/PlatformFiltersContext";
 import { ActiveViewProvider } from "./context/ActiveViewContext";
 import { RbacProvider, RbacBranchConstraint, useRbac } from "./context/RbacContext";
+import { resolveOverviewCommercialBranch } from "./utils/overviewCommercialBranch";
 import AccessDeniedPanel from "./components/AccessDeniedPanel";
 import GlobalFilterBar from "./components/GlobalFilterBar";
 import AdminBootShell from "./components/AdminBootShell";
@@ -475,7 +476,8 @@ function AdminDashboardContent({ onBack, session = null, authChecked = true, rba
   useEffect(() => {
     if (!session) return undefined;
     if (adminView === "overview" && !data) return undefined;
-    const branch = filters?.branch && filters.branch !== "all" ? filters.branch : "khobar";
+    const branch = resolveOverviewCommercialBranch(filters?.branch, rbac.profile);
+    if (!branch) return undefined;
     const run = () => {
       import("./services/dashboardPrefetch")
         .then((mod) => mod.prefetchManagementSnapshots({

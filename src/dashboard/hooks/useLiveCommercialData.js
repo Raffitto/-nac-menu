@@ -7,6 +7,42 @@ import {
 
 const COMMERCIAL_LOAD_DEADLINE_MS = 16000;
 
+function sameCommercialScope(snapshot, branchId, days, endDate) {
+  return Boolean(
+    snapshot
+    && snapshot.branchId === branchId
+    && snapshot.windowDays === days
+    && (snapshot.requestedEndDate || null) === endDate,
+  );
+}
+
+function hasVerifiedSales(snapshot) {
+  return snapshot?.orders?.status !== "unavailable" && snapshot?.orders?.netSales != null;
+}
+
+function unavailableSalesSnapshot({ branchId, days, endDate, errors }) {
+  return {
+    branchId,
+    windowDays: days,
+    requestedEndDate: endDate,
+    fetchedAt: null,
+    orders: {
+      status: "unavailable",
+      netSales: null,
+      grossSales: null,
+      vatAmount: null,
+      covers: null,
+      orderCount: null,
+      avgCheck: null,
+      avgTicket: null,
+      latestDate: null,
+      earliestDate: null,
+      dailySeries: [],
+    },
+    errors: errors || ["commerce_orders: unavailable"],
+  };
+}
+
 function withDeadline(promise, ms, fallback) {
   let timer;
   const timeout = new Promise((resolve) => {
@@ -25,6 +61,8 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const reqIdRef = useRef(0);
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
 
   const load = useCallback(
     async ({ silent = false } = {}) => {
@@ -35,7 +73,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
         return;
       }
       const reqId = ++reqIdRef.current;
-      setSnapshot((old) => old?.branchId === branchId && old?.windowDays === days && (old?.requestedEndDate || null) === endDate ? old : null);
+      setSnapshot((old) => sameCommercialScope(old, branchId, days, endDate) ? old : null);
       const warm = !silent ? peekDashboardQueryCache(["commercial", branchId, days, ...(endDate ? [endDate] : [])]) : undefined;
       if (warm !== undefined) {
         setSnapshot(warm);
@@ -58,7 +96,24 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
         if (result?.__timedOut) {
           setError("Completed-order performance did not arrive. Retry.");
         } else if (result?.errors?.some((message) => message.startsWith("commerce_orders:"))) {
-          setError("Sales source failed to load. Retry; previously verified values are retained.");
+          const retained = sameCommercialScope(snapshotRef.current, branchId, days, endDate)
+            && hasVerifiedSales(snapshotRef.current);
+          setSnapshot((old) => {
+            if (sameCommercialScope(old, branchId, days, endDate) && hasVerifiedSales(old)) {
+              return old;
+            }
+            return unavailableSalesSnapshot({
+              branchId,
+              days,
+              endDate,
+              errors: result.errors,
+            });
+          });
+          setError(
+            retained
+              ? "Sales source failed to load. Retry; previously verified values are retained."
+              : "Sales source failed to load. Sales figures are Unavailable.",
+          );
         } else {
           setSnapshot(result || null);
           if (result?.errors?.length) setError("Some connected sources could not be loaded. Retry for missing data.");
@@ -88,7 +143,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
   }, [load, branchId]);
 
   return {
-    snapshot: snapshot?.branchId === branchId && snapshot?.windowDays === days && (snapshot?.requestedEndDate || null) === endDate ? snapshot : null,
+    snapshot: sameCommercialScope(snapshot, branchId, days, endDate) ? snapshot : null,
     loading,
     refreshing,
     error,

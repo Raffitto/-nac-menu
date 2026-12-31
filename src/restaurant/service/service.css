@@ -4550,6 +4550,14 @@
   bottom: 0;
   z-index: 2;
 }
+@media (max-width: 480px) {
+  .svc.svc-live .pos-ticket-foot {
+    position: static;
+    bottom: auto;
+    z-index: auto;
+    margin-top: 12px;
+  }
+}
 .svc.svc-live .desk-edit button[type="submit"] {
   position: sticky;
   bottom: 8px;
