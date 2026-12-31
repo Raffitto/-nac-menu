@@ -294,10 +294,10 @@ function OperationalDashboardBody(props) {
 
   return (
     <section className="nac-ops-dash nac-ops-dash--executive">
-      <ExecutiveCommercialOverview branchId={filters?.branch || "khobar"} enabled={Boolean(session) && active} />
-      {!filters?.branch ? (
+      <ExecutiveCommercialOverview branchId={!filters?.branch || ["all", "network"].includes(filters.branch) ? "khobar" : filters.branch} enabled={Boolean(session) && active} />
+      {(!filters?.branch || ["all", "network"].includes(filters.branch)) ? (
         <p className="nac-ent-muted" data-testid="network-overview-note">
-          Network overview uses authorized branches only. Hettin stays unpublished.
+          Commercial sales are Khobar only, not a network total.
         </p>
       ) : null}
       {error ? (

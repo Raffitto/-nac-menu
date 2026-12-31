@@ -19,6 +19,7 @@ describe("useLiveCommercialData", () => {
 
   test("clears loading after an unavailable commercial snapshot settles", async () => {
     mockFetch.mockResolvedValue({
+      branchId: "khobar", windowDays: 30,
       orders: { status: "unavailable", netSales: null, latestDate: null },
       errors: ["commerce_orders unavailable"],
     });
@@ -28,7 +29,7 @@ describe("useLiveCommercialData", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.snapshot.orders.netSales).toBeNull();
-    expect(result.current.error).toBeNull();
+    expect(result.current.error).toMatch(/sources could not be loaded/);
   });
 
   test("clears loading when the commercial request rejects", async () => {

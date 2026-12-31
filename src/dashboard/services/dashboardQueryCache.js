@@ -52,7 +52,7 @@ export async function cachedRpcQuery(supabaseClient, name, params = {}, { bypass
   );
 }
 
-export async function cachedDashboardQuery(keyParts, loader, { bypass = false } = {}) {
+export async function cachedDashboardQuery(keyParts, loader, { bypass = false, shouldCache = (value) => !value?.error && !value?.suppressed } = {}) {
   const key = cacheKey(keyParts);
   if (!cacheEnabled()) return Promise.resolve().then(loader);
   if (!bypass) {
@@ -63,12 +63,14 @@ export async function cachedDashboardQuery(keyParts, loader, { bypass = false } 
   const pending = Promise.resolve()
     .then(loader)
     .then((value) => {
-      store.set(key, { at: Date.now(), value });
-      inflight.delete(key);
+      if (inflight.get(key) === pending) {
+        if (shouldCache(value)) store.set(key, { at: Date.now(), value });
+        inflight.delete(key);
+      }
       return value;
     })
     .catch((err) => {
-      inflight.delete(key);
+      if (inflight.get(key) === pending) inflight.delete(key);
       throw err;
     });
   inflight.set(key, pending);

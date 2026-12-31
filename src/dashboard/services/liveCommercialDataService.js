@@ -24,6 +24,7 @@ import {
   fourWeekNorm,
 } from "./canonicalSalesBasis";
 import { classifyDataState } from "./dataStateTaxonomy";
+import { queryDeadline } from "./queryDeadline";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
 import { cachedDashboardQuery, cachedRpcQuery } from "./dashboardQueryCache";
 import { enrichReconciliationRows } from "./cashUpReconciliation";
@@ -101,7 +102,8 @@ function normalizeBranch(branchId) {
 
 async function safeQuery(label, runner) {
   try {
-    const res = await runner();
+    const res = await queryDeadline(runner, label === "commerce_orders" ? 10000 : 3500);
+    if (res?.truncated) throw new Error("Source row limit reached; results incomplete.");
     if (res && res.error) {
       return {
         ok: false,
@@ -142,7 +144,7 @@ function sliceSeriesToWindow(dailySeries, windowDays) {
   return dailySeries.slice(-windowDays);
 }
 
-function aggregateCommerceOrders(rows, { windowDays = null } = {}) {
+function aggregateCommerceOrders(rows, { windowDays = null, windowStart = null, windowEnd = null } = {}) {
   const canonical = aggregateCanonicalSales(rows);
   if (canonical.status !== "live") {
     return {
@@ -176,16 +178,19 @@ function aggregateCommerceOrders(rows, { windowDays = null } = {}) {
   }
 
   const fullSeries = canonical.dailySeries;
-  const dailySeries = sliceSeriesToWindow(fullSeries, windowDays);
+  const dailySeries = windowStart && windowEnd
+    ? fullSeries.filter((d) => d.date >= windowStart && d.date <= windowEnd)
+    : sliceSeriesToWindow(fullSeries, windowDays);
+  const allowed = new Set(dailySeries.map((d) => d.date));
   const windowCanonical = windowDays
     ? aggregateCanonicalSales(
         (rows || []).filter((row) => {
           const date = String(row.business_date || "").slice(0, 10);
-          const allowed = new Set(dailySeries.map((d) => d.date));
           return allowed.has(date);
         }),
       )
     : canonical;
+  if (windowCanonical.status !== "live") return aggregateCommerceOrders([]);
 
   const wow = compareWindowTotals(fullSeries, 7, 7);
   const norm = fourWeekNorm(fullSeries);
@@ -354,7 +359,8 @@ function aggregateCreatorSales(rows) {
       guests: Math.round(c.guests),
       orders: Math.round(c.orders),
       voidAmount: Math.round(c.voidAmount * 100) / 100,
-      avgCheck: c.guests > 0 ? Math.round((c.netSales / c.guests) * 100) / 100 : null,
+      avgCheck: c.orders > 0 ? Math.round((c.netSales / c.orders) * 100) / 100 : null,
+      avgGuest: c.guests > 0 ? Math.round((c.netSales / c.guests) * 100) / 100 : null,
     }))
     .sort((a, b) => b.netSales - a.netSales)
     .slice(0, 8);
@@ -798,9 +804,9 @@ export async function fetchLiveCommercialSnapshot(options = {}) {
   const supabaseClient = options.supabaseClient === undefined ? supabase : options.supabaseClient;
   if (!supabaseClient || supabaseClient === supabase) {
     return cachedDashboardQuery(
-      ["commercial", branchId, days],
+      ["commercial", branchId, days, ...(options.endDate ? [options.endDate] : [])],
       () => fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient }),
-      { bypass: Boolean(options.bypassCache) },
+      { bypass: Boolean(options.bypassCache), shouldCache: (value) => !value?.errors?.length },
     );
   }
   return fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient });
@@ -809,6 +815,7 @@ export async function fetchLiveCommercialSnapshot(options = {}) {
 async function fetchLiveCommercialSnapshotUncached({
   branchId = "khobar",
   days = 30,
+  endDate = null,
   supabaseClient = supabase,
 } = {}) {
   const branch = normalizeBranch(branchId);
@@ -881,7 +888,7 @@ async function fetchLiveCommercialSnapshotUncached({
   })();
 
   // First check freshness & sync state so our date window anchors to actual latest POS data
-  const [freshnessRes, syncStateRes, driveSync] = await Promise.all([
+  const [freshnessRes, syncStateRes] = await Promise.all([
     safeQuery("commerce_dataset_freshness", () =>
       supabaseClient
         .from("commerce_dataset_freshness")
@@ -894,16 +901,16 @@ async function fetchLiveCommercialSnapshotUncached({
         .select("report_type,branch_id,last_success_date,updated_at")
         .eq("branch_id", branch),
     ),
-    driveSyncPromise,
   ]);
 
   const freshnessRows = Array.isArray(freshnessRes.data) ? freshnessRes.data : [];
   const syncStateRows = Array.isArray(syncStateRes.data) ? syncStateRes.data : [];
-  const orderAnchor =
+  const orderAnchor = endDate ||
     freshnessRows.find((r) => r.dataset === "orders")?.data_through ||
-    syncStateRows[0]?.last_success_date ||
+    syncStateRows.find((r) => r.report_type === "orders")?.last_success_date ||
     new Date().toISOString().slice(0, 10);
   const sinceDate = isoDateDaysAgo(orderAnchor, fetchDays);
+  const windowStart = isoDateDaysAgo(orderAnchor, windowDays - 1);
 
   const [
     ordersRes,
@@ -914,6 +921,7 @@ async function fetchLiveCommercialSnapshotUncached({
     rollupRes,
     reviewTrackingRes,
     googleSnapshotsRes,
+    driveSync,
   ] = await Promise.all([
     safeQuery("commerce_orders", () =>
       fetchAllPagedRows(() =>
@@ -936,7 +944,7 @@ async function fetchLiveCommercialSnapshotUncached({
         .limit(1),
     ),
     safeQuery("foodics_normalized_observations:menu_engineering", () =>
-      supabaseClient
+      fetchAllPagedRows(() => supabaseClient
         .from("foodics_normalized_observations")
         .select("business_date,normalized_entity_label,metrics")
         .eq("branch_id", branch)
@@ -944,10 +952,10 @@ async function fetchLiveCommercialSnapshotUncached({
         .eq("is_current", true)
         .gte("business_date", sinceDate)
         .order("business_date", { ascending: false })
-        .limit(4000),
+        .order("business_key", { ascending: true })),
     ),
     safeQuery("foodics_normalized_observations:sales_by_creator", () =>
-      supabaseClient
+      fetchAllPagedRows(() => supabaseClient
         .from("foodics_normalized_observations")
         .select("business_date,normalized_entity_label,metrics")
         .eq("branch_id", branch)
@@ -955,7 +963,7 @@ async function fetchLiveCommercialSnapshotUncached({
         .eq("is_current", true)
         .gte("business_date", sinceDate)
         .order("business_date", { ascending: false })
-        .limit(2000),
+        .order("business_key", { ascending: true })),
     ),
     safeQuery("commerce_reconciliation", () =>
       supabaseClient
@@ -987,11 +995,14 @@ async function fetchLiveCommercialSnapshotUncached({
         .order("snapshot_date", { ascending: false })
         .limit(60),
     ),
+    queryDeadline(() => driveSyncPromise, 3000).catch(() => ({ connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL })),
   ]);
 
-  const orders = aggregateCommerceOrders(ordersRes.ok ? ordersRes.data : [], { windowDays });
-  const menuEngineering = aggregateMenuEngineering(menuObsRes.ok ? menuObsRes.data : []);
-  const creatorSales = aggregateCreatorSales(creatorObsRes.ok ? creatorObsRes.data : []);
+  const withinWindow = (rows) => (rows || []).filter((row) => row.business_date >= windowStart && row.business_date <= orderAnchor);
+  const throughAnchor = (rows) => (rows || []).filter((row) => row.business_date <= orderAnchor);
+  const orders = aggregateCommerceOrders(ordersRes.ok ? throughAnchor(ordersRes.data) : [], { windowDays, windowStart, windowEnd: orderAnchor });
+  const menuEngineering = aggregateMenuEngineering(menuObsRes.ok ? withinWindow(menuObsRes.data) : []);
+  const creatorSales = aggregateCreatorSales(creatorObsRes.ok ? withinWindow(creatorObsRes.data) : []);
   const reconciliation = aggregateReconciliation(
     enrichReconciliationRows(
       reconciliationRes.ok ? reconciliationRes.data : [],
@@ -1038,7 +1049,7 @@ async function fetchLiveCommercialSnapshotUncached({
     syncStateRows,
     googleSnapshots,
     driveSync,
-    inventoryMovementsThrough: "2026-09-30",
+    inventoryMovementsThrough: null,
   });
 
   const alerts = [];
@@ -1050,7 +1061,7 @@ async function fetchLiveCommercialSnapshotUncached({
       detail: "Open orders are excluded from Ex-VAT Net Sales, completed orders, and covers.",
     });
   }
-  if (reconciliation.latestDate) {
+  if (reconciliation.latestDate && orders.latestDate && reconciliation.latestDate < orders.latestDate) {
     alerts.push({
       id: "stale-recon",
       severity: "attention",
@@ -1085,6 +1096,7 @@ async function fetchLiveCommercialSnapshotUncached({
   return {
     branchId: branch,
     windowDays,
+    requestedEndDate: endDate,
     sinceDate,
     anchorDate: orderAnchor,
     fetchedAt: new Date().toISOString(),

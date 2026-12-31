@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchWeeklyReportingSnapshot, latestCompletedWeekEnding } from "../services/weeklyReportingService";
+import { fetchWeeklyReportingSnapshot, latestCompletedWeekEnding, assertReportAccess } from "../services/weeklyReportingService";
 import {
   cachedDashboardQuery,
   invalidateDashboardQueryCache,
@@ -13,7 +13,8 @@ export function useWeeklyReporting({
   enabled = true,
 } = {}) {
   const resolvedWeek = weekEnding || latestCompletedWeekEnding();
-  const peeked = enabled ? peekDashboardQueryCache(["weekly", branchId, resolvedWeek]) : undefined;
+  const authorized = enabled && assertReportAccess({ profile, branchId }).ok;
+  const peeked = authorized ? peekDashboardQueryCache(["weekly", branchId, resolvedWeek]) : undefined;
   const peekedSnapshot = peeked?.snapshot && !peeked?.suppressed ? peeked.snapshot : null;
   const [snapshot, setSnapshot] = useState(peekedSnapshot);
   const [loading, setLoading] = useState(Boolean(enabled) && peeked === undefined);
@@ -23,7 +24,7 @@ export function useWeeklyReporting({
   profileRef.current = profile;
 
   const load = useCallback(async ({ bypass = false } = {}) => {
-    if (!enabled) return;
+    if (!authorized) { ++reqIdRef.current; setSnapshot(null); setLoading(false); return; }
     const reqId = ++reqIdRef.current;
     const requestedBranch = branchId;
     const requestedWeek = resolvedWeek;
@@ -32,6 +33,7 @@ export function useWeeklyReporting({
       setSnapshot(warm.snapshot);
       setLoading(false);
     } else {
+      setSnapshot((old) => old?.branchId === requestedBranch && old?.weekEnding === requestedWeek ? old : null);
       setLoading(true);
     }
     setError(null);
@@ -43,7 +45,7 @@ export function useWeeklyReporting({
           weekEnding: requestedWeek,
           getProfile: () => profileRef.current,
         }),
-        { bypass },
+        { bypass, shouldCache: (value) => !value?.suppressed && !value?.sourceErrors?.length },
       );
       if (reqId !== reqIdRef.current) return;
       if (result.suppressed) {
@@ -57,6 +59,11 @@ export function useWeeklyReporting({
       ) {
         return;
       }
+      if (result.sourceErrors?.includes("commerce_orders")) {
+        setError("Selected week could not be read. Retry; missing data is not an empty week.");
+        return;
+      }
+      if (result.sourceErrors?.length) setError("Some sources failed to load. Verified weekly data is shown; retry for missing sources.");
       setSnapshot(result.snapshot);
     } catch (err) {
       if (reqId !== reqIdRef.current) return;
@@ -64,10 +71,11 @@ export function useWeeklyReporting({
     } finally {
       if (reqId === reqIdRef.current) setLoading(false);
     }
-  }, [branchId, resolvedWeek, enabled]);
+  }, [branchId, resolvedWeek, authorized]);
 
   useEffect(() => {
     load();
+    return () => { reqIdRef.current++; };
   }, [load]);
 
   const reload = useCallback(() => {
@@ -75,7 +83,7 @@ export function useWeeklyReporting({
     return load({ bypass: true });
   }, [load, branchId]);
 
-  return { snapshot, loading, error, reload, weekEnding: resolvedWeek };
+  return { snapshot: authorized && snapshot?.branchId === branchId && snapshot?.weekEnding === resolvedWeek ? snapshot : null, loading, error, reload, weekEnding: resolvedWeek };
 }
 
 export default useWeeklyReporting;

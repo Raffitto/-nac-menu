@@ -24,6 +24,7 @@ import {
   vatMinorFromGrossMinor,
 } from "./canonicalSalesBasis";
 import { mapV3RecordsToJohnSheets, parseV3WastageWorkbook } from "./v3WastageWorkbookParser";
+import { queryDeadline } from "./queryDeadline";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
 import { enrichReconciliationRows } from "./cashUpReconciliation";
 import { cachedRpcQuery } from "./dashboardQueryCache";
@@ -1175,7 +1176,8 @@ export function buildDepartmentalPacks(snapshot) {
 
 async function safeQuery(label, runner) {
   try {
-    const res = await runner();
+    const res = await queryDeadline(runner, label === "commerce_orders_history" ? 12000 : 8000);
+    if (res?.truncated) throw new Error("Source row limit reached; results incomplete.");
     if (res && res.error) {
       return { ok: false, data: null, error: res.error.message || String(res.error), label };
     }
@@ -1211,7 +1213,8 @@ export async function fetchWeeklyReportingSnapshot({
   }
 
   const [
-    ordersRes,
+    weekOrdersRes,
+    historyOrdersRes,
     itemsRes,
     obsRes,
     reconRes,
@@ -1227,21 +1230,28 @@ export async function fetchWeeklyReportingSnapshot({
   ] = await Promise.all([
     safeQuery("commerce_orders", () =>
       fetchAllPagedRows(() =>
+        client.from("commerce_orders").select(ORDER_SELECT).eq("branch_id", branch)
+          .gte("business_date", windows.week.start).lte("business_date", end)
+          .order("business_date", { ascending: true }).order("source_order_id", { ascending: true }),
+      ),
+    ),
+    safeQuery("commerce_orders_history", () =>
+      fetchAllPagedRows(() =>
         client
           .from("commerce_orders")
           .select(ORDER_SELECT)
           .eq("branch_id", branch)
           .gte("business_date", rangeStart)
-          .lte("business_date", end)
+          .lte("business_date", addDaysIso(windows.week.start, -1))
           .order("business_date", { ascending: true })
           .order("source_order_id", { ascending: true }),
       ),
     ),
     safeQuery("commerce_order_items", () =>
-      client.from("commerce_order_items").select(ITEM_SELECT).eq("branch_id", branch).gte("business_date", windows.week.start).lte("business_date", end).limit(20000),
+      fetchAllPagedRows(() => client.from("commerce_order_items").select(ITEM_SELECT).eq("branch_id", branch).gte("business_date", windows.week.start).lte("business_date", end).order("business_date").order("source").order("source_order_item_id")),
     ),
     safeQuery("foodics_normalized_observations", () =>
-      client.from("foodics_normalized_observations").select(OBS_SELECT).eq("branch_id", branch).eq("is_current", true).gte("business_date", windows.week.start).lte("business_date", end).limit(8000),
+      fetchAllPagedRows(() => client.from("foodics_normalized_observations").select(OBS_SELECT).eq("branch_id", branch).eq("is_current", true).gte("business_date", windows.week.start).lte("business_date", end).order("business_date").order("report_type").order("business_key")),
     ),
     safeQuery("commerce_reconciliation", () =>
       client.from("commerce_reconciliation").select(RECON_SELECT).eq("branch_id", branch).gte("business_date", windows.week.start).lte("business_date", end).limit(30),
@@ -1256,7 +1266,7 @@ export async function fetchWeeklyReportingSnapshot({
       client.from("foodics_sync_state").select(SYNC_SELECT).eq("branch_id", branch),
     ),
     safeQuery("inventory_movements", () =>
-      client.from("inventory_movements").select(MOVEMENT_SELECT).eq("branch_id", branch).gte("effective_at", windows.week.start).lte("effective_at", end + "T23:59:59").limit(8000),
+      fetchAllPagedRows(() => client.from("inventory_movements").select(MOVEMENT_SELECT).eq("branch_id", branch).gte("effective_at", windows.week.start).lte("effective_at", end + "T23:59:59").order("effective_at").order("id")),
     ),
     safeQuery("inventory_invoices", () =>
       client.from("inventory_invoices").select(INVOICE_SELECT).eq("branch_id", branch).limit(2000),
@@ -1270,7 +1280,7 @@ export async function fetchWeeklyReportingSnapshot({
     safeQuery("get_bi_dashboard_from_rollup", () =>
       cachedRpcQuery(client, "get_bi_dashboard_from_rollup", { p_branch: branch, p_hours: 24 * 7 }),
     ),
-    loadLatestWastageV3Dataset(client, branch),
+    queryDeadline(() => loadLatestWastageV3Dataset(client, branch), 8000).catch(() => null),
   ]);
 
   const after = assertReportAccess({ profile: readProfile(), branchId: branch, exportRequired });
@@ -1278,16 +1288,17 @@ export async function fetchWeeklyReportingSnapshot({
     return { ok: false, suppressed: true, reason: after.reason, snapshot: null };
   }
 
-  const truncated = [ordersRes, itemsRes, movementsRes].some((res) => Array.isArray(res.data) && res.data.length >= 20000);
+  const orders = weekOrdersRes.ok ? [...(historyOrdersRes.ok ? historyOrdersRes.data || [] : []), ...(weekOrdersRes.data || [])] : null;
+  const sourceErrors = [weekOrdersRes, historyOrdersRes, itemsRes, obsRes, reconRes, reviewRes, freshnessRes, syncRes, movementsRes, invoicesRes, recipesRes, ingredientsRes, rollupRes].filter((res) => !res.ok).map((res) => res.label);
   const snapshot = buildWeeklySnapshotFromSources({
     branchId: branch,
     weekEnding: end,
     sources: {
-      orders: ordersRes.ok ? ordersRes.data || [] : null,
+      orders,
       orderItems: itemsRes.ok ? itemsRes.data || [] : null,
       observations: obsRes.ok ? obsRes.data || [] : [],
       reconciliation: reconRes.ok
-        ? enrichReconciliationRows(reconRes.data || [], ordersRes.ok ? ordersRes.data || [] : [])
+        ? enrichReconciliationRows(reconRes.data || [], orders || [])
         : [],
       reviews: reviewRes.ok ? reviewRes.data || [] : [],
       freshness: freshnessRes.ok ? freshnessRes.data || [] : [],
@@ -1306,10 +1317,11 @@ export async function fetchWeeklyReportingSnapshot({
     },
   });
 
-  if (truncated || ordersRes.data?.truncated) {
+  if (sourceErrors.length) {
     const mutable = JSON.parse(JSON.stringify(snapshot));
-    mutable.exceptions.push({ type: "query_truncated", message: "A source query hit its row limit; totals may be incomplete." });
-    return { ok: true, snapshot: freezeSnapshot(mutable) };
+    mutable.sourceErrors = sourceErrors;
+    mutable.exceptions.push({ type: "source_read_failed", message: "Some sources could not be read. Retry; missing values are not verified zeros." });
+    return { ok: true, snapshot: freezeSnapshot(mutable), sourceErrors };
   }
 
   return { ok: true, snapshot };
