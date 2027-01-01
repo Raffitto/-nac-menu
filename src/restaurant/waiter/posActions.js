@@ -14,6 +14,8 @@ function draftText(value) {
   return String(value || "").trim();
 }
 
+const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 function readDraftDocument(store) {
   if (!store || typeof store.getItem !== "function") return { records: [] };
   try {
@@ -23,6 +25,35 @@ function readDraftDocument(store) {
     return { records: [] };
   }
   return { records: [] };
+}
+
+function usableDraftLines(lines) {
+  if (!Array.isArray(lines)) return [];
+  return lines.filter((line) => line && typeof line === "object" && draftText(line.localId) && draftText(line.name));
+}
+
+function draftRecordFresh(row, now = Date.now()) {
+  const savedAt = Number(row?.savedAt);
+  if (!Number.isFinite(savedAt)) return true;
+  return now - savedAt <= DRAFT_MAX_AGE_MS;
+}
+
+export function nextWaiterDraftId({ branchId, userId, sessionId } = {}) {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    try {
+      return crypto.randomUUID();
+    } catch {
+      // Fall through to the scoped fallback.
+    }
+  }
+  return [
+    "draft",
+    draftText(branchId) || "branch",
+    draftText(userId) || "waiter",
+    draftText(sessionId) || "session",
+    Date.now().toString(36),
+    Math.random().toString(36).slice(2, 10),
+  ].join(":");
 }
 
 export function readWaiterDrafts(store) {
@@ -53,32 +84,47 @@ export function readScopedWaiterDrafts(store, { branchId, userId } = {}) {
   return drafts;
 }
 
-export function readScopedWaiterDraftRecords(store) {
-  return readDraftDocument(store).records.filter((row) => (
-    draftText(row?.branchId) && draftText(row?.userId) && draftText(row?.tableId) && draftText(row?.sessionId) && Array.isArray(row?.lines)
-  ));
+export function readScopedWaiterDraftRecords(store, now = Date.now()) {
+  try {
+    return readDraftDocument(store).records.filter((row) => (
+      draftText(row?.branchId) && draftText(row?.userId) && draftText(row?.tableId) && draftText(row?.sessionId) && Array.isArray(row?.lines) && draftRecordFresh(row, now)
+    )).map((row) => ({ ...row, lines: usableDraftLines(row.lines) }));
+  } catch {
+    return [];
+  }
 }
 
-export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessions } = {}) {
-  if (!store || typeof store.setItem !== "function") return;
+export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessions, now = Date.now() } = {}) {
+  if (!store || typeof store.setItem !== "function") return { ok: false, reason: "storage_unavailable" };
   const branch = draftText(branchId);
   const user = draftText(userId);
-  if (!branch || !user) return;
-  const sessionById = new Map((sessions || []).map((row) => [row.id, row]));
-  const kept = readScopedWaiterDraftRecords(store).filter((row) => !(draftText(row.branchId) === branch && draftText(row.userId) === user));
-  Object.entries(drafts && typeof drafts === "object" ? drafts : {}).forEach(([sessionId, lines]) => {
-    if (!Array.isArray(lines) || !lines.length) return;
-    const session = sessionById.get(sessionId);
-    if (!session || draftText(session.branchId || branch) !== branch || !draftText(session.tableId)) return;
-    kept.push({
-      branchId: branch,
-      userId: user,
-      tableId: session.tableId,
-      sessionId,
-      lines,
+  if (!branch || !user) return { ok: false, reason: "scope_required" };
+  try {
+    const sessionById = new Map((sessions || []).map((row) => [row.id, row]));
+    const incoming = drafts && typeof drafts === "object" ? drafts : {};
+    const touched = new Set(Object.keys(incoming));
+    const kept = readScopedWaiterDraftRecords(store, now).filter((row) => !(
+      draftText(row.branchId) === branch && draftText(row.userId) === user && touched.has(row.sessionId)
+    ));
+    Object.entries(incoming).forEach(([sessionId, lines]) => {
+      const clean = usableDraftLines(lines);
+      if (!clean.length) return;
+      const session = sessionById.get(sessionId);
+      if (!session || draftText(session.branchId || branch) !== branch || !draftText(session.tableId)) return;
+      kept.push({
+        branchId: branch,
+        userId: user,
+        tableId: session.tableId,
+        sessionId,
+        lines: clean,
+        savedAt: now,
+      });
     });
-  });
-  store.setItem(DRAFT_SCOPE_KEY, JSON.stringify({ v: 2, records: kept }));
+    store.setItem(DRAFT_SCOPE_KEY, JSON.stringify({ v: 2, records: kept }));
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "storage_unavailable" };
+  }
 }
 
 function orderIsLocked(state, session) {
@@ -88,8 +134,7 @@ function orderIsLocked(state, session) {
   const bill = (state.bills || []).find((row) => row.sessionId === session.id);
   if (!order || order.status === "closed" || order.status === "paid") return true;
   if (bill?.status === "paid") return true;
-  if (ticket?.status === "served") return true;
-  if ((order.items || []).some((item) => item.status === "served")) return true;
+  if (ticket?.status === "served" && bill?.status === "paid") return true;
   return false;
 }
 
@@ -100,13 +145,14 @@ export function restoreWaiterDrafts({ state, branchId, userId, records } = {}) {
   if (!state || !branch || !user) return restored;
   (records || []).forEach((row) => {
     if (draftText(row?.branchId) !== branch || draftText(row?.userId) !== user) return;
-    if (!Array.isArray(row?.lines) || !row.lines.length) return;
+    const lines = usableDraftLines(row?.lines);
+    if (!lines.length) return;
     const session = (state.sessions || []).find((item) => item.id === row.sessionId);
     if (!session || session.status !== "open") return;
     if (draftText(session.branchId || state.branchId) !== branch) return;
     if (draftText(session.tableId) !== draftText(row.tableId)) return;
     if (orderIsLocked(state, session)) return;
-    restored[session.id] = row.lines;
+    restored[session.id] = lines;
   });
   return restored;
 }

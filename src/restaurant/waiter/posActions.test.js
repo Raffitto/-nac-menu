@@ -17,6 +17,7 @@ import {
   readScopedWaiterDrafts,
   writeScopedWaiterDrafts,
   restoreWaiterDrafts,
+  nextWaiterDraftId,
 } from "./posActions";
 
 const menu = [
@@ -241,6 +242,86 @@ test("legacy unscoped drafts are not restored onto a new check", () => {
   const store = memory();
   store.setItem(DRAFT_KEY, JSON.stringify({ "session-1": toastDraft }));
   expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" })).toEqual({});
+});
+
+test("an open table keeps a new draft after an earlier item is served", () => {
+  const restaurant = createRestaurant({ branchId: "khobar", menu });
+  const opened = openTableOrder(restaurant, {
+    tableId: "khobar:12",
+    partySize: 2,
+    guestName: "Rana",
+    now: new Date("2026-11-08T10:00:00"),
+  });
+  restaurant.addItem(opened.session.id, { itemId: "toast", quantity: 1 });
+  restaurant.setKitchenStatus(opened.order.id, "accepted");
+  restaurant.setKitchenStatus(opened.order.id, "preparing");
+  restaurant.setKitchenStatus(opened.order.id, "ready");
+  restaurant.markServed(opened.order.id);
+  const restored = restoreWaiterDrafts({
+    state: restaurant.state,
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    records: [{
+      branchId: "khobar",
+      userId: "waiter.khobar@nac.test",
+      tableId: "khobar:12",
+      sessionId: opened.session.id,
+      lines: toastDraft,
+    }],
+  });
+  expect(restaurant.state.sessions[0].status).toBe("open");
+  expect(restaurant.state.tickets[0].status).toBe("served");
+  expect(restored[opened.session.id]).toEqual(toastDraft);
+});
+
+test("saving one table draft does not delete another table draft for the same waiter", () => {
+  const store = memory();
+  const sessions = [
+    { id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" },
+    { id: "session-2", tableId: "khobar:14", branchId: "khobar", status: "open" },
+  ];
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-2": [{ localId: "draft-b", itemId: "toast", name: "French Toast", quantity: 2, price: 118, modifiers: [] }] },
+    sessions,
+  });
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": toastDraft },
+    sessions,
+  });
+  const saved = readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" });
+  expect(saved["session-1"]).toEqual(toastDraft);
+  expect(saved["session-2"][0].quantity).toBe(2);
+});
+
+test("a storage quota error does not throw and leaves the caller able to keep the draft", () => {
+  const store = {
+    getItem: () => null,
+    setItem: () => { throw new Error("QuotaExceededError"); },
+  };
+  expect(() => writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": toastDraft },
+    sessions: [{ id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" }],
+  })).not.toThrow();
+  expect(writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": toastDraft },
+    sessions: [{ id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" }],
+  })).toEqual({ ok: false, reason: "storage_unavailable" });
+});
+
+test("draft line ids stay unique after restore", () => {
+  const first = nextWaiterDraftId({ branchId: "khobar", userId: "waiter.khobar@nac.test", sessionId: "session-1" });
+  const second = nextWaiterDraftId({ branchId: "khobar", userId: "waiter.khobar@nac.test", sessionId: "session-1" });
+  expect(first).not.toBe("draft-1");
+  expect(second).not.toBe(first);
+  expect(first).not.toBe("draft-1");
 });
 
 test("restoring drafts never recreates or changes a served, closed, or paid order", () => {
