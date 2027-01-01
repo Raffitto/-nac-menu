@@ -34,7 +34,11 @@ export default function ReviewPerformanceSection() {
       <Suspense fallback={<ViewFallback label="Loading review performance…" />}>
         <ReviewIntelligence embedded prefetched={reviewData} />
       </Suspense>
-      <ReviewSnapshotPanel ref={snapshotRef} prefetched={reviewData} />
+      <details className="rev-summary-details rev-summary-export">
+        <summary>Exports &amp; shareable snapshot</summary>
+        <p className="rev-summary-note">Custom-date exports may use stored event filters. To inspect or edit those filters, open Live Activity.</p>
+        <ReviewSnapshotPanel ref={snapshotRef} prefetched={reviewData} />
+      </details>
     </>
   );
 }
