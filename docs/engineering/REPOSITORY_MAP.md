@@ -32,7 +32,7 @@ node scripts/dev/repository-map-status.mjs
 | SevenRooms | No live API client. Floor reference only: `src/restaurant/layouts/khobarFloor.js`, `src/restaurant/service/bookingInventory.js` | `src/restaurant/service/khobarFloor.test.js` |
 | Ask NAC | `src/intelligence/askNac/`, `supabase/functions/_shared/vaultDriveIngestion.ts` | `src/intelligence/askNac/**/*.test.js` |
 | Analytics | `src/lib/analytics.js`, `src/dashboard/engines/exportEngine.js` | `src/dashboard/engines/reviewBranchExport.test.js` |
-| Enterprise shell and coverage | `src/dashboard/theme/enterpriseDesignSystem.css`, `src/config/brandConfig.js`, `src/dashboard/services/operationalCoverageService.js`, `src/dashboard/components/DataSourceCoverageSummary.jsx` | `src/config/brandConfig.test.js`, `src/dashboard/services/operationalCoverageService.test.js`, `src/dashboard/components/charts/enterpriseChartMath.test.js` |
+| Enterprise shell and coverage | `src/dashboard/theme/enterpriseDesignSystem.css`, `src/config/brandConfig.js`, `src/dashboard/services/operationalCoverageService.js`, `src/dashboard/components/DataSourceCoverageSummary.jsx`, `src/dashboard/components/DataSourceHealthDrawer.jsx`, `src/dashboard/components/AdminShellChrome.jsx` | `src/config/brandConfig.test.js`, `src/dashboard/services/operationalCoverageService.test.js`, `src/dashboard/components/charts/enterpriseChartMath.test.js`, `src/dashboard/components/enterprise/EnterprisePrimitives.test.jsx` |
 
 ## Production limits
 

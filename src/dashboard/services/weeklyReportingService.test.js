@@ -6,6 +6,12 @@ import {
   detectOrderRevisionConflicts,
   eachIsoDateInclusive,
   fetchWeeklyReportingSnapshot,
+  buildStockPack,
+  googleReputationAtWeekEnd,
+  planWeeklyOrderReads,
+  weeklyMenuActivity,
+  cashUpArchiveEvidence,
+  defaultDepartmentWeek,
   latestCompletedWeekEnding,
   wastageV3ParsedFromFacts,
   matchedPriorYearDate,
@@ -150,8 +156,18 @@ describe("weeklyReportingService", () => {
   });
 
   test("defaults to the latest Sunday-Saturday week ending in Asia/Riyadh", () => {
-    expect(latestCompletedWeekEnding(new Date("2026-12-26T12:00:00+03:00"))).toBe("2026-12-26");
+    expect(latestCompletedWeekEnding(new Date("2026-12-26T12:00:00+03:00"))).toBe("2026-12-19");
+    expect(latestCompletedWeekEnding(new Date("2026-12-27T02:59:59+03:00"))).toBe("2026-12-19");
+    expect(latestCompletedWeekEnding(new Date("2026-12-27T03:00:00+03:00"))).toBe("2026-12-26");
     expect(coverageForDates(WEEK_DATES, new Set(WEEK_DATES)).complete).toBe(true);
+  });
+
+  test("defaults department dates to the Sunday six days before the completed Saturday", () => {
+    expect(defaultDepartmentWeek(new Date("2026-12-28T09:00:00+03:00"))).toEqual({
+      start: "2026-12-20",
+      end: "2026-12-26",
+    });
+    expect(defaultDepartmentWeek(new Date("2026-12-28T09:00:00+03:00")).start <= "2026-12-26").toBe(true);
   });
 
   test("builds an immutable draft snapshot with unmapped feeds and no publish flag", () => {
@@ -382,4 +398,190 @@ describe("weeklyReportingService", () => {
     expect(result.snapshot.commercial.week.openOrders).toBe(1);
     expect(result.snapshot.commercial.week.netSalesMinor).not.toBeNull();
   });
+});
+
+test("selected week remains complete when historical orders fail (synthetic audit regression)", async () => {
+  // Synthetic data reproduces the audit's totals; not production order records.
+  const rows = Array.from({ length: 728 }, (_, i) => order(WEEK_DATES[i % 7], {
+    id: "synthetic-" + i, covers: i < 114 ? 3 : 2,
+    net_sales: i === 0 ? 128214 - 727 * 176 : 176,
+    discount: i === 0 ? 69 : 0,
+  }));
+  for (let i = 0; i < 28; i++) rows.push(order(WEEK_DATES[i % 7], { id: "open-" + i, status: "open" }));
+  const client = {
+    from(table) {
+      let start;
+      const chain = {
+        select() { return chain; }, eq() { return chain; }, is() { return chain; },
+        gte(col, value) { if (col === "business_date") start = value; return chain; },
+        lte() { return chain; }, order() { return chain; },
+        limit() { return Promise.resolve({ data: [], error: null }); },
+        range(from, to) {
+          if (table !== "commerce_orders") return Promise.resolve({ data: [], error: null });
+          if (start !== WEEK_DATES[0]) return Promise.resolve({ error: { message: "history timeout" } });
+          return Promise.resolve({ data: rows.slice(from, to + 1), error: null });
+        },
+        then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+      };
+      return chain;
+    },
+    rpc() { return Promise.resolve({ data: null, error: null }); },
+  };
+  const result = await fetchWeeklyReportingSnapshot({ branchId: "khobar", weekEnding: "2026-12-26", profile: gmProfile, client });
+  expect(result.sourceErrors).toContain("commerce_orders_history");
+  expect(result.snapshot.commercial.week).toMatchObject({
+    orders: 728, guests: 1570, netSalesMinor: 11149043, grossSalesMinor: 12821400,
+    vatMinor: 1672357, openOrders: 28, coverage: { available: 7, complete: true },
+  });
+  expect(result.snapshot.commercial.mtd.netSalesMinor).toBeNull();
+});
+
+
+test("weekly public Google rating uses only valid branch snapshots as of the week end", () => {
+  const rows = [
+    { branch_id: "khobar", snapshot_date: "2026-12-28", rating: 5, review_count: 4600 },
+    { branch_id: "riyadh", snapshot_date: "2026-12-26", rating: 4.9, review_count: 200 },
+    { branch_id: "khobar", snapshot_date: "2026-12-26", rating: null, review_count: 4500 },
+    { branch_id: "khobar", snapshot_date: "2026-12-24", rating: 4.5, review_count: 4501 },
+    { branch_id: "khobar", snapshot_date: "2026-12-22", rating: 4.4, review_count: 4490 },
+  ];
+  expect(googleReputationAtWeekEnd(rows, "khobar", "2026-12-26")).toEqual({ date: "2026-12-24", rating: 4.5, count: 4501 });
+  const snapshot = buildWeeklySnapshotFromSources({ branchId: "khobar", weekEnding: "2026-12-26", sources: { googleSnapshots: rows } });
+  expect(snapshot.reviews).toMatchObject({ googleRating: 4.5, googleReviewCount: 4501, googleSnapshotDate: "2026-12-24" });
+  expect(snapshot.departmental.reception).toMatchObject({ googleRating: 4.5, googleReviewCount: 4501 });
+  expect(snapshot.unmappedFeeds.some((feed) => feed.id === "google_rating")).toBe(false);
+  const missing = buildWeeklySnapshotFromSources({ branchId: "khobar", weekEnding: "2026-12-19", sources: { googleSnapshots: rows } });
+  expect(missing.reviews.googleRating).toBeNull();
+  expect(missing.unmappedFeeds.find((feed) => feed.id === "google_rating").status).toMatch(/no verified stored snapshot/);
+});
+
+test("John's V3 categories do not mix unrelated stock movements and show the actual mapped date", () => {
+  const ingredients = [{ id: "raw-1", canonical_name: "Tomato", human_code: "RM-1", inventory_classification: "food_ingredient", base_inventory_unit: "gram" }];
+  const movements = [{ id:"m1", ingredient_id:"raw-1", movement_type:"disposal", original_quantity:12, original_unit:"gram", business_date:"2026-12-21", metadata:{department:"BOH"} }];
+  const v3Wastage = { ok: true, records: [
+    { date: "2026-12-24", item: "Lime cordial", qty: 1, unit: "litre", department: "BAR", type: "Waste", sheetKey: "bar_production_waste", movementKind: "waste", sku:"BAR-1", estCost: null },
+    { date: "2026-12-26", item: "Unmapped", qty: 5, unit: "gram", department: "BOH", type: "Waste", sheetKey: null, movementKind: "waste" },
+    { date: "2026-12-27", item: "Next week", qty: 1, unit: "litre", department: "BAR", type: "Waste", sheetKey: "bar_production_waste", movementKind: "waste", estCost: null },
+  ] };
+  const pack = buildStockPack({ movements, ingredients, recipes: [], invoices: [], weekDates: WEEK_DATES, branchId: "khobar", v3Wastage });
+  expect(pack.source).toBe("v3_wastage_workbook");
+  expect(pack.john.boh_raw_waste).toEqual([]);
+  expect(pack.john.bar_production_waste).toHaveLength(1);
+  expect(pack.lastMappedEntryDate).toBe("2026-12-24");
+  expect(pack.mappedEntryDates).toEqual(["2026-12-24"]);
+  const snapshot = buildWeeklySnapshotFromSources({ branchId:"khobar", weekEnding:"2026-12-26", sources:{ movements, ingredients, v3Wastage } });
+  expect(snapshot.provenance.stock).toMatchObject({ source:"v3_wastage_workbook", revisionOrFreshness:"2026-12-24", coveredDays:{expected:7, available:1} });
+  const empty = buildStockPack({ movements, ingredients, recipes: [], invoices: [], weekDates: WEEK_DATES, branchId: "khobar", v3Wastage: { ok: true, records: [] } });
+  expect(empty.source).toBe("v3_wastage_workbook");
+  expect(empty.lastMappedEntryDate).toBeNull();
+  expect(empty.john.boh_raw_waste).toEqual([]);
+  expect(empty.coverageLabel).toMatch(/No V3 entries/);
+});
+
+
+test("order read windows partition requested periods without double-counting and preserve MTD on archive failure", async () => {
+  const windows = buildWeeklySnapshotFromSources({ branchId:"khobar", weekEnding:"2026-12-26" }).windows;
+  const plan = planWeeklyOrderReads(windows);
+  const plannedDays = plan.flatMap(p=>eachIsoDateInclusive(p.start,p.end));
+  const expectedDays = [...new Set(Object.values(windows).flatMap(w=>w?.dates || []))].sort();
+  expect(plannedDays.slice().sort()).toEqual(expectedDays);
+  expect(new Set(plannedDays).size).toBe(plannedDays.length);
+  const rows = eachIsoDateInclusive("2026-12-01","2026-12-26").map(date=>order(date,{net_sales:115}));
+  const priorRows = eachIsoDateInclusive("2025-12-01","2025-12-26").map(date=>order(date,{net_sales:115}));
+  const client = {
+    from(table) {
+      let start,end;
+      const chain = {
+        select(){return chain},eq(){return chain},is(){return chain},
+        gte(col,value){if(col==="business_date")start=value;return chain},
+        lte(col,value){if(col==="business_date")end=value;return chain},
+        order(){return chain},limit(){return Promise.resolve({data:[],error:null})},
+        range(a,b) {
+          if (table!=="commerce_orders")return Promise.resolve({data:[],error:null});
+          if (start!=="2026-12-01" && start!=="2026-12-20" && start!=="2025-12-01")return Promise.resolve({error:{message:"archive delayed"}});
+          return Promise.resolve({data:[...rows,...priorRows].filter(r=>r.business_date>=start && r.business_date<=end).slice(a,b+1),error:null});
+        },
+        then(resolve){return Promise.resolve({data:[],error:null}).then(resolve)},
+      };return chain;
+    },rpc(){return Promise.resolve({data:null,error:null})}
+  };
+  const result=await fetchWeeklyReportingSnapshot({branchId:"khobar",weekEnding:"2026-12-26",profile:gmProfile,client});
+  expect(result.snapshot.commercial.week.netSalesMinor).toBe(70000);
+  expect(result.snapshot.commercial.mtd.netSalesMinor).toBe(260000);
+  expect(result.snapshot.commercial.lyMtd.netSalesMinor).toBe(260000);
+  expect(result.snapshot.commercial.ytd.netSalesMinor).toBeNull();
+  expect(result.sourceErrors).toContain("commerce_orders_history");
+});
+
+test("weekly menu activity reads only selected branch and calendar dates and never calls missing days zero", () => {
+  const rows = WEEK_DATES.flatMap(day_key => [
+    {branch_id:"khobar",day_key,event_type:"qr_session_start",session_ids:10},
+    {branch_id:"khobar",day_key,event_type:"category_open",session_ids:8},
+    {branch_id:"khobar",day_key,event_type:"item_open",session_ids:4},
+  ]);
+  rows.push({branch_id:"riyadh",day_key:WEEK_DATES[0],event_type:"qr_session_start",session_ids:10000});
+  rows.push({branch_id:"khobar",day_key:"2026-12-27",event_type:"qr_session_start",session_ids:10000});
+  const complete = weeklyMenuActivity(rows,"khobar",WEEK_DATES);
+  expect(complete.qrScans).toBe(70);
+  expect(complete.menuOpens).toBe(28);
+  expect(complete.basis).toMatch(/calendar date/);
+  const partial = weeklyMenuActivity(rows.filter(row=>row.day_key!==WEEK_DATES[1]),"khobar",WEEK_DATES);
+  expect(partial.qrScans).toBeNull();
+  expect(partial.partial.qrScans).toBe(60);
+  const snapshot=buildWeeklySnapshotFromSources({branchId:"khobar",weekEnding:"2026-12-26",sources:{menuRollupRows:rows,reviews:[{branch_id:"khobar",review_date:"2026-12-21",review_count:6}]}});
+  expect(snapshot.departmental.reception.qrScans).toBe(70);
+  expect(snapshot.departmental.reception.trackedStaffReviewCount).toBe(6);
+  expect(snapshot.reviews.redirectCount).toBeNull();
+});
+
+
+test("current revenue can render before the archive finishes, with exports explicitly pending", async()=>{
+  let releaseArchive;
+  const slowArchive=new Promise(resolve=>{releaseArchive=resolve});
+  const rows=eachIsoDateInclusive("2026-12-01","2026-12-26").map(date=>order(date,{net_sales:115}));
+  const client={
+    from(table){
+      let start,end;
+      const q={
+        select(){return q},eq(){return q},is(){return q},order(){return q},
+        gte(col,value){if(col==="business_date")start=value;return q},
+        lte(col,value){if(col==="business_date")end=value;return q},
+        limit(){return Promise.resolve({data:[],error:null})},
+        range(a,b){
+          if(table!=="commerce_orders")return Promise.resolve({data:[],error:null});
+          if(["2026-12-01","2026-12-20"].includes(start))return Promise.resolve({data:rows.filter(row=>row.business_date>=start&&row.business_date<=end).slice(a,b+1),error:null});
+          return slowArchive.then(()=>({data:[],error:null}));
+        },
+        then(resolve){return Promise.resolve({data:[],error:null}).then(resolve)}
+      };return q;
+    }
+  };
+  let publish;
+  const published=new Promise(resolve=>{publish=resolve});
+  let finished=false;
+  const full=fetchWeeklyReportingSnapshot({branchId:"khobar",weekEnding:"2026-12-26",profile:gmProfile,client,onPartialSnapshot:publish}).then(result=>{finished=true;return result;});
+  const partial=await published;
+  expect(finished).toBe(false);
+  expect(partial.pendingSources).toBe(true);
+  expect(partial.commercial.week.netSalesMinor).toBe(70000);
+  expect(partial.commercial.mtd.netSalesMinor).toBe(260000);
+  releaseArchive();
+  const settled=await full;
+  expect(settled.snapshot.pendingSources).toBeUndefined();
+  expect(settled.snapshot.commercial.mtd.netSalesMinor).toBe(260000);
+});
+
+
+test("cash-up reported evidence deduplicates cents, excludes conflicting days and never combines sources",()=>{
+ const windows=buildWeeklySnapshotFromSources({branchId:"khobar",weekEnding:"2026-12-26"}).windows;
+ const fact=(date,value,branch="khobar")=>({branch_id:branch,metric_key:"net_sales",metric_value:value,period_start:date,period_end:date});
+ const rows=[fact("2026-12-21",100.00001),fact("2026-12-21",100),fact("2026-12-22",200),fact("2026-12-22",201),fact("2026-12-23",300),fact("2026-12-24",999,"riyadh"),fact("2026-12-27",999)];
+ const evidence=cashUpArchiveEvidence(rows,"khobar",windows);
+ expect(evidence.week.reportedNetMinor).toBeNull();
+ expect(evidence.week.coveredNetMinor).toBe(40000);
+ expect(evidence.week.coverage.available).toBe(2);
+ expect(evidence.week.conflicts).toEqual(["2026-12-22"]);
+ const full=buildWeeklySnapshotFromSources({branchId:"khobar",weekEnding:"2026-12-26",sources:{orders:WEEK_DATES.map(date=>order(date,{net_sales:115})),cashUpNetRows:rows}});
+ expect(full.commercial.week.netSalesMinor).toBe(70000);
+ expect(full.cashUpEvidence.week.coveredNetMinor).toBe(40000);
 });

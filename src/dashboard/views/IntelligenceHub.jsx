@@ -17,7 +17,7 @@ import {
 import { MenuBiDashboardProvider, useMenuBiDashboardContext } from "../context/MenuBiDashboardContext";
 import OperationalTrustBadge from "../components/OperationalTrustBadge";
 import { useRbac } from "../context/RbacContext";
-import { PERMISSIONS } from "../config/rbac";
+import { PERMISSIONS, reviewAllowedBranchIds } from "../config/rbac";
 import IntelligenceTabPanels from "../intelligence/IntelligenceTabPanels";
 import IntelligenceCommandPalette from "../intelligence/IntelligenceCommandPalette";
 import IntelligenceMobileShell from "../intelligence/mobile/IntelligenceMobileShell";
@@ -28,6 +28,7 @@ import "../styles/platform-os.css";
 import "../styles/nac-premium-system.css";
 import "../styles/review-intelligence.css";
 import "../styles/intelligence-polish.css";
+import "../theme/enterpriseDesignSystem.css";
 
 function IntelligenceTrustStrip() {
   const { operationalTrust } = useMenuBiDashboardContext();
@@ -180,7 +181,7 @@ function IntelligenceHubDesktop() {
             <p className="nac-platform-kicker">NAC Intelligence</p>
             <h1>Intelligence</h1>
             <p className="nac-platform-sub">
-              Executive analytics across completed POS orders, Foodics observations, menu rollups, reviews, and vault facts
+              Completed orders, reviews, and connected reports for the selected branch and period
             </p>
           </div>
           <div className="nac-platform-header-actions">
@@ -233,8 +234,12 @@ function IntelligenceHubDesktop() {
         </section>
       ) : workspaceChrome}
 
-      <ExecutiveAnalyticsWorkspace />
-      <IntelligenceEvidenceBoard />
+      {askFocus ? null : (
+        <>
+          <ExecutiveAnalyticsWorkspace />
+          <IntelligenceEvidenceBoard />
+        </>
+      )}
 
       <IntelligenceTabPanels
         activeTab={activeTab}
@@ -284,9 +289,11 @@ function IntelligenceHubMobile() {
 
 export default function IntelligenceHub() {
   const isMobile = useMobileIntelligenceLayout();
+  const rbac = useRbac();
+  const reviewBranchIds = rbac.profile?.authenticated ? reviewAllowedBranchIds(rbac.profile) : [];
 
   return (
-    <GooglePlacesProvider>
+    <GooglePlacesProvider branchIds={reviewBranchIds}>
       <MenuBiDashboardProvider options={{ source: "IntelligenceHub" }}>
         {isMobile ? <IntelligenceHubMobile /> : <IntelligenceHubDesktop />}
       </MenuBiDashboardProvider>

@@ -3,6 +3,9 @@
  */
 
 const store = new Map();
+let epoch = 0;
+
+export function captureIntelligenceCacheEpoch() { return epoch; }
 
 const DEFAULT_TTL_MS = 90 * 1000;
 
@@ -24,10 +27,11 @@ export function getCachedIntelligence(key, loader, ttlMs = DEFAULT_TTL_MS) {
     return hit.promise;
   }
 
+  const capturedEpoch = epoch;
   const promise = Promise.resolve()
     .then(() => loader())
     .then((data) => {
-      store.set(key, {
+      if (capturedEpoch === epoch && store.get(key)?.promise === promise) store.set(key, {
         data,
         expires: Date.now() + ttlMs,
         promise: null,
@@ -35,7 +39,7 @@ export function getCachedIntelligence(key, loader, ttlMs = DEFAULT_TTL_MS) {
       return data;
     })
     .catch((err) => {
-      store.delete(key);
+      if (capturedEpoch === epoch && store.get(key)?.promise === promise) store.delete(key);
       throw err;
     });
 
@@ -48,7 +52,8 @@ export function peekCachedIntelligence(key) {
   return entryValid(hit) ? hit.data : null;
 }
 
-export function setCachedIntelligence(key, data, ttlMs = DEFAULT_TTL_MS) {
+export function setCachedIntelligence(key, data, ttlMs = DEFAULT_TTL_MS, capturedEpoch = epoch) {
+  if (capturedEpoch !== epoch) return;
   store.set(key, {
     data,
     expires: Date.now() + ttlMs,
@@ -68,6 +73,7 @@ export function invalidateIntelligenceCache(prefix = "") {
 
 /** Clear all user-bound intelligence caches (call on sign-out / account change). */
 export function clearSessionIntelligenceCaches() {
+  epoch += 1;
   store.clear();
 }
 
@@ -77,11 +83,12 @@ export function clearSessionIntelligenceCaches() {
  * (always revalidates — does not rely on TTL alone for background refresh).
  */
 export async function swrIntelligence(key, loader, { ttlMs = DEFAULT_TTL_MS, force = false } = {}) {
+  const capturedEpoch = epoch;
   const refresh = () =>
     Promise.resolve()
       .then(() => loader())
       .then((data) => {
-        setCachedIntelligence(key, data, ttlMs);
+        setCachedIntelligence(key, data, ttlMs, capturedEpoch);
         return data;
       });
 

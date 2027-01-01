@@ -30,10 +30,11 @@ describe("AdminDashboard cold-boot contracts", () => {
     expect(indexSrc).toContain("Loading workspace");
   });
 
-  test("OperationalDashboard lazy-loads recharts hourly chart", () => {
+  test("OperationalDashboard is the executive commercial Overview surface", () => {
     expect(opsSrc).not.toMatch(/from\s+["']recharts["']/);
-    expect(opsSrc).toContain('lazy(() => import("../components/HourlyScanChart"))');
-    expect(opsSrc).toContain("tier2Ready");
+    expect(opsSrc).toContain("ExecutiveCommercialOverview");
+    expect(opsSrc).not.toContain("LIVE OPERATIONS");
+    expect(opsSrc).not.toContain("Secondary Menu & Session Diagnostics");
   });
 
   test("active-only shell mounts — inactive views do not stay mounted", () => {

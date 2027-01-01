@@ -101,6 +101,37 @@ export function nacThisWeekPeriod(referenceDate = new Date()) {
   };
 }
 
+export function parseNacWeekPhrase(question = "", referenceDate = new Date()) {
+  const q = String(question || "")
+    .toLowerCase()
+    .replace(/[–—]/g, "-");
+  const lastCompleted =
+    /\blast completed sunday-saturday week\b/.test(q)
+    || /\blast sunday-saturday week\b/.test(q)
+    || /\blast week\b/.test(q)
+    || (/\bweekly\b/.test(q) && !/\bthis week\b/.test(q));
+  const thisWeek =
+    /\bthis sunday-saturday week\b/.test(q)
+    || (/\bthis week\b/.test(q) && !lastCompleted);
+  if (lastCompleted) {
+    const period = nacLastWeekPeriod(referenceDate);
+    return {
+      startDate: period.startDate,
+      endDate: period.endDate,
+      label: "Last completed Sunday-Saturday week",
+    };
+  }
+  if (thisWeek) {
+    const period = nacThisWeekPeriod(referenceDate);
+    return {
+      startDate: period.startDate,
+      endDate: period.endDate,
+      label: "This Sunday-Saturday week",
+    };
+  }
+  return null;
+}
+
 export function nacLastWeekPeriod(referenceDate = new Date()) {
   const today = riyadhIsoDate(referenceDate);
   const { startDate, endDate } = nacPreviousBusinessWeekRange(today);

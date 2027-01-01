@@ -84,11 +84,12 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
     ? reviewScope.label
     : branchDisplayName(branch);
   const rangeLabel = rangeExportLabel(selectedRange);
-  const { loading: googleLoading, forBranch: googleMetrics, byBranch: googleByBranch } =
+  const { loading: googleLoading, forBranch: googleMetrics, byBranch: googleByBranch, scopeIds: googleScopeIds = [] } =
     useGooglePlaceMetrics(branch);
   const googleBadgeLoading = googleLoading && !(prefetched && prefetched.loading === false);
   const { movementByBranch } = useGoogleReviewMovement({
     byBranch: googleByBranch,
+    branchIds: googleScopeIds,
     enabled: configured,
     captureOnLoad: !embedded,
     periodRange: selectedRange,

@@ -7,7 +7,7 @@ import { downloadXlsxBuffer } from "../../platform/spreadsheet/excelWorkbook";
 import { branchDashboardName } from "../config/branchDisplayConfig";
 import { UNAVAILABLE_LABEL } from "./liveCommercialDataService";
 import { OFFICIAL_NAC_KHOBAR_PNL_LINES, buildLiveFinanceDraft, buildReconciliationPanel } from "./financeCenterService";
-import { formatMinorSar } from "./weeklyReportingService";
+import { addDaysIso, formatMinorSar, parseIsoDate } from "./weeklyReportingService";
 
 function excelValue(minorOrValue) {
   if (minorOrValue === null || minorOrValue === undefined) return UNAVAILABLE_LABEL;
@@ -57,8 +57,11 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
     ["Budget Variance", UNAVAILABLE_LABEL, "Finance-approved daily budget schedule not connected"],
     ["Discounts (SAR)", week.discountMinor == null ? UNAVAILABLE_LABEL : week.discountMinor / 100, "distinct from net sales"],
     ["Voids", week.voidCount == null ? UNAVAILABLE_LABEL : week.voidCount, "not double-deducted"],
-    ["QR / Review Redirects", snapshot.reviews.redirectCount == null ? UNAVAILABLE_LABEL : snapshot.reviews.redirectCount, "separate from Google rating"],
-    ["Google Rating", UNAVAILABLE_LABEL, "source not connected"],
+    ["Staff-tracked review count (not QR redirects)", snapshot.reviews.trackedStaffReviewCount ?? UNAVAILABLE_LABEL, snapshot.reviews.coverage?.label || UNAVAILABLE_LABEL],
+    ["Menu QR sessions (calendar-date rollup)", snapshot.reception.qrScans ?? UNAVAILABLE_LABEL, snapshot.reception.coverage?.label || UNAVAILABLE_LABEL],
+    ["Menu item funnel sessions (calendar-date rollup)", snapshot.reception.menuOpens ?? UNAVAILABLE_LABEL, snapshot.reception.basis || UNAVAILABLE_LABEL],
+    ["Google Rating (published)", snapshot.reviews.googleRating ?? UNAVAILABLE_LABEL, snapshot.reviews.googleSnapshotDate ? "Stored snapshot as of " + snapshot.reviews.googleSnapshotDate : "No verified dated snapshot"],
+    ["Total public Google reviews (not weekly additions)", snapshot.reviews.googleReviewCount ?? UNAVAILABLE_LABEL, snapshot.reviews.googleSnapshotDate ? "Stored snapshot as of " + snapshot.reviews.googleSnapshotDate : "No verified dated snapshot"],
   ];
 
   const data = [
@@ -83,6 +86,10 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
     ["Exceptions", snapshot.exceptions.length],
     ...snapshot.exceptions.map((ex, i) => ["Exception " + (i + 1), JSON.stringify(ex)]),
     ["Provenance commercial", JSON.stringify(snapshot.provenance.commercial)],
+    ["Provenance stock", JSON.stringify(snapshot.provenance.stock)],
+    ["Cash-up archive YTD covered reported net (SAR), separate source", sarCell(snapshot.cashUpEvidence?.ytd?.coveredNetMinor), snapshot.cashUpEvidence?.ytd?.coverage?.label || UNAVAILABLE_LABEL],
+    ["Cash-up archive provenance", snapshot.cashUpEvidence?.source || UNAVAILABLE_LABEL],
+    ["Cash-up conflicting dates excluded", snapshot.cashUpEvidence?.ytd?.conflicts?.join(", ") || (snapshot.cashUpEvidence?.ytd?.coverage?.available ? "None in covered records" : UNAVAILABLE_LABEL)],
   ];
 
   const trend = [
@@ -146,6 +153,25 @@ async function createWorkbook() {
   return workbook;
 }
 
+const JOHN_REPORT_MAX_DAYS = 7;
+
+export function isJohnReportDateRange(start, end) {
+  return Boolean(start && end && parseIsoDate(start) === start && parseIsoDate(end) === end &&
+    start <= end && end <= addDaysIso(start, JOHN_REPORT_MAX_DAYS - 1));
+}
+
+function checkedJohnDays(stock) {
+  const days = stock?.days;
+  if (!Array.isArray(days) || days.length < 1 || days.length > JOHN_REPORT_MAX_DAYS ||
+    !isJohnReportDateRange(days[0], days[days.length - 1]) ||
+    days.some((date, index) => date !== addDaysIso(days[0], index)) ||
+    (stock.weekStart != null && stock.weekStart !== days[0]) ||
+    (stock.weekEnding != null && stock.weekEnding !== days[days.length - 1])) {
+    throw new Error("John's official report requires 1–7 consecutive dates.");
+  }
+  return days;
+}
+
 function applyWasteSheet(workbook, { name, headers, mergeRange, mergeLabel, days, rows, totalCol, dayStartCol, reasonCol }) {
   const ws = workbook.addWorksheet(name);
   ws.mergeCells(mergeRange);
@@ -153,28 +179,27 @@ function applyWasteSheet(workbook, { name, headers, mergeRange, mergeLabel, days
   headers.forEach((header, idx) => {
     ws.getRow(2).getCell(idx + 1).value = header;
   });
-  days.forEach((day, idx) => {
-    ws.getRow(2).getCell(dayStartCol + idx).value = day;
-  });
+  // John's seven day positions and Reason column stay fixed even for a
+  // partial week (e.g. Sunday–Wednesday when inventory closes early).
+  for (let idx = 0; idx < JOHN_REPORT_MAX_DAYS; idx += 1) {
+    ws.getRow(2).getCell(dayStartCol + idx).value = days[idx] ?? null;
+  }
+  ws.getRow(2).getCell(reasonCol).value = "Reason";
   ws.views = [{ state: "frozen", xSplit: 0, ySplit: 2 }];
   rows.forEach((row, idx) => {
     const r = idx + 3;
     ws.getRow(r).getCell(1).value = row.item || "";
     ws.getRow(r).getCell(2).value = row.sku || "";
-    if (headers.length === 11) {
-      days.forEach((day, dayIdx) => {
-        ws.getRow(r).getCell(dayStartCol + dayIdx).value = blankIfNull(row.days[day]);
-      });
-      ws.getRow(r).getCell(reasonCol).value = row.reason || "";
-    } else {
-      ws.getRow(r).getCell(3).value = row.unit || "";
-      days.forEach((day, dayIdx) => {
-        ws.getRow(r).getCell(dayStartCol + dayIdx).value = blankIfNull(row.days[day]);
-      });
-      ws.getRow(r).getCell(reasonCol).value = row.reason || "";
+    // Only BAR Products-Waste lacks the source-unit column. Do not infer
+    // that layout from header length, which differs for partial weeks.
+    if (dayStartCol === 5) ws.getRow(r).getCell(3).value = row.unit || "";
+    for (let idx = 0; idx < JOHN_REPORT_MAX_DAYS; idx += 1) {
+      const day = days[idx];
+      ws.getRow(r).getCell(dayStartCol + idx).value = day ? blankIfNull(row.days[day]) : null;
     }
+    ws.getRow(r).getCell(reasonCol).value = row.reason || "";
     const start = colLetter(dayStartCol);
-    const end = colLetter(dayStartCol + 6);
+    const end = colLetter(dayStartCol + JOHN_REPORT_MAX_DAYS - 1);
     ws.getRow(r).getCell(totalCol).value = { formula: `SUM(${start}${r}:${end}${r})` };
   });
   return ws;
@@ -187,11 +212,12 @@ function applyTransferSheet(workbook, { name, headers, mergeLabel, days, rows })
   headers.forEach((header, idx) => {
     ws.getRow(2).getCell(idx + 1).value = header;
   });
-  days.forEach((day, idx) => {
+  for (let idx = 0; idx < JOHN_REPORT_MAX_DAYS; idx += 1) {
+    const day = days[idx];
     const qtyCol = 5 + idx * 2;
-    ws.getRow(2).getCell(qtyCol).value = day;
-    ws.getRow(2).getCell(qtyCol + 1).value = "Transfer to";
-  });
+    ws.getRow(2).getCell(qtyCol).value = day ?? null;
+    ws.getRow(2).getCell(qtyCol + 1).value = day ? "Transfer to" : null;
+  }
   ws.views = [{ state: "frozen", xSplit: 0, ySplit: 2 }];
   rows.forEach((row, idx) => {
     const r = idx + 3;
@@ -249,12 +275,12 @@ function applyStaffFoodSheet(workbook, rows) {
 }
 
 export async function buildBohWeeklyWorkbook(snapshot) {
+  const days = checkedJohnDays(snapshot?.stock);
   const workbook = await createWorkbook();
-  const days = snapshot.stock.days;
   const john = snapshot.stock.john;
   applyWasteSheet(workbook, {
     name: "BOH Menu - WASTE",
-    headers: ["inventory_item_name", "inventory_item_sku", "Category", "Total Qty", ...days, "Reason"],
+    headers: ["inventory_item_name", "inventory_item_sku", "Category", "Total Qty"],
     mergeRange: "E1:K1",
     mergeLabel: "DATE",
     days,
@@ -265,7 +291,7 @@ export async function buildBohWeeklyWorkbook(snapshot) {
   });
   applyWasteSheet(workbook, {
     name: "BOH Production - WASTE",
-    headers: ["inventory_item_name", "inventory_item_sku", "Category", "Total Qty", ...days, "Reason"],
+    headers: ["inventory_item_name", "inventory_item_sku", "Category", "Total Qty"],
     mergeRange: "E1:K1",
     mergeLabel: "DATE",
     days,
@@ -276,7 +302,7 @@ export async function buildBohWeeklyWorkbook(snapshot) {
   });
   applyWasteSheet(workbook, {
     name: "BOH Raw Materials - Waste",
-    headers: ["inventory_item_name", "SKU", "unit", "Total Qty", ...days, "Reason"],
+    headers: ["inventory_item_name", "SKU", "unit", "Total Qty"],
     mergeRange: "E1:K1",
     mergeLabel: "DATE",
     days,
@@ -304,12 +330,12 @@ export async function buildBohWeeklyWorkbook(snapshot) {
 }
 
 export async function buildBarWeeklyWorkbook(snapshot) {
+  const days = checkedJohnDays(snapshot?.stock);
   const workbook = await createWorkbook();
-  const days = snapshot.stock.days;
   const john = snapshot.stock.john;
   applyWasteSheet(workbook, {
     name: "BAR Products-waste",
-    headers: ["Product Name", "SKU", "Total Qty", ...days, "Reason"],
+    headers: ["Product Name", "SKU", "Total Qty"],
     mergeRange: "D1:J1",
     mergeLabel: "Date",
     days,
@@ -320,7 +346,7 @@ export async function buildBarWeeklyWorkbook(snapshot) {
   });
   applyWasteSheet(workbook, {
     name: "BAR Production-waste",
-    headers: ["Product Name", "SKU", "ingredient_unit", "Total Qty", ...days, "Reason"],
+    headers: ["Product Name", "SKU", "ingredient_unit", "Total Qty"],
     mergeRange: "E1:K1",
     mergeLabel: "Date",
     days,
@@ -331,7 +357,7 @@ export async function buildBarWeeklyWorkbook(snapshot) {
   });
   applyWasteSheet(workbook, {
     name: "Raw Materials-waste",
-    headers: ["inventory_item_name", "inventory_item_sku", "unit", "Total Qty", ...days, "Reason"],
+    headers: ["inventory_item_name", "inventory_item_sku", "unit", "Total Qty"],
     mergeRange: "E1:K1",
     mergeLabel: "DATE",
     days,
@@ -364,12 +390,9 @@ export async function buildJohnDepartmentWorkbooks(snapshot) {
 
 export async function buildFinancePnlWorkbook(snapshot, financeDraft = buildLiveFinanceDraft(snapshot), reconPanel = null) {
   const pnlRows = [
-    ["NAC Khobar Income Statement", "Rows 9-136", "Draft requires review"],
-    ["Supplementary Connected Revenue", financeDraft.supplementaryConnectedRevenue.display, financeDraft.supplementaryConnectedRevenue.note],
-    [],
-    [],
-    [],
-    [],
+    [branchDashboardName(snapshot.branchId) + " Income Statement", "Khobar template · Rows 9-136", "Draft requires review"],
+    ["Connected revenue (Ex-VAT, not posted P&L)", snapshot.weekStart + " to " + snapshot.weekEnding, financeDraft.supplementaryConnectedRevenue.note],
+    ...financeDraft.connectedRevenuePeriods.map((period) => [period.label, sarCell(period.netSalesMinor), period.coverageLabel, period.partialMinor == null ? "" : "Partial only: " + formatMinorSar(period.partialMinor) + " · " + period.partialLabel]),
     [],
     [],
     ["Row", "Label", "Sign", "MTD Actual", "MTD Budget", "YTD Actual", "YTD Budget", "Prior Year", "Mapping Status", "Provenance"],
@@ -402,10 +425,12 @@ export async function buildFinancePnlWorkbook(snapshot, financeDraft = buildLive
     ["Threshold", recon.thresholdPct == null ? "blank / informational" : recon.thresholdPct],
     ["Note", recon.thresholdNote],
     ["Commercial provenance", JSON.stringify(snapshot.provenance.commercial)],
+    ["YTD cash-up covered reported net (separate from P&L and commercial totals)", sarCell(snapshot.cashUpEvidence?.ytd?.coveredNetMinor), snapshot.cashUpEvidence?.ytd?.coverage?.label || UNAVAILABLE_LABEL],
+    ["Cash-up archive basis", snapshot.cashUpEvidence?.source || UNAVAILABLE_LABEL],
   ];
 
   return workbookBuffer([
-    { name: "NAC-Khobar P&L (128 Lines)", rows: pnlRows },
+    { name: snapshot.branchId === "khobar" ? "NAC-Khobar P&L (128 Lines)" : "P&L (Khobar template)", rows: pnlRows },
     { name: "Reconciliation & Provenance", rows: reconRows },
   ]);
 }
@@ -437,6 +462,17 @@ export function weeklyManagementPrintJob(snapshot) {
         ["Coverage", week.coverage.label],
         ["Budget Variance", UNAVAILABLE_LABEL],
       ]),
+      facts("reception-activity", "Reception activity · selected dates", [
+        ["Menu QR sessions", snapshot.reception.qrScans ?? UNAVAILABLE_LABEL],
+        ["Menu item funnel sessions", snapshot.reception.menuOpens ?? UNAVAILABLE_LABEL],
+        ["Calendar-date coverage", snapshot.reception.coverage?.label || UNAVAILABLE_LABEL],
+        ["Staff-tracked review count (not redirects)", snapshot.reviews.trackedStaffReviewCount ?? UNAVAILABLE_LABEL],
+      ], snapshot.reception.basis),
+      facts("google-reputation", "Published Google reputation", [
+        ["Rating", snapshot.reviews.googleRating == null ? UNAVAILABLE_LABEL : String(snapshot.reviews.googleRating)],
+        ["Total public reviews", snapshot.reviews.googleReviewCount == null ? UNAVAILABLE_LABEL : String(snapshot.reviews.googleReviewCount)],
+        ["Stored snapshot date", snapshot.reviews.googleSnapshotDate || UNAVAILABLE_LABEL],
+      ], "Point-in-time Google snapshot, not the number of reviews added during this week."),
       {
         id: "exceptions",
         title: "Exceptions Register",
@@ -453,7 +489,9 @@ export function departmentalPrintJob(snapshot, deptId = "gm") {
   const pack = snapshot.departmental[deptId] || snapshot.departmental.gm;
   return {
     title: branchDashboardName(snapshot.branchId) + " · " + pack.title + " Departmental Pack",
-    context: snapshot.weekStart + " to " + snapshot.weekEnding,
+    context: ["boh", "bar"].includes(deptId)
+      ? snapshot.stock.weekStart + " to " + snapshot.stock.weekEnding
+      : snapshot.weekStart + " to " + snapshot.weekEnding,
     notice: snapshot.departmental.notice,
     sections: [
       facts("dept", pack.title, Object.entries(pack).filter(([k]) => k !== "title").map(([k, v]) => [k, v == null ? UNAVAILABLE_LABEL : typeof v === "object" ? JSON.stringify(v) : String(v)])),
@@ -485,11 +523,11 @@ function snapshotCoverageNotice(rows) {
 }
 
 export function bohWeeklyPrintJob(snapshot) {
-  const days = snapshot.stock.days;
+  const days = checkedJohnDays(snapshot?.stock);
   const john = snapshot.stock.john;
   return {
     title: branchDashboardName(snapshot.branchId) + " · BOH Weekly Report",
-    context: "Week Start: Sunday · " + snapshot.stock.weekStart + " to " + snapshot.stock.weekEnding,
+    context: "Department dates · " + snapshot.stock.weekStart + " to " + snapshot.stock.weekEnding,
     notice: "Official BOH workbook draft · " + snapshot.stock.coverageLabel + " · Unmapped departments stay in exceptions.",
     landscape: true,
     sections: [
@@ -517,11 +555,11 @@ export function bohWeeklyPrintJob(snapshot) {
 }
 
 export function barWeeklyPrintJob(snapshot) {
-  const days = snapshot.stock.days;
+  const days = checkedJohnDays(snapshot?.stock);
   const john = snapshot.stock.john;
   return {
     title: branchDashboardName(snapshot.branchId) + " · Bar Weekly Report",
-    context: "Week Start: Sunday · " + snapshot.stock.weekStart + " to " + snapshot.stock.weekEnding,
+    context: "Department dates · " + snapshot.stock.weekStart + " to " + snapshot.stock.weekEnding,
     notice: "Official Bar workbook draft · " + snapshot.stock.coverageLabel + " · Unmapped departments stay in exceptions.",
     landscape: true,
     sections: [
@@ -541,11 +579,11 @@ export function financePnlPrintJob(snapshot, financeDraft = buildLiveFinanceDraf
   });
   return {
     title: branchDashboardName(snapshot.branchId) + " · Finance Center P&L",
-    context: "Official 128-line structure · rows 9–136 · draft only",
+    context: snapshot.weekStart + " to " + snapshot.weekEnding + " · Khobar 128-line template · draft only",
     notice: "Gross Profit, EBITDA, and Net Profit/(Loss) stay Unavailable until Finance signoff. Connected revenue is supplementary only.",
     sections: [
-      facts("revenue-supp", financeDraft.supplementaryConnectedRevenue.label, [
-        ["Connected net sales", financeDraft.supplementaryConnectedRevenue.display],
+      facts("revenue-supp", "Connected revenue · Ex-VAT", [
+        ...financeDraft.connectedRevenuePeriods.map((period) => [period.label, formatMinorSar(period.netSalesMinor) + " · " + period.coverageLabel]),
         ["Gross Profit", UNAVAILABLE_LABEL],
         ["EBITDA", UNAVAILABLE_LABEL],
         ["Net Profit/(Loss)", UNAVAILABLE_LABEL],

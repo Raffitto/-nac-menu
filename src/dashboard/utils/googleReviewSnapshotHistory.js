@@ -8,6 +8,7 @@ import { GOOGLE_PLACE_BRANCHES } from "../config/googleBranchPlaces";
 import { branchDisplayName } from "./rangeState";
 import { NAC_BUSINESS_TZ } from "./businessDay";
 import { formatMomentumDelta, sanitizeExportText } from "./exportExecutiveVisual";
+import { fetchAllPagedRows } from "../services/postgrestPagedQuery";
 
 export function getRiyadhDateKey(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: NAC_BUSINESS_TZ }).format(date);
@@ -105,7 +106,7 @@ export async function upsertTodayGoogleReviewSnapshots(byBranch = {}) {
   const captured_at = new Date().toISOString();
   const rows = GOOGLE_PLACE_BRANCHES.map((branchId) => {
     const m = byBranch[branchId];
-    if (m?.totalReviews == null || !Number.isFinite(m.totalReviews)) return null;
+    if (m?.fromSnapshot === true || m?.unavailable || m?.error || !Number.isFinite(m?.totalReviews) || m.totalReviews < 0 || !Number.isFinite(m?.rating) || m.rating < 1 || m.rating > 5) return null;
     return {
       branch_id: branchId,
       branch_name: branchDisplayName(branchId),
@@ -135,19 +136,18 @@ export async function fetchGoogleReviewSnapshots(branchIds = null, options = {})
 
   const { startDate, endDate } = options;
 
-  let q = supabase
-    .from("google_review_snapshots")
-    .select(
-      "id, branch_id, branch_name, rating, review_count, captured_at, snapshot_date, created_at",
-    )
-    .order("snapshot_date", { ascending: true });
-
-  const ids = branchIds?.length ? branchIds : GOOGLE_PLACE_BRANCHES;
-  q = q.in("branch_id", ids);
-  if (startDate) q = q.gte("snapshot_date", startDate);
-  if (endDate) q = q.lte("snapshot_date", endDate);
-
-  const { data, error } = await q;
+  const ids = Array.isArray(branchIds) ? GOOGLE_PLACE_BRANCHES.filter((id) => branchIds.includes(id)) : GOOGLE_PLACE_BRANCHES;
+  if (!ids.length) return { data: [], error: null };
+  const result = await fetchAllPagedRows(() => {
+    let q = supabase.from("google_review_snapshots")
+      .select("id, branch_id, branch_name, rating, review_count, captured_at, snapshot_date, created_at")
+      .in("branch_id", ids).order("snapshot_date", { ascending: true }).order("id", { ascending: true });
+    if (startDate) q = q.gte("snapshot_date", startDate);
+    if (endDate) q = q.lte("snapshot_date", endDate);
+    return q;
+  });
+  if (result.truncated) return { data: [], error: { message: "Google snapshot history exceeded the verified paging limit." } };
+  const { data, error } = result;
   return { data: data || [], error };
 }
 

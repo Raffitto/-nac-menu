@@ -26,7 +26,10 @@ export default function GoogleReputationBadge({
     return () => clearTimeout(timer);
   }, [loading]);
 
-  if (loading && !loadingExpired) {
+  const rating = formatGoogleRating(metrics?.rating);
+  const reviews = formatGoogleReviewCount(metrics?.totalReviews);
+
+  if (!rating && loading && !loadingExpired) {
     return (
       <div className={`nac-google-rep nac-google-rep--loading ${className}`} aria-busy="true">
         <Loader2 size={compact ? 12 : 14} className="nac-bi-spin" />
@@ -34,9 +37,6 @@ export default function GoogleReputationBadge({
       </div>
     );
   }
-
-  const rating = formatGoogleRating(metrics?.rating);
-  const reviews = formatGoogleReviewCount(metrics?.totalReviews);
 
   if (!rating) {
     const reason = metrics?.error;
@@ -61,6 +61,7 @@ export default function GoogleReputationBadge({
         {rating}
       </span>
       <span className="nac-google-rep-count">{reviews}</span>
+      {metrics?.fromSnapshot && metrics.lastUpdated && <span className="nac-google-rep-name" title="Stored public Google rating">Stored Google snapshot · {String(metrics.lastUpdated).slice(0, 10)}</span>}
       {showName && metrics?.displayName && (
         <span className="nac-google-rep-name">{metrics.displayName}</span>
       )}

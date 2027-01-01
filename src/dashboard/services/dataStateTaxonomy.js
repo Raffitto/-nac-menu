@@ -7,14 +7,16 @@ export const DATA_STATES = Object.freeze({
   LIVE: "live",
   ZERO: "zero",
   STALE: "stale",
+  PARTIAL: "partial",
   UNRECONCILED: "unreconciled",
   UNAVAILABLE: "unavailable",
 });
 
 export const DATA_STATE_LABELS = Object.freeze({
   live: "Live / Verified",
-  zero: "Genuine Zero",
+  zero: "Verified zero",
   stale: "Stale",
+  partial: "Partial",
   unreconciled: "Unreconciled",
   unavailable: "Unavailable / Missing",
 });
@@ -24,6 +26,7 @@ export function classifyDataState({
   available = true,
   failed = false,
   stale = false,
+  partial = false,
   unreconciled = false,
   lastUpdated = null,
 } = {}) {
@@ -47,6 +50,14 @@ export function classifyDataState({
     return {
       state: DATA_STATES.UNRECONCILED,
       label: DATA_STATE_LABELS.unreconciled,
+      displayValue: value,
+      lastUpdated: lastUpdated || null,
+    };
+  }
+  if (partial) {
+    return {
+      state: DATA_STATES.PARTIAL,
+      label: lastUpdated ? "Partial · " + lastUpdated : DATA_STATE_LABELS.partial,
       displayValue: value,
       lastUpdated: lastUpdated || null,
     };

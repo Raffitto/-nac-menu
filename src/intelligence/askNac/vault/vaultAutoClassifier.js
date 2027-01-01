@@ -42,9 +42,11 @@ const REPORT_PATTERNS = [
 ];
 
 const BRANCH_PATTERNS = [
-  { id: "khobar", patterns: [/khobar/i, /\bnac\b/i, /\bal khobar\b/i] },
-  { id: "riyadh", patterns: [/riyadh/i] },
+  { id: "hettin", patterns: [/hettin|hittin|حطين/i] },
+  { id: "khobar", patterns: [/khobar/i, /\bal khobar\b/i] },
+  { id: "riyadh", patterns: [/riyadh|laysen/i] },
   { id: "jeddah", patterns: [/jeddah/i, /\bjedda\b/i] },
+  { id: "khobar", patterns: [/\bnac\b/i] },
 ];
 
 const DEPARTMENT_HINTS = [
@@ -135,47 +137,48 @@ function pad2(n) {
   return String(n).padStart(2, "0");
 }
 
-function detectPeriod(text, referenceYear = new Date().getUTCFullYear()) {
-  const iso = text.match(/\b(20\d{2})[-_/](\d{1,2})[-_/](\d{1,2})\b/);
-  if (iso) {
-    const date = `${iso[1]}-${pad2(iso[2])}-${pad2(iso[3])}`;
-    return { periodStart: date, periodEnd: date, periodLabel: date };
-  }
+function validDate(year, month, day) {
+  const date = `${year}-${pad2(month)}-${pad2(day)}`;
+  const parsed = new Date(date + "T12:00:00Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null;
+}
 
-  const dmy = text.match(/\b(\d{1,2})[-_/](\d{1,2})[-_/](20\d{2})\b/);
-  if (dmy) {
-    const date = `${dmy[3]}-${pad2(dmy[2])}-${pad2(dmy[1])}`;
-    return { periodStart: date, periodEnd: date, periodLabel: date };
-  }
+function detectPeriod(text, referenceDate = new Date(), historical = false) {
+  const reference = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit" }).format(referenceDate);
+  const referenceYear = Number(reference.slice(0, 4));
+  const unknown = { periodStart: null, periodEnd: null, periodLabel: null };
+  const daily = (date) => date ? { periodStart: date, periodEnd: date, periodLabel: date } : unknown;
+  // Underscored filenames are common; use digit boundaries instead of word boundaries.
+  const iso = text.match(/(?:^|[^\d])(20\d{2})[-_/](\d{1,2})[-_/](\d{1,2})(?!\d)/);
+  if (iso) return daily(validDate(iso[1], iso[2], iso[3]));
+  const dmy = text.match(/(?:^|[^\d])(\d{1,2})[-_/](\d{1,2})[-_/](20\d{2})(?!\d)/);
+  if (dmy) return daily(validDate(dmy[3], dmy[2], dmy[1]));
 
   for (const [name, monthNum] of Object.entries(MONTHS)) {
-    const dayMonth = text.match(
-      new RegExp(`(\\d{1,2})[\\s_/-]+${name}(?:[\\s_./-]|$)`, "i"),
-    );
+    const dayFirst = text.match(new RegExp(`(?:^|[^\\d])(\\d{1,2})[\\s_/-]+${name}(?:[\\s_/-]+(20\\d{2}))?(?=[\\s_./-]|$)`, "i"));
+    const monthFirst = text.match(new RegExp(`(?:^|[\\s_./-])${name}[\\s_/-]+(\\d{1,2})(?:[\\s_/-]+(20\\d{2}))?(?=[\\s_./-]|$)`, "i"));
+    const dayMonth = dayFirst || monthFirst;
     if (dayMonth) {
-      const date = `${referenceYear}-${pad2(monthNum)}-${pad2(dayMonth[1])}`;
-      return { periodStart: date, periodEnd: date, periodLabel: date };
+      let year = dayMonth[2] ? Number(dayMonth[2]) : referenceYear;
+      let date = validDate(year, monthNum, dayMonth[1]);
+      if (!dayMonth[2] && historical && date && date > reference) date = validDate(year - 1, monthNum, dayMonth[1]);
+      return daily(date);
     }
   }
 
   for (const [name, monthNum] of Object.entries(MONTHS)) {
-    if (new RegExp(`\\b${name}\\b`, "i").test(text)) {
-      const start = `${referenceYear}-${pad2(monthNum)}-01`;
-      const endDate = new Date(Date.UTC(referenceYear, monthNum, 0));
-      const end = `${referenceYear}-${pad2(monthNum)}-${pad2(endDate.getUTCDate())}`;
-      return {
-        periodStart: start,
-        periodEnd: end,
-        periodLabel: `${name.charAt(0).toUpperCase()}${name.slice(1)} ${referenceYear}`,
-      };
+    const month = text.match(new RegExp(`(?:^|[\\s_./-])${name}(?:[\\s_/-]+(20\\d{2}))?(?=[\\s_./-]|$)`, "i"));
+    if (month) {
+      let year = month[1] ? Number(month[1]) : referenceYear;
+      if (!month[1] && historical && `${year}-${pad2(monthNum)}-01` > reference) year -= 1;
+      const start = `${year}-${pad2(monthNum)}-01`;
+      const endDate = new Date(Date.UTC(year, monthNum, 0));
+      const end = `${year}-${pad2(monthNum)}-${pad2(endDate.getUTCDate())}`;
+      return { periodStart: start, periodEnd: end, periodLabel: `${name.charAt(0).toUpperCase()}${name.slice(1)} ${year}` };
     }
   }
-
-  if (/\bweekly\b/i.test(text)) {
-    return { periodStart: null, periodEnd: null, periodLabel: "Weekly period" };
-  }
-
-  return { periodStart: null, periodEnd: null, periodLabel: null };
+  if (/\bweekly\b/i.test(text)) return { ...unknown, periodLabel: "Weekly period" };
+  return unknown;
 }
 
 function normalizeConfidence(score, max = 16) {
@@ -199,6 +202,7 @@ export function classifyVaultUpload({
   filename = "",
   contentSnippet = "",
   metadata = {},
+  referenceDate = new Date(),
 } = {}) {
   const text = `${filename} ${contentSnippet}`.trim();
   const manualType = metadata.reportType && metadata.reportType !== "other" ? metadata.reportType : null;
@@ -214,7 +218,10 @@ export function classifyVaultUpload({
   const department = metadata.department || detectDepartment(text, resolvedReportType);
   const sensitivity = metadata.sensitivity || detectSensitivity(resolvedReportType);
   const dataLayer = metadata.dataLayer || detectDataLayer(resolvedReportType);
-  const detectedPeriod = detectPeriod(text);
+  // Operational records describe past activity; infer the most recent matching
+  // date only when the source omits a year. Future planning files retain their current-year default.
+  const historical = ["daily_logbook", "cash_up", "reception_daily_report", "foodics_export", "weekly_sales_overview", "weekly_dashboard", "waste_report"].includes(resolvedReportType);
+  const detectedPeriod = detectPeriod(text, referenceDate, historical);
   const periodStart = metadata.periodStart || detectedPeriod.periodStart;
   const periodEnd = metadata.periodEnd || detectedPeriod.periodEnd;
   const periodLabel = metadata.periodLabel || detectedPeriod.periodLabel;

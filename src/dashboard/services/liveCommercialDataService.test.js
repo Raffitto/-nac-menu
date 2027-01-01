@@ -21,7 +21,8 @@ function createMockSupabase({ handlers = {}, rpcHandler = null } = {}) {
           state.filters[col] = val;
           return chain;
         },
-        gte() { return chain; },
+        gte(col,val) { state.filters["gte:"+col]=val; return chain; },
+        lte(col,val) { state.filters["lte:"+col]=val; return chain; },
         order() { return chain; },
         limit() { return chain; },
         range() { return chain; },
@@ -275,4 +276,101 @@ describe("liveCommercialDataService", () => {
     expect(snap.orders.orderCount).toBe(1101);
     expect(snap.orders.openOrders).toBe(1);
   });
+});
+
+
+test("Today uses the explicit business date, never yesterday's sales or a rolling menu RPC", async()=>{
+  const orders=[
+    {source_order_id:"yesterday",business_date:"2026-12-31",net_sales:115,covers:1,status:"completed"},
+    {source_order_id:"today",business_date:"2027-01-01",net_sales:230,covers:2,status:"completed"},
+    {source_order_id:"future",business_date:"2027-01-02",net_sales:1150,covers:10,status:"completed"},
+  ];
+  const mock=createMockSupabase({handlers:{
+    commerce_dataset_freshness:()=>({data:[{dataset:"orders",data_through:"2026-12-31"}],error:null}),
+    commerce_orders:({filters})=>{
+      expect(filters["lte:business_date"]).toBe("2027-01-01");return {data:orders,error:null};
+    },
+    google_review_snapshots:()=>({data:[
+      {branch_id:"khobar",snapshot_date:"2027-01-02",rating:5,review_count:5000},
+      {branch_id:"khobar",snapshot_date:"2026-12-31",rating:4.5,review_count:4636},
+    ],error:null}),
+    google_review_tracking_entries:()=>({data:[
+      {review_date:"2026-12-31",review_count:22},{review_date:"2027-01-01",review_count:6},{review_date:"2027-01-02",review_count:10}
+    ],error:null}),
+  },rpcHandler:(name,params)=>{
+    expect(name).toBe("get_admin_menu_calendar_rollup");
+    expect(params).toEqual({p_branch:"khobar",p_start:"2027-01-01",p_end:"2027-01-01"});
+      return {data:[
+        {branch_id:"khobar",day_key:"2027-01-01",event_type:"qr_session_start",session_ids:10,event_count:10},
+        {branch_id:"khobar",day_key:"2027-01-01",event_type:"category_open",session_ids:8,event_count:8},
+        {branch_id:"khobar",day_key:"2027-01-01",event_type:"item_open",session_ids:5,event_count:5},
+        {branch_id:"khobar",day_key:"2027-01-02",event_type:"qr_session_start",session_ids:10000,event_count:10000},
+      ],error:null};
+  }});
+  const result=await fetchLiveCommercialSnapshot({branchId:"khobar",days:1,endDate:"2027-01-01",supabaseClient:mock});
+  expect(result.orders.netSales).toBe(200);
+  expect(result.orders.windowCoverage).toMatchObject({complete:true,available:1,expected:1});
+  expect(result.menuRollup.qrScans).toBe(10);
+  expect(mock.queriedTables).not.toContain("menu_events_daily_rollup");
+  expect(result.menuRollup.itemOpens).toBe(5);
+  expect(result.googleSnapshots.rating).toBe(4.5);
+  expect(result.googleSnapshots.latestDate).toBe("2026-12-31");
+  expect(result.reviewTracking.totalReviews).toBe(6);
+  const missing=createMockSupabase({handlers:{commerce_orders:()=>({data:[orders[0]],error:null})}});
+  const empty=await fetchLiveCommercialSnapshot({branchId:"khobar",days:1,endDate:"2027-01-01",supabaseClient:missing});
+  expect(empty.orders.netSales).toBeNull();
+  expect(empty.orders.windowCoverage.complete).toBe(false);
+});
+
+test("network does not silently query Khobar as a fake all-branch total", async()=>{
+  const client=createMockSupabase();
+  const result=await fetchLiveCommercialSnapshot({branchId:"all",days:30,supabaseClient:client});
+  expect(result.orders.netSales).toBeNull();
+  expect(result.branchId).toBe("all");
+  expect(client.queriedTables).toHaveLength(0);
+});
+
+
+test("explicit date revenue arrives before slow freshness and optional source reads", async()=>{
+  let release;
+  const deferred=new Promise(resolve=>{release=resolve});
+  const client=createMockSupabase({handlers:{
+    commerce_dataset_freshness:()=>deferred,
+    commerce_orders:()=>({data:[{source_order_id:"fixture",business_date:"2027-01-01",net_sales:115,covers:2,status:"completed"}],error:null}),
+  }});
+  let publish;
+  const first=new Promise(resolve=>{publish=resolve});
+  let settled=false;
+  const final=fetchLiveCommercialSnapshot({branchId:"khobar",days:1,endDate:"2027-01-01",supabaseClient:client,onPartialSnapshot:publish}).then(value=>{settled=true;return value;});
+  const early=await first;
+  expect(settled).toBe(false);
+  expect(early.pendingSources).toBe(true);
+  expect(early.orders.netSales).toBe(100);
+  release({data:[],error:null});
+  const complete=await final;
+  expect(complete.pendingSources).toBeUndefined();
+  expect(complete.orders.netSales).toBe(100);
+});
+
+
+test("an explicit new-year date with incomplete order coverage cannot report a stale week-to-week comparison", async () => {
+  const orders = Array.from({length: 31}, (_, index) => ({
+    source_order_id:"fixture-"+index, business_date:"2026-12-"+String(index+1).padStart(2,"0"),
+    net_sales:115, covers:2, status:"completed",
+  }));
+  const client=createMockSupabase({handlers:{commerce_orders:()=>({data:orders,error:null})}});
+  const missing=await fetchLiveCommercialSnapshot({branchId:"khobar",days:7,endDate:"2027-01-01",supabaseClient:client});
+  expect(missing.orders.netSales).toBe(600);
+  expect(missing.orders.windowCoverage).toMatchObject({available:6,expected:7,complete:false});
+  expect(missing.orders.wow).toEqual({current:null,prior:null,deltaPct:null});
+  expect(missing.orders.fourWeekNorm).toEqual({currentWeek:null,norm:null,deltaPct:null});
+  expect(missing.orders.deltas.netSalesPct).toBeNull();
+  expect(missing.insights.find(insight=>insight.id==="sales-momentum")?.detail).not.toContain("vs. prior week");
+  const present=await fetchLiveCommercialSnapshot({branchId:"khobar",days:7,endDate:"2026-12-31",supabaseClient:client});
+  expect(present.orders.netSales).toBe(700);
+  expect(present.orders.windowCoverage.complete).toBe(true);
+  expect(present.orders.wow.current.exVatNetSales).toBe(700);
+  expect(present.orders.wow.prior.exVatNetSales).toBe(700);
+  expect(present.orders.wow.deltaPct).toBe(0);
+  expect(present.orders.fourWeekNorm.norm).toBe(700);
 });

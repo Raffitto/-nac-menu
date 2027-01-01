@@ -30,10 +30,12 @@ import { getPipelineDiagnostics } from "../../lib/pipelineDiagnostics";
 import { markBoot } from "../../lib/bootTelemetry";
 import {
   cacheKey,
+  captureIntelligenceCacheEpoch,
   peekCachedIntelligence,
   setCachedIntelligence,
   invalidateIntelligenceCache,
 } from "../utils/intelligenceCache";
+import { invalidateDashboardQueryCache } from "../services/dashboardQueryCache";
 
 const BI_TTL_MS = 90 * 1000;
 /** Last resort so a stalled RPC cannot leave Overview on skeletons. */
@@ -153,6 +155,7 @@ export function useMenuBiDashboard(options = {}) {
     async (opts = {}) => {
       const force = Boolean(opts?.force);
       const gen = ++loadGenRef.current;
+      const cacheEpoch = captureIntelligenceCacheEpoch();
       if (!enabled) {
         setLoading(false);
         setRefreshing(false);
@@ -188,7 +191,7 @@ export function useMenuBiDashboard(options = {}) {
 
       setError("");
       let watchdog;
-      const stillCurrent = () => loadGenRef.current === gen;
+      const stillCurrent = () => loadGenRef.current === gen && captureIntelligenceCacheEpoch() === cacheEpoch;
       try {
         watchdog = setTimeout(() => {
           if (!stillCurrent()) return;
@@ -221,7 +224,10 @@ export function useMenuBiDashboard(options = {}) {
         }
 
         setNeedsAuth(false);
-        if (force) invalidateIntelligenceCache(biCacheKey);
+        if (force) {
+          invalidateIntelligenceCache(biCacheKey);
+          invalidateDashboardQueryCache("rpc|");
+        }
 
         const effectiveBranch = resolveRbacQueryBranch(rbac?.profile, filterSnapshot.branch || null);
         markBoot("tier1_fetch_start");
@@ -267,6 +273,7 @@ export function useMenuBiDashboard(options = {}) {
             deferClientPatches: true,
             forceLiveBi: false,
             onTier1Partial: (partial) => {
+              if (!stillCurrent()) return;
               // Paint KPI cards as soon as session analytics lands; keep refreshing for full BI.
               if (dataRef.current && !dataRef.current._tier1Partial && !force) return;
               markBoot("tier1_session_ready");
@@ -283,7 +290,7 @@ export function useMenuBiDashboard(options = {}) {
 
         const pkg = buildPkg(result, { tier1Partial: false });
 
-        setCachedIntelligence(biCacheKey, pkg, BI_TTL_MS);
+        setCachedIntelligence(biCacheKey, pkg, BI_TTL_MS, cacheEpoch);
         applyPackage(pkg, setters);
         setError("");
         probeLatestEventTimestamps(supabase).catch(() => {});
@@ -343,6 +350,7 @@ export function useMenuBiDashboard(options = {}) {
 
   useEffect(() => {
     load();
+    return () => { loadGenRef.current += 1; };
   }, [load]);
 
   useEffect(() => {

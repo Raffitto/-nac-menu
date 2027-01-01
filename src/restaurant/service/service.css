@@ -4193,6 +4193,29 @@
   width: 0;
   height: 0;
 }
+@media (max-width: 480px) {
+  .svc.svc-live .desk-waiter-pos,
+  .svc.svc-live .pos-body,
+  .svc.svc-live .pos-ticket,
+  .svc.svc-live .pos-menu {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .svc.svc-live .pos-ticket {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+  .svc.svc-live .pos-ticket-foot {
+    position: static;
+    bottom: auto;
+    z-index: auto;
+    margin-top: 12px;
+  }
+  .svc.svc-live .pos-ticket .desk-drawer-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+}
 @media (max-width: 700px) {
   .svc.svc-live .desk-waiter-pos {
     height: 100%;
@@ -4526,6 +4549,14 @@
   position: sticky;
   bottom: 0;
   z-index: 2;
+}
+@media (max-width: 480px) {
+  .svc.svc-live .pos-ticket-foot {
+    position: static;
+    bottom: auto;
+    z-index: auto;
+    margin-top: 12px;
+  }
 }
 .svc.svc-live .desk-edit button[type="submit"] {
   position: sticky;

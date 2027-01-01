@@ -287,13 +287,14 @@
 
 .inv-header-form {
   display: grid;
-  grid-template-columns: repeat(5, minmax(130px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   padding: 18px;
   border: 1px solid var(--inv-border);
   border-radius: 12px;
   background: var(--inv-panel-2);
 }
+.inv-header-form > * { min-width: 0; }
 .inv-header-form h3 { grid-column: 1 / -1; margin: 0; }
 .inv-header-form label { display: grid; gap: 6px; color: var(--inv-muted); font-size: 11px; }
 .inv-header-form .inv-button { align-self: end; }
@@ -789,8 +790,12 @@
   .inv-command-view-tabs { width: 100%; overflow-x: auto; }
 }
 
+@media (max-width: 1440px) {
+  .inv-header-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 @media (max-width: 1100px) {
-  .inv-header-form { grid-template-columns: repeat(3, 1fr); }
+  .inv-header-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .inv-line { grid-template-columns: 1fr 1fr; }
   .inv-line-match { grid-column: 1 / -1; }
   .inv-map-form { grid-template-columns: 1fr 1fr; }
@@ -1164,5 +1169,103 @@
 .inv-onboard select {
   width: 100%;
   min-height: 44px;
+}
+
+.admin-shell[data-theme="light"] .inv-page {
+  --inv-bg: #f9f9f7;
+  --inv-panel: #ffffff;
+  --inv-panel-2: #f4f1ea;
+  --inv-border: rgba(48, 72, 78, 0.16);
+  --inv-muted: #3d5258;
+  --inv-gold: #6f5b38;
+  --inv-green: #1f6f54;
+  --inv-red: #8f3d36;
+  --inv-amber: #9a5b13;
+  color: #1a282c;
+  background: #f9f9f7;
+}
+.admin-shell[data-theme="light"] .inv-upload-card,
+.admin-shell[data-theme="light"] .inv-workspace,
+.admin-shell[data-theme="light"] .inv-queue,
+.admin-shell[data-theme="light"] .inv-review,
+.admin-shell[data-theme="light"] .inv-header-form,
+.admin-shell[data-theme="light"] .inv-summary article,
+.admin-shell[data-theme="light"] .inv-onboard-choice,
+.admin-shell[data-theme="light"] .inv-onboard label {
+  background: #ffffff;
+  color: #1a282c;
+  border-color: rgba(48, 72, 78, 0.16);
+}
+.admin-shell[data-theme="light"] .inv-header-form,
+.admin-shell[data-theme="light"] .inv-summary article {
+  background: #f4f1ea;
+}
+.admin-shell[data-theme="light"] .inv-page h1,
+.admin-shell[data-theme="light"] .inv-page h2,
+.admin-shell[data-theme="light"] .inv-page h3,
+.admin-shell[data-theme="light"] .inv-page p,
+.admin-shell[data-theme="light"] .inv-page label,
+.admin-shell[data-theme="light"] .inv-page strong,
+.admin-shell[data-theme="light"] .inv-page small,
+.admin-shell[data-theme="light"] .inv-queue-item,
+.admin-shell[data-theme="light"] .inv-tab,
+.admin-shell[data-theme="light"] .inv-truth-explorer ol,
+.admin-shell[data-theme="light"] .inv-readiness-list {
+  color: #1a282c;
+}
+.admin-shell[data-theme="light"] .inv-header p,
+.admin-shell[data-theme="light"] .inv-upload-card p,
+.admin-shell[data-theme="light"] .inv-muted,
+.admin-shell[data-theme="light"] .inv-queue-item small,
+.admin-shell[data-theme="light"] .inv-inline-meta,
+.admin-shell[data-theme="light"] .inv-header-actions label {
+  color: #3d5258;
+}
+.admin-shell[data-theme="light"] .inv-page select,
+.admin-shell[data-theme="light"] .inv-page input,
+.admin-shell[data-theme="light"] .inv-page textarea {
+  background: #ffffff;
+  color: #1a282c;
+  border-color: rgba(48, 72, 78, 0.18);
+}
+.admin-shell[data-theme="light"] .inv-tab--active {
+  background: #243b40;
+  color: #ffffff;
+  border-color: #243b40;
+}
+.admin-shell[data-theme="light"] .inv-status--success,
+.admin-shell[data-theme="light"] .inv-status-pill--active,
+.admin-shell[data-theme="light"] .inv-status-pill--ready { color: #1f6f54; }
+.admin-shell[data-theme="light"] .inv-status--warning,
+.admin-shell[data-theme="light"] .inv-status-pill--draft { color: #9a5b13; }
+.admin-shell[data-theme="light"] .inv-status--danger,
+.admin-shell[data-theme="light"] .inv-status-pill--needs_attention { color: #8f3d36; }
+.admin-shell[data-theme="light"] .inv-status--neutral,
+.admin-shell[data-theme="light"] .inv-status-pill--inactive,
+.admin-shell[data-theme="light"] .inv-status-pill--missing,
+.admin-shell[data-theme="light"] .inv-status-pill--retired { color: #3d5258; }
+.admin-shell[data-theme="light"] .inv-banner--error { color: #8f3d36; }
+.admin-shell[data-theme="light"] .inv-banner--success,
+.admin-shell[data-theme="light"] .inv-post-status--posted,
+.admin-shell[data-theme="light"] .inv-fb-checklist .is-complete { color: #1f6f54; }
+.admin-shell[data-theme="light"] .inv-button--danger { color: #8f3d36; }
+.admin-shell[data-theme="light"] .inv-button--ghost {
+  color: #1a282c;
+  border-color: rgba(48, 72, 78, 0.28);
+  background: transparent;
+}
+.admin-shell[data-theme="light"] .inv-file { color: #6f5b38; }
+
+.admin-shell[data-theme="light"] .nacos-food-bible,
+.admin-shell[data-theme="light"] .inv-food-bible {
+  --inv-muted: #3d5258;
+  --inv-border: rgba(48, 72, 78, 0.16);
+  color: #1a282c;
+}
+.admin-shell[data-theme="light"] .nacos-food-bible .inv-ingredients-filter,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-ingredients-filter,
+.admin-shell[data-theme="light"] .nacos-food-bible .inv-ingredients-count,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-fb-summary span {
+  color: #3d5258;
 }
 

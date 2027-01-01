@@ -15,6 +15,7 @@ describe("vaultAutoClassifier", () => {
   test("detects NAC Khobar logbook day-month filename", () => {
     const result = classifyVaultUpload({
       filename: "14_June_NAC_Khobar_Logbook.docx.pdf",
+      referenceDate: new Date("2027-01-01T12:00:00Z"),
       metadata: {},
     });
     expect(result.detectedReportType).toBe("daily_logbook");
@@ -66,4 +67,17 @@ describe("vaultAutoClassifier", () => {
     expect(result.detectedKnowledgeSubdomain).toBe("food_safety.temperature");
     expect(result.detectedKnowledgeDomain).toBe("food_safety");
   });
+});
+
+
+test("historical logbook dates honor explicit years and never infer future records at New Year", () => {
+  const referenceDate = new Date("2027-01-01T12:00:00Z");
+  const explicit = classifyVaultUpload({filename:"NAC_Khobar_Daily_Logbook_14_June_2025.xlsx", referenceDate});
+  expect(explicit.detectedPeriod.periodStart).toBe("2025-06-14");
+  expect(classifyVaultUpload({filename:"Khobar daily logbook June 2026.xlsx", referenceDate}).detectedPeriod).toMatchObject({periodStart:"2026-06-01", periodEnd:"2026-06-30"});
+  expect(classifyVaultUpload({filename:"NAC_Khobar_logbook_31_December.xlsx", referenceDate}).detectedPeriod.periodStart).toBe("2026-12-31");
+  expect(classifyVaultUpload({filename:"NAC Hettin logbook 2027-01-01.xlsx", referenceDate}).detectedBranch).toBe("hettin");
+  expect(classifyVaultUpload({filename:"NAC Riyadh logbook 2027-01-01.xlsx", referenceDate}).detectedBranch).toBe("riyadh");
+  expect(classifyVaultUpload({filename:"NAC Khobar logbook 2027-02-31.xlsx", referenceDate}).detectedPeriod.periodStart).toBeNull();
+  expect(classifyVaultUpload({filename:"forecast June.xlsx", referenceDate}).detectedPeriod.periodStart).toBe("2027-06-01");
 });

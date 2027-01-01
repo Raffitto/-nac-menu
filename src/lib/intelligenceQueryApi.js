@@ -24,6 +24,7 @@ import { recordRpcRefresh } from "../platform/engines/dataFreshnessEngine";
 import { assessMenuBiSufficiency } from "../platform/contracts/dataSufficiency";
 import { isMonthRangeHours } from "./mtdHybridMerge";
 import { hoursToRange } from "../dashboard/utils/rangeState";
+import { cachedRpcQuery } from "../dashboard/services/dashboardQueryCache";
 
 export { isTimeoutError };
 
@@ -63,7 +64,7 @@ function normalizeRpcPayload(data) {
 }
 
 async function rpcBiDashboard(supabase, rpcName, params, { softTimeoutMs = 0 } = {}) {
-  const rpcPromise = supabase.rpc(rpcName, params).then(({ data, error }) => {
+  const rpcPromise = cachedRpcQuery(supabase, rpcName, params).then(({ data, error }) => {
     if (error) return { payload: null, error };
     const payload = normalizeRpcPayload(data);
     if (!payload || typeof payload !== "object") return { payload: null, error: null };
@@ -290,7 +291,7 @@ async function fetchBiDashboardOnce(
 
   if (menuDataEmpty) {
     try {
-      const { data: legacy, error: legacyErr } = await supabase.rpc("get_dashboard_aggregates");
+      const { data: legacy, error: legacyErr } = await cachedRpcQuery(supabase, "get_dashboard_aggregates", {});
       if (!legacyErr && legacy && !isBiTotalsEmpty(legacy)) {
         normalized = normalizeBiDashboardPayload(legacy, { hours: pHours });
         menuDataEmpty = false;

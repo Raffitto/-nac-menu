@@ -4,6 +4,50 @@
  */
 
 import { supabase } from "./supabase";
+import { invalidateDashboardQueryCache } from "../dashboard/services/dashboardQueryCache";
+import { clearSessionIntelligenceCaches } from "../dashboard/utils/intelligenceCache";
+import { clearSessionBranchQueryCaches } from "./branchQueryCache";
+
+// Browser caches are not an authorization boundary. A new account must
+// never reuse a result (or in-flight load) from the previous RLS session.
+let cacheSessionIdentity;
+export function platformSessionIdentity(session) {
+  const user = session?.user;
+  return user?.id ? String(user.id) : user?.email ? String(user.email).toLowerCase() : null;
+}
+
+export function syncPlatformCacheSession(session, { force = false } = {}) {
+  const identity = platformSessionIdentity(session);
+  if (!force && identity === cacheSessionIdentity) return;
+  cacheSessionIdentity = identity;
+  invalidateDashboardQueryCache();
+  clearSessionIntelligenceCaches();
+  clearSessionBranchQueryCaches();
+}
+
+// A verified empty SDK session must not be resurrected by an old local
+// storage envelope on a subsequent mount. A different/verified session
+// can still bootstrap normally.
+let rejectedPersistedToken = null;
+let pendingNullToken = null;
+function rejectPersistedSession(previous) {
+  rejectedPersistedToken = readPersistedAuthSession()?.access_token || previous?.access_token || rejectedPersistedToken;
+  pendingNullToken = null;
+}
+export function readInitialPlatformSession() {
+  const persisted = readPersistedAuthSession();
+  return persisted && (persisted.access_token === rejectedPersistedToken || persisted.access_token === pendingNullToken) ? null : persisted;
+}
+
+function permitsDegradedFallback(error) {
+  const message = String(error?.message || "").toLowerCase();
+  const code = String(error?.code || "");
+  // A known-invalid/revoked session is not an availability outage.
+  return error?.name !== "AuthSessionMissingError" &&
+    ![401, 403].includes(Number(error?.status)) &&
+    !["session_not_found", "refresh_token_not_found", "refresh_token_already_used", "invalid_grant"].includes(code) &&
+    !/(auth session missing|session not found|invalid refresh token|refresh token not found|jwt expired)/.test(message);
+}
 
 const DEFAULT_SESSION_TIMEOUT_MS = 12_000;
 export const AUTH_STORAGE_KEY = "nac-menu-supabase-auth";
@@ -126,7 +170,9 @@ export function subscribePlatformSession(onChange) {
         && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost" || window.location.hostname === "::1")
         && process.env.NODE_ENV !== "production"
         && persisted?.access_token?.includes(".");
-      onChange({ session: local ? persisted : null, checked: true, issue: local ? null : "not_configured" });
+      const session = local ? persisted : null;
+      syncPlatformCacheSession(session);
+      onChange({ session, checked: true, issue: local ? null : "not_configured" });
     };
     emitLocal();
     if (typeof window === "undefined") return () => {};
@@ -135,11 +181,15 @@ export function subscribePlatformSession(onChange) {
   }
 
   let cancelled = false;
-  const persisted = readPersistedAuthSession();
+  let authEventVersion = 0;
+  let bootstrapStatus = "pending";
+  const persisted = readInitialPlatformSession();
+  const canFallback = () => Boolean(persisted && persisted.access_token !== rejectedPersistedToken);
   const bootAt = typeof performance !== "undefined" ? performance.now() : 0;
 
-  const emit = (session, extra = {}) => {
+  const emit = (session, extra = {}, cacheOptions) => {
     if (cancelled) return;
+    syncPlatformCacheSession(session, cacheOptions);
     onChange({ session, checked: true, issue: null, ...extra });
   };
 
@@ -147,6 +197,7 @@ export function subscribePlatformSession(onChange) {
     emit(persisted, { source: "persisted" });
   }
 
+  const bootstrapVersion = authEventVersion;
   (async () => {
     const started = typeof performance !== "undefined" ? performance.now() : Date.now();
     try {
@@ -160,20 +211,31 @@ export function subscribePlatformSession(onChange) {
           fromBootMs: Math.round((typeof performance !== "undefined" ? performance.now() : 0) - bootAt),
         };
       }
-      if (cancelled) return;
+      if (cancelled || authEventVersion !== bootstrapVersion) return;
       if (error) {
-        if (persisted) {
+        bootstrapStatus = "degraded";
+        if (canFallback() && permitsDegradedFallback(error)) {
+          pendingNullToken = null;
           emit(persisted, { issue: "verification_degraded", source: "persisted" });
           return;
         }
+        if (!permitsDegradedFallback(error)) rejectPersistedSession(persisted);
         emit(null, { issue: mapAuthError(error.message) });
         return;
       }
-      emit(data?.session ?? persisted ?? null, { source: "getSession" });
+      bootstrapStatus = "verified";
+      const verifiedSession = data?.session ?? null;
+      if (verifiedSession) {
+        rejectedPersistedToken = null;
+        pendingNullToken = null;
+      } else rejectPersistedSession(persisted);
+      emit(verifiedSession, { source: "getSession" });
     } catch (e) {
-      if (cancelled) return;
+      if (cancelled || authEventVersion !== bootstrapVersion) return;
+      bootstrapStatus = "degraded";
       const timedOut = e?.message === "timeout";
-      if (persisted) {
+      if (canFallback() && permitsDegradedFallback(e)) {
+        pendingNullToken = null;
         emit(persisted, {
           issue: timedOut ? "verification_degraded" : "verification_degraded",
           source: "persisted",
@@ -188,24 +250,39 @@ export function subscribePlatformSession(onChange) {
         }
         return;
       }
+      if (!permitsDegradedFallback(e)) rejectPersistedSession(persisted);
       emit(null, { issue: timedOut ? "session_timeout" : "session_failed" });
     }
   })();
 
   const authSub = supabase.auth.onAuthStateChange((event, nextSession) => {
     if (event === "SIGNED_OUT") {
-      emit(null);
+      authEventVersion += 1;
+      rejectPersistedSession(persisted);
+      emit(null, {}, { force: true });
       return;
     }
-    if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "INITIAL_SESSION") {
+    if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "USER_UPDATED") {
       if (nextSession) {
-        emit(nextSession, { source: event });
+        authEventVersion += 1;
+        rejectedPersistedToken = null;
+        pendingNullToken = null;
+        emit(nextSession, { source: event }, { force: event === "USER_UPDATED" });
         return;
       }
-      const keep = readPersistedAuthSession();
-      if (keep) {
-        emit(keep, { issue: "verification_degraded", source: "persisted" });
+      // auth-js also emits INITIAL_SESSION/null on restoration errors.
+      // Suppress stale UI now but let the pending getSession distinguish
+      // verified absence from a genuine degraded/error fallback.
+      if (event === "INITIAL_SESSION" && authEventVersion !== bootstrapVersion) return;
+      if (event === "INITIAL_SESSION" && bootstrapStatus === "pending") {
+        pendingNullToken = readPersistedAuthSession()?.access_token || persisted?.access_token || pendingNullToken;
+        emit(null, { source: event });
+        return;
       }
+      if (event === "INITIAL_SESSION" && bootstrapStatus === "degraded" && canFallback()) return;
+      authEventVersion += 1;
+      rejectPersistedSession(persisted);
+      emit(null, { source: event });
     }
   });
 
@@ -217,13 +294,7 @@ export function subscribePlatformSession(onChange) {
 
 export async function signOutPlatform() {
   if (!supabase) return;
-  try {
-    const { clearSessionIntelligenceCaches } = await import(
-      "../dashboard/utils/intelligenceCache"
-    );
-    clearSessionIntelligenceCaches();
-  } catch {
-    /* cache clear is best-effort */
-  }
+  rejectPersistedSession();
+  syncPlatformCacheSession(null, { force: true });
   await supabase.auth.signOut();
 }

@@ -1,176 +1,244 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Store, Crown } from "lucide-react";
+import { Store, CircleCheck, CircleAlert, Clock3, ChartNoAxesCombined } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import {
   fetchBranchComparisonSafe,
   fetchReviewEventsSummary,
 } from "../../lib/intelligenceQueryApi";
 import { branchComparisonFromReviewSummary } from "../utils/reviewSummaryMap";
-import { branchDisplayName, rangeToHours } from "../utils/rangeState";
+import { branchDisplayName, rangeToHours, rangeExportLabel } from "../utils/rangeState";
 import { normalizeBranchId, BRANCH_OPTIONS } from "../../platform/engines/branchIdentityEngine";
 import { usePlatformFiltersOptional } from "../context/PlatformFiltersContext";
 import { useRbac } from "../context/RbacContext";
+import { allowedBranchIds } from "../config/rbac";
 import { canFetchCrossBranchComparison, filterRowsByRbacProfile, resolveRbacQueryBranch } from "../../lib/rbacQueryScope";
 import "../styles/platform-os.css";
-import { useGooglePlaceMetrics } from "../hooks/useGooglePlaceMetrics";
+import useBranchReputation from "../hooks/useBranchReputation";
 import GoogleReputationBadge from "../components/GoogleReputationBadge";
+import { comparisonBranchIds, fetchBranchCommercialComparison } from "../services/branchComparisonService";
+import { UNAVAILABLE_LABEL, formatSarMetric, formatCountMetric } from "../services/liveCommercialDataService";
+import { queryDeadline } from "../services/queryDeadline";
+import { commercialDateWindow } from "../services/commercialDateScope";
+import "../theme/enterpriseDesignSystem.css";
+import "../styles/branch-performance.css";
+
+function SourcePill({ status, label }) {
+  const Icon = status === "live" || status === "success" ? CircleCheck : status === "loading" ? Clock3 : CircleAlert;
+  return <span className={"nac-branch-source-pill is-" + status}><Icon size={13} aria-hidden="true" />{label}</span>;
+}
+
+function displayActivityMetric(status, value, percent = false) {
+  if (status === "loading") return "Loading…";
+  if (status !== "success" || value == null || value === "" || !Number.isFinite(Number(value))) return UNAVAILABLE_LABEL;
+  return percent ? value + "%" : formatCountMetric(value);
+}
 
 export default function BranchesView() {
   const filters = usePlatformFiltersOptional();
   const rbac = useRbac();
-  const [rows, setRows] = useState([]);
-  const [menuByBranch, setMenuByBranch] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState("loading");
-  const [loadError, setLoadError] = useState(null);
-  const { loading: googleLoading, byBranch: googleByBranch } = useGooglePlaceMetrics(null);
+  const profileReady = Boolean(rbac.profile?.authenticated && !rbac.profile?.assignmentPending);
+  const permittedIds = profileReady ? allowedBranchIds(rbac.profile) : [];
+  const { byBranch: googleByBranch, loadingByBranch: googleLoadingByBranch } = useBranchReputation(permittedIds);
+  const commercialIds = profileReady ? comparisonBranchIds(rbac.profile) : [];
+  const accountScope = [rbac.profile?.email || "", rbac.profile?.role || "", permittedIds.join(",")].join("|");
+  const comparisonWindow = commercialDateWindow("7");
+  const comparisonEnd = comparisonWindow.endDate;
+  const comparisonStart = new Date(Date.parse(comparisonEnd + "T12:00:00Z") - (comparisonWindow.days - 1) * 86400000).toISOString().slice(0, 10);
+  const commercialScopeKey = accountScope + "|" + commercialIds.join(",") + "|" + comparisonEnd;
+  const [commercialState, setCommercialState] = useState({ key: null, result: null });
+  const commercialComparison = commercialState.key === commercialScopeKey ? commercialState.result : null;
+
+  const selectedRange = filters?.selectedRange || "today";
+  const activityScopeKey = accountScope + "|" + selectedRange;
+  const [activityState, setActivityState] = useState({ key: null });
+  const scopedActivity = activityState.key === activityScopeKey ? activityState : {};
+  const rows = scopedActivity.rows || [];
+  const menuByBranch = scopedActivity.menuByBranch || {};
+  const reviewStatus = scopedActivity.reviewStatus || "loading";
+  const menuStatus = scopedActivity.menuStatus || "loading";
 
   useEffect(() => {
-    if (!isSupabaseConfigured() || !supabase) {
-      setLoading(false);
-      setLoadStatus("unavailable");
-      setLoadError("Supabase not configured");
-      return;
-    }
     let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setLoadError(null);
-      setLoadStatus("loading");
-      try {
-        const hours = rangeToHours(filters?.selectedRange || "today");
-        const branchFilter = resolveRbacQueryBranch(rbac.profile, null);
-        const [reviewSummary, branchCmp] = await Promise.all([
-          fetchReviewEventsSummary(supabase, { branch: branchFilter, hours }),
-          canFetchCrossBranchComparison(rbac.profile)
-            ? fetchBranchComparisonSafe(supabase, hours)
-            : Promise.resolve({ data: [] }),
-        ]);
-
-        const menuStats = {};
-        (branchCmp.data || []).forEach((row) => {
-          const b = normalizeBranchId(row.branch_id);
-          if (!b) return;
-          menuStats[b] = {
-            sessions: Number(row.sessions) || 0,
-            events: Number(row.impressions) + Number(row.opens) || 0,
-          };
+    if (!profileReady) {
+      setCommercialState({ key: commercialScopeKey, result: { rows: [], reason: "Sign in to view permitted commercial data." } });
+      return undefined;
+    }
+    setCommercialState({ key: commercialScopeKey, result: null });
+    fetchBranchCommercialComparison({ profile: rbac.profile, days: 7, endDate:comparisonEnd }).then(
+      (result) => {
+        if (!cancelled) setCommercialState({ key: commercialScopeKey, result });
+      },
+      () => {
+        if (!cancelled) setCommercialState({
+          key: commercialScopeKey,
+          result: { rows: [], reason: "Commercial comparison unavailable — retry." },
         });
-
-        if (!cancelled) {
-          setRows(filterRowsByRbacProfile(rbac.profile, branchComparisonFromReviewSummary(reviewSummary)));
-          setMenuByBranch(
-            filterRowsByRbacProfile(
-              rbac.profile,
-              Object.entries(menuStats).map(([branch_id, stats]) => ({ branch_id, ...stats })),
-            ).reduce((acc, row) => {
-              acc[row.branch_id] = { sessions: row.sessions, events: row.events };
-              return acc;
-            }, {}),
-          );
-          if (branchCmp.partial) {
-            setLoadStatus("stale");
-            setLoadError(branchCmp.note || "Branch comparison returned partial data.");
-          } else {
-            setLoadStatus("success");
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          // Failure ≠ empty network — keep prior paint if any; mark unavailable.
-          setLoadStatus("unavailable");
-          setLoadError(err?.message || "Branch comparison failed — not a verified zero.");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [filters?.selectedRange, rbac.profile]);
+  }, [rbac.profile, commercialScopeKey, comparisonEnd, profileReady]);
 
-  const visibleBranches = BRANCH_OPTIONS.filter(
-    (b) => rbac.canAccessAllBranches() || b.id === rbac.profile.branchScope,
-  );
+  useEffect(() => {
+    let cancelled = false;
+    if (!profileReady || !isSupabaseConfigured() || !supabase) {
+      setActivityState({ key: activityScopeKey, reviewStatus: "unavailable", menuStatus: "unavailable" });
+      return undefined;
+    }
+    setActivityState({ key: activityScopeKey, rows: [], menuByBranch: {}, reviewStatus: "loading", menuStatus: "loading" });
+    const publish = (patch) => {
+      if (!cancelled) setActivityState((previous) => previous.key === activityScopeKey ? { ...previous, ...patch } : previous);
+    };
+    const hours = rangeToHours(selectedRange);
+    const branchFilter = resolveRbacQueryBranch(rbac.profile, null);
+    // The two sources are independent. A timeout (including a Today-only
+    // fallback for a broader period) must not erase or mislabel the other.
+    queryDeadline(() => fetchReviewEventsSummary(supabase, { branch: branchFilter, hours }), 12000).then((summary) => {
+      if (!summary || summary._partial) {
+        publish({ rows: [], reviewStatus: "unavailable" });
+        return;
+      }
+      publish({
+        rows: filterRowsByRbacProfile(rbac.profile, branchComparisonFromReviewSummary(summary)),
+        reviewStatus: "success",
+      });
+    }).catch(() => publish({ rows: [], reviewStatus: "unavailable" }));
 
-  const leader = [...rows].sort((a, b) => b.qr_scans - a.qr_scans)[0]?.branch_id;
+    if (!canFetchCrossBranchComparison(rbac.profile)) {
+      publish({ menuByBranch: {}, menuStatus: "unavailable" });
+    } else {
+      queryDeadline(() => fetchBranchComparisonSafe(supabase, hours), 10000).then((branchCmp) => {
+        if (!branchCmp || branchCmp.partial) {
+          publish({ menuByBranch: {}, menuStatus: "unavailable" });
+          return;
+        }
+        const permittedRows = filterRowsByRbacProfile(rbac.profile, branchCmp.data || []);
+        const menu = Object.fromEntries(permittedRows.flatMap((row) => {
+          const id = normalizeBranchId(row.branch_id);
+          if (!id) return [];
+          const sessions = row.sessions == null ? null : Number(row.sessions);
+          const impressions = row.impressions == null ? null : Number(row.impressions);
+          const opens = row.opens == null ? null : Number(row.opens);
+          return [[id, {
+            sessions: Number.isFinite(sessions) ? sessions : null,
+            events: Number.isFinite(impressions) && Number.isFinite(opens) ? impressions + opens : null,
+          }]];
+        }));
+        publish({ menuByBranch: menu, menuStatus: "success" });
+      }).catch(() => publish({ menuByBranch: {}, menuStatus: "unavailable" }));
+    }
+    return () => { cancelled = true; };
+  }, [rbac.profile, selectedRange, activityScopeKey, profileReady]);
+
+  const visibleBranches = BRANCH_OPTIONS.filter((b) => permittedIds.includes(b.id));
+
+  const commercialRows = commercialComparison?.rows || [];
+  const fullResults = commercialRows.filter((row) => row.status === "live" && Number.isFinite(row.netSales));
+  const bestCompleteNet = Math.max(0, ...fullResults.map((row) => row.netSales));
+  const showRelativeSales = fullResults.length >= 2 && bestCompleteNet > 0 && fullResults.every((row) => row.netSales >= 0);
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <header className="nac-platform-header">
-        <p className="nac-platform-kicker">NAC Network</p>
-        <h1>Branches</h1>
-        <p className="nac-platform-sub">Khobar · Riyadh · Jeddah performance snapshot</p>
+    <motion.div className="nac-branch-performance" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+      <header className="nac-platform-header nac-branch-performance__hero">
+        <div>
+          <p className="nac-platform-kicker">NAC Network</p>
+          <h1>Branches</h1>
+          <p className="nac-platform-sub">Commercial performance, reputation and guest activity</p>
+        </div>
+        {profileReady && <span className="nac-branch-performance__scope"><Store size={16} aria-hidden="true" />{visibleBranches.length} permitted {visibleBranches.length === 1 ? "branch" : "branches"}</span>}
       </header>
 
-      {loadError ? (
-        <p className="nac-empty-state" role="alert" style={{ marginBottom: "1rem" }}>
-          {loadStatus === "unavailable"
-            ? loadError
-            : loadError}
-        </p>
-      ) : null}
-
-      {loading ? (
-        <div className="nac-branch-battle-grid">
-          {visibleBranches.map((b) => (
-            <div key={b.id} className="nac-bi-skeleton" style={{ height: 160, borderRadius: 18 }} />
-          ))}
+      <section className="nac-branch-performance__section" data-testid="branch-commercial-comparison" aria-label="Permitted branch commercial comparison">
+        <div className="nac-branch-performance__heading">
+          <div>
+            <p className="nac-ent-kicker">Commercial performance</p>
+            <h2>Net sales · Ex-VAT</h2>
+            <p className="nac-ent-muted">{comparisonStart} to {comparisonEnd} · Same seven business dates</p>
+          </div>
+          {commercialRows.length > 0 && <SourcePill status={fullResults.length === commercialRows.length ? "live" : commercialRows.some(row => row.netSales != null) ? "partial" : "unavailable"} label={fullResults.length + "/" + commercialRows.length + " complete"} />}
         </div>
-      ) : loadStatus === "unavailable" && rows.length === 0 ? (
-        <p className="nac-empty-state">Branch metrics unavailable — retry. This is not a verified zero network.</p>
-      ) : (
-        <div className="nac-branch-battle-grid">
-          {BRANCH_OPTIONS.map((b, i) => {
+        {commercialRows.length ? (
+          <>
+            <div className="nac-branch-performance__grid">
+              {commercialRows.map((row) => (
+                <article key={row.branchId} className="nac-branch-performance__card" aria-label={branchDisplayName(row.branchId) + " commercial performance"}>
+                  <div className="nac-branch-performance__card-head">
+                    <h3>{branchDisplayName(row.branchId)}</h3>
+                    <SourcePill status={row.status === "live" && row.netSales != null ? "live" : row.status === "partial" && row.netSales != null ? "partial" : "unavailable"} label={row.status === "live" && row.netSales != null ? "Complete" : row.status === "partial" && row.netSales != null ? "Partial" : "Unavailable"} />
+                  </div>
+                  <p className="nac-branch-performance__caption">{row.status === "partial" ? "Covered net sales · Ex-VAT" : "Net sales · Ex-VAT"}</p>
+                  <p className={"nac-branch-performance__net" + (row.netSales == null ? " is-unavailable" : "")}>{row.netSales == null ? UNAVAILABLE_LABEL : formatSarMetric(row.netSales, { decimals: 2 })}</p>
+                  {showRelativeSales && (row.status === "live" && Number.isFinite(row.netSales) ? (
+                    <div className="nac-branch-performance__relative" role="img" aria-label={"Net sales " + Math.round(row.netSales / bestCompleteNet * 100) + "% of highest complete branch"}>
+                      <span style={{ width: (row.netSales / bestCompleteNet * 100) + "%" }} />
+                    </div>
+                  ) : <div className="nac-branch-performance__relative-spacer" aria-hidden="true" />)}
+                  <dl className="nac-branch-performance__metrics">
+                    <div><dt>Checks</dt><dd>{row.orderCount == null ? UNAVAILABLE_LABEL : formatCountMetric(row.orderCount)}</dd></div>
+                    <div><dt>Avg per check · Ex-VAT</dt><dd>{row.avgTicket == null ? UNAVAILABLE_LABEL : formatSarMetric(row.avgTicket, { decimals: 2 })}</dd></div>
+                  </dl>
+                  <p className="nac-branch-performance__footnote">
+                    {row.coverage ? row.coverage.available + "/" + row.coverage.expected + " dates covered" : "Coverage not verified"}
+                    {row.latestDate && <> · Through {row.latestDate}</>}
+                    {row.covers != null && <> · {formatCountMetric(row.covers)} covers</>}
+                  </p>
+                </article>
+              ))}
+            </div>
+            {commercialComparison.reason && <p className="nac-branch-performance__notice"><CircleAlert size={16} aria-hidden="true" />{commercialComparison.reason}</p>}
+            {showRelativeSales && <p className="nac-branch-performance__footnote"><ChartNoAxesCombined size={15} aria-hidden="true" /> Bars compare net sales relative to the highest complete branch. Partial periods are excluded.</p>}
+          </>
+        ) : (
+          <p className="nac-branch-performance__notice" role="status">{commercialComparison?.reason || (commercialIds.length >= 2 ? "Loading commercial comparison…" : "Multi-branch comparison is unavailable for this role.")}</p>
+        )}
+      </section>
+
+      <section className="nac-branch-performance__section" aria-label="Permitted branch guest activity">
+        <div className="nac-branch-performance__heading">
+          <div>
+            <p className="nac-ent-kicker">Guest experience</p>
+            <h2>Reputation &amp; activity</h2>
+            <p className="nac-ent-muted">{rangeExportLabel(selectedRange)} activity · Google ratings use the latest available snapshot or live rating</p>
+          </div>
+          <div className="nac-branch-performance__source-list">
+            <SourcePill status={reviewStatus} label={reviewStatus === "loading" ? "Review activity loading" : reviewStatus === "success" ? "Review activity available" : "Review activity unavailable"} />
+            <SourcePill status={menuStatus} label={menuStatus === "loading" ? "Menu activity loading" : menuStatus === "success" ? "Menu activity available" : "Menu activity unavailable"} />
+          </div>
+        </div>
+        <div className="nac-branch-performance__grid">
+          {visibleBranches.map((b) => {
             const id = b.id;
-            const rev = rows.find((r) => r.branch_id === id) || { qr_scans: 0, conversion_pct: 0, google_redirects: 0 };
-            const menu = menuByBranch[id] || { sessions: 0, events: 0 };
-            const isLeader = id === leader && rev.qr_scans > 0;
-            const showZeros = loadStatus === "success" || loadStatus === "stale";
+            const rev = rows.find((r) => r.branch_id === id) || {};
+            const menu = menuByBranch[id] || {};
             return (
-              <motion.div
-                key={id}
-                className={`nac-branch-battle-card ${isLeader ? "leader" : ""}`}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.06 }}
-              >
-                {isLeader && <Crown size={18} className="nac-branch-crown" />}
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: "0.5rem" }}>
-                  <Store size={18} color="#d7bc8a" />
-                  <h3 style={{ margin: 0, fontWeight: 500 }}>{branchDisplayName(id)}</h3>
+              <article key={id} className="nac-branch-performance__card" aria-label={branchDisplayName(id) + " guest experience"}>
+                <div className="nac-branch-performance__card-head">
+                  <h3><Store size={16} aria-hidden="true" /> {branchDisplayName(id)}</h3>
                 </div>
-                <div className="nac-branch-google-rep">
+                <div className="nac-branch-performance__reputation">
+                  <p className="nac-branch-performance__caption">Google rating</p>
                   <GoogleReputationBadge
                     metrics={googleByBranch[id]}
-                    loading={googleLoading}
+                    loading={Boolean(googleLoadingByBranch[id] && googleByBranch[id]?.rating == null)}
                     compact
                   />
                 </div>
-                <p style={{ margin: 0, fontSize: "0.8rem", color: "rgba(249,249,247,0.5)" }}>
-                  {showZeros ? `${menu.sessions} menu sessions · ${menu.events} events` : "—"}
+                <dl className="nac-branch-performance__metrics">
+                  <div><dt>Review scans</dt><dd>{displayActivityMetric(reviewStatus, rev.qr_scans)}</dd></div>
+                  <div><dt>Conversion</dt><dd>{displayActivityMetric(reviewStatus, rev.conversion_pct, true)}</dd></div>
+                </dl>
+                <p className="nac-branch-performance__footnote">
+                  {menuStatus === "success" && menu.sessions != null
+                    ? formatCountMetric(menu.sessions) + " menu sessions · " + (menu.events == null ? "Events unavailable" : formatCountMetric(menu.events) + " events")
+                    : menuStatus === "loading" ? "Menu activity loading…" : "Menu activity not available"}
                 </p>
-                <div style={{ marginTop: "1rem", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                  <div>
-                    <p style={{ margin: 0, fontSize: "0.65rem", opacity: 0.5 }}>Review scans</p>
-                    <p style={{ margin: 0, fontSize: "1.4rem", fontWeight: 500 }}>
-                      {showZeros ? rev.qr_scans : "—"}
-                    </p>
-                  </div>
-                  <div>
-                    <p style={{ margin: 0, fontSize: "0.65rem", opacity: 0.5 }}>Conversion</p>
-                    <p style={{ margin: 0, fontSize: "1.4rem", fontWeight: 500 }}>
-                      {showZeros ? `${rev.conversion_pct}%` : "—"}
-                    </p>
-                  </div>
-                </div>
-              </motion.div>
+              </article>
             );
           })}
         </div>
-      )}
+      </section>
     </motion.div>
   );
 }

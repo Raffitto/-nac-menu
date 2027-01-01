@@ -1,65 +1,30 @@
-import { useMemo, useEffect, useState } from "react";
 import { useGooglePlacesContext } from "../context/GooglePlacesContext";
-import { fetchBranchGooglePlaceMetrics } from "../services/googlePlacesService";
+import { useRbacOptional } from "../context/RbacContext";
+import { reviewAllowedBranchIds } from "../config/rbac";
+import { reputationBranchIds } from "../services/branchReputationService";
+import useBranchReputation from "./useBranchReputation";
 
-/**
- * Google Places metrics — shared via GooglePlacesProvider when inside Intelligence hub.
- */
+/** One shared, explicitly authorized reputation source inside an admin hub. */
 export function useGooglePlaceMetrics(branchId = null) {
   const shared = useGooglePlacesContext();
+  const rbac = useRbacOptional();
   const branchKey = branchId ? String(branchId).toLowerCase() : null;
-
-  const [loading, setLoading] = useState(!shared);
-  const [byBranch, setByBranch] = useState({});
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (shared) return undefined;
-
-    let cancelled = false;
-
-    (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await fetchBranchGooglePlaceMetrics(null);
-        if (!cancelled) {
-          setByBranch(data);
-          const entries = Object.values(data);
-          const failed = entries.every((m) => m?.rating == null);
-          if (failed) {
-            const unconfigured = entries.some((m) => m?.error === "google_places_unconfigured");
-            setError(unconfigured ? "google_places_unconfigured" : "unavailable");
-          }
-        }
-      } catch {
-        if (!cancelled) {
-          setByBranch({});
-          setError("fetch_error");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [shared]);
-
-  const resolvedLoading = shared ? shared.loading : loading;
-  const resolvedByBranch = shared ? shared.byBranch : byBranch;
-  const resolvedError = shared ? shared.error : error;
-
-  const forBranch = useMemo(() => {
-    if (!branchKey) return null;
-    return resolvedByBranch[branchKey] || null;
-  }, [resolvedByBranch, branchKey]);
+  const scopeIds = reputationBranchIds(!shared && rbac?.profile?.authenticated ? reviewAllowedBranchIds(rbac.profile) : []);
+  const fallback = useBranchReputation(scopeIds);
+  const resolvedScope = shared?.scopeIds || scopeIds;
+  const resolvedByBranch = shared?.byBranch || fallback.byBranch;
+  const resolvedLoadingByBranch = shared?.loadingByBranch || fallback.loadingByBranch;
+  const loading = branchKey
+    ? Boolean(resolvedLoadingByBranch[branchKey])
+    : resolvedScope.some((id) => resolvedLoadingByBranch[id]);
+  const error = shared ? shared.error : (!loading && resolvedScope.length && resolvedScope.every((id) => resolvedByBranch[id]?.rating == null) ? "unavailable" : null);
 
   return {
-    loading: resolvedLoading,
+    loading,
     byBranch: resolvedByBranch,
-    forBranch,
-    error: resolvedError,
+    loadingByBranch: resolvedLoadingByBranch,
+    scopeIds: resolvedScope,
+    forBranch: branchKey && resolvedScope.includes(branchKey) ? resolvedByBranch[branchKey] || null : null,
+    error,
   };
 }

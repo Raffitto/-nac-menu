@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { registerSessionBranchCacheReset } from "./branchQueryCache";
 import { buildInvoiceLineFingerprint, normalizeText } from "../inventory/inventoryIntelligence";
 import { mapIngredientRow, trimIngredientName } from "../inventory/ingredientMaster";
 import {
@@ -42,11 +43,14 @@ const FOOD_BIBLE_INGREDIENT_SELECT = "id,canonical_name,active,base_inventory_un
 
 const foodBibleOverviewCache = new Map();
 let staffAccessCache = null;
+let inventoryCacheEpoch = 0;
 
 export function clearFoodBibleCaches() {
+  inventoryCacheEpoch += 1;
   foodBibleOverviewCache.clear();
   staffAccessCache = null;
 }
+registerSessionBranchCacheReset(clearFoodBibleCaches);
 
 function requireClient() {
   if (!supabase) throw new Error("Supabase is not configured");
@@ -868,6 +872,7 @@ export async function fetchRecipeUsageCounts(recipeIds = []) {
 }
 
 export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } = {}) {
+  const capturedEpoch = inventoryCacheEpoch;
   const cacheKey = branchId || "none";
   if (!forceRefresh) {
     const cached = foodBibleOverviewCache.get(cacheKey);
@@ -888,7 +893,6 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
     recipeRows,
     ingredientRows,
     versionRows,
-    lineCountRows,
   ] = await Promise.all([
     mark("menuCatalogue", () => fetchMenuCatalogueForBranch({
       branchId,
@@ -948,13 +952,6 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
       }
       throw new Error(`Fetch recipe versions: ${error.message}`);
     }),
-    mark("lineCounts", () => unwrap(
-      requireClient()
-        .from("inventory_recipe_version_lines")
-        .select("recipe_version_id")
-        .order("recipe_version_id"),
-      "Fetch recipe line counts",
-    )),
   ]);
   timings.parallelWall = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - waveStarted);
   if (menuError) throw new Error(`Fetch menu for Food Bible: ${menuError.message}`);
@@ -969,6 +966,23 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
   for (const recipe of recipes) {
     versionByRecipe.set(recipe.id, mapVersionRow(pickWorkingVersion(versions, recipe.id)));
   }
+
+  // Only visible working versions need counts; never scan historical lines for every branch.
+  const workingIds = [...new Set([...versionByRecipe.values()].map((v) => v?.id).filter(Boolean))];
+  const lineCountRows = await mark("lineCounts", async () => {
+    const all = [];
+    for (let i = 0; i < workingIds.length; i += 20) {
+      const ids = workingIds.slice(i, i + 20);
+      const read = () => requireClient().from("inventory_recipe_version_lines")
+        .select("recipe_version_id").in("recipe_version_id", ids).order("recipe_version_id");
+      let rows;
+      try { rows = await unwrap(read(), "Fetch recipe line counts"); }
+      catch { rows = await unwrap(read(), "Fetch recipe line counts (retry)"); }
+      if ((rows || []).length >= 1000) throw new Error("Recipe line counts exceeded the safe read limit. Retry after narrowing the catalogue.");
+      all.push(...(rows || []));
+    }
+    return all;
+  });
 
   const ingredientById = new Map(ingredientRows.map((ingredient) => [ingredient.id, ingredient]));
   const recipeById = new Map(recipes.map((recipe) => [recipe.id, recipe]));
@@ -1104,12 +1118,12 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
     detailsDeferred: true,
     meta: {
       timings,
-      requestCount: 7,
+      requestCount: 6 + Math.ceil(workingIds.length / 20),
       fetchedAt: new Date().toISOString(),
       cacheHit: false,
     },
   };
-  foodBibleOverviewCache.set(cacheKey, overview);
+  if (capturedEpoch === inventoryCacheEpoch) foodBibleOverviewCache.set(cacheKey, overview);
   return overview;
 }
 
@@ -1453,18 +1467,20 @@ export async function setRecipeActive(recipeId, active) {
 
 export async function fetchInventoryStaffAccess() {
   if (staffAccessCache) return staffAccessCache;
+  const capturedEpoch = inventoryCacheEpoch;
   const client = requireClient();
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw new Error(`Resolve current user: ${authError.message}`);
   const email = authData?.user?.email?.toLowerCase();
   if (!email) {
-    staffAccessCache = {
+    const access = {
       email: null,
       vaultRole: null,
       primaryBranchId: null,
       branchIds: [],
     };
-    return staffAccessCache;
+    if (capturedEpoch === inventoryCacheEpoch) staffAccessCache = access;
+    return access;
   }
 
   const staff = await unwrap(
@@ -1483,13 +1499,14 @@ export async function fetchInventoryStaffAccess() {
     ),
   ];
 
-  staffAccessCache = {
+  const access = {
     email,
     vaultRole: staff?.vault_role || null,
     primaryBranchId: staff?.primary_branch_id || null,
     branchIds,
   };
-  return staffAccessCache;
+  if (capturedEpoch === inventoryCacheEpoch) staffAccessCache = access;
+  return access;
 }
 
 export function invoiceLineFingerprint(lines) {

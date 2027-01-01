@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { salesQueryDenied } from "./salesBranchAuthorization.ts";
+import { parseExplicitDateRangeFromText } from "./vaultPeriodParser.ts";
 
 export const DEFAULT_IMPORT_TYPE = "waiter_product_sales";
 
@@ -52,6 +53,47 @@ function parseNamedMonth(q: string, referenceDate = new Date()): FoodicsPeriod |
   return monthBounds(year, monthIndex);
 }
 
+function riyadhIsoDate(referenceDate = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(referenceDate instanceof Date ? referenceDate : new Date(referenceDate));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function addIsoDays(iso: string, delta: number) {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + Number(delta || 0)));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+function sundaySaturdayWeek(isoDate: string, previous = false): FoodicsPeriod {
+  const weekday = new Date(`${isoDate}T12:00:00Z`).getUTCDay();
+  const startDate = addIsoDays(isoDate, -weekday - (previous ? 7 : 0));
+  return {
+    startDate,
+    endDate: addIsoDays(startDate, 6),
+    label: previous ? "Last completed Sunday-Saturday week" : "This Sunday-Saturday week",
+  };
+}
+
+function parseNacWeekPhrase(question = "", referenceDate = new Date()): FoodicsPeriod | null {
+  const q = String(question || "").toLowerCase().replace(/[–—]/g, "-");
+  const lastCompleted =
+    /\blast completed sunday-saturday week\b/.test(q)
+    || /\blast sunday-saturday week\b/.test(q)
+    || /\blast week\b/.test(q)
+    || (/\bweekly\b/.test(q) && !/\bthis week\b/.test(q));
+  const thisWeek = /\bthis sunday-saturday week\b/.test(q) || (/\bthis week\b/.test(q) && !lastCompleted);
+  const today = riyadhIsoDate(referenceDate);
+  if (lastCompleted) return sundaySaturdayWeek(today, true);
+  if (thisWeek) return sundaySaturdayWeek(today, false);
+  return null;
+}
+
 export function parseFoodicsPeriodFromQuestion(question = "", referenceDate = new Date()): FoodicsPeriod | null {
   const q = String(question || "").toLowerCase();
   if (/\b(this month|month to date|month-to-date|mtd)\b/.test(q)) {
@@ -61,9 +103,15 @@ export function parseFoodicsPeriodFromQuestion(question = "", referenceDate = ne
     const shifted = shiftMonth(referenceDate.getFullYear(), referenceDate.getMonth(), -1);
     return monthBounds(shifted.year, shifted.monthIndex);
   }
+  const week = parseNacWeekPhrase(question, referenceDate);
+  if (week) return week;
+  const explicit = parseExplicitDateRangeFromText(question, referenceDate);
+  if (explicit?.startDate && explicit?.endDate) {
+    return { startDate: explicit.startDate, endDate: explicit.endDate, label: explicit.label };
+  }
   const named = parseNamedMonth(q, referenceDate);
   if (named) return named;
-  if (/\b(last 7|7d|7 days|past week|this week)\b/.test(q)) {
+  if (/\b(last 7|7d|7 days|past week)\b/.test(q)) {
     const end = referenceDate.toISOString().slice(0, 10);
     const startDate = new Date(referenceDate.getTime() - 6 * 86400000).toISOString().slice(0, 10);
     return { startDate, endDate: end, label: "Last 7 days" };

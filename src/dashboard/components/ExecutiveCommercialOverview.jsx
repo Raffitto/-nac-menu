@@ -11,11 +11,32 @@ import ReconciliationEvidenceDrawer from "./ReconciliationEvidenceDrawer";
 import DataStateBadge from "./DataStateBadge";
 import SalesBasisPills from "./SalesBasisPills";
 import DriveReconnectButton from "./DriveReconnectButton";
-import DataSourceCoverageSummary from "./DataSourceCoverageSummary";
-import { DualTrendChart, MarginWastageIndicator } from "./charts/EnterpriseCharts";
+import {
+  BranchComparisonChart,
+  CategoryMixChart,
+  ComparisonBars,
+  DualTrendChart,
+  MarginWastageIndicator,
+  WastageBreakdownChart,
+} from "./charts/EnterpriseCharts";
 import { useOperationalCoverage } from "../hooks/useOperationalCoverage";
+import { useWeeklyReporting } from "../hooks/useWeeklyReporting";
+import { useRbacOptional } from "../context/RbacContext";
+import { usePlatformFiltersOptional } from "../context/PlatformFiltersContext";
+import { resolveOverviewCommercialBranch } from "../utils/overviewCommercialBranch";
 import { navigateAdminView } from "../lib/adminNavigate";
 import { BRAND_CONFIG } from "../../config/brandConfig";
+import { commercialDateWindow } from "../services/commercialDateScope";
+import { branchDashboardName } from "../config/branchDisplayConfig";
+import EnterpriseSkeleton from "./enterprise/EnterpriseSkeleton";
+import { fetchPaymentMix } from "../services/paymentMixService";
+import { fetchBranchCommercialComparison } from "../services/branchComparisonService";
+import {
+  channelMixFromOrders,
+  periodComparison,
+  wastageDepartmentBreakdown,
+  wastageShareOfSales,
+} from "../services/executiveChartData";
 import "../styles/executive-commercial-overview.css";
 import "../styles/nac-premium-system.css";
 import "../theme/enterpriseDesignSystem.css";
@@ -209,9 +230,10 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                     <tr>
                       <th>Date</th>
                       <th>Cash-Up</th>
-                      <th>Foodics</th>
+                      <th>Foodics Ex-VAT</th>
                       <th>Diff</th>
                       <th>Variance %</th>
+                      <th>Historical Foodics</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -219,13 +241,21 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                       <tr key={r.businessDate}>
                         <td>{r.businessDate}</td>
                         <td>{formatSarMetric(r.cashUpSales)}</td>
-                        <td>{formatSarMetric(r.foodicsSales)}</td>
+                        <td>{formatSarMetric(r.postDiscountExVat ?? r.foodicsSales)}</td>
                         <td>{formatSarMetric(r.absoluteDifference)}</td>
                         <td>{formatPercentMetric(r.percentageDifference, { decimals: 2, signed: true })}</td>
+                        <td>{formatSarMetric(r.historicalFoodicsSales)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {snapshot.reconciliation.rows.some((r) => r.auditNote) ? (
+                  <div className="nac-ent-muted" data-testid="recon-audit-history">
+                    {snapshot.reconciliation.rows.filter((r) => r.auditNote).map((r) => (
+                      <p key={r.businessDate}>{r.businessDate}: {r.auditNote}</p>
+                    ))}
+                  </div>
+                ) : null}
               </>
             ) : (
               <p className="nac-exec-panel-sub">Cash-Up vs. Foodics reconciliation: {UNAVAILABLE_LABEL}</p>
@@ -296,9 +326,13 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
 /**
  * Compact header button for IntelligenceHub to open Data Availability & Freshness on demand.
  */
-export function DataAvailabilityTrigger({ branchId = "khobar" }) {
+export function DataAvailabilityTrigger({ branchId = null }) {
   const [open, setOpen] = useState(false);
-  const { snapshot, loading } = useLiveCommercialData({ branchId, days: 30, enabled: open });
+  const rbac=useRbacOptional();
+  const filters=usePlatformFiltersOptional();
+  const permittedBranch=resolveOverviewCommercialBranch(branchId || filters?.branch,rbac?.profile);
+  const scope=commercialDateWindow("30");
+  const { snapshot, loading } = useLiveCommercialData({ branchId:permittedBranch || "unavailable", days:scope.days,endDate:scope.endDate, enabled:open&&Boolean(permittedBranch) });
 
   return (
     <>
@@ -306,13 +340,14 @@ export function DataAvailabilityTrigger({ branchId = "khobar" }) {
         type="button"
         className="nac-exec-pill-btn"
         onClick={() => setOpen(true)}
+        disabled={!permittedBranch}
         data-testid="intelligence-data-availability-btn"
       >
         <Database size={14} />
         Data Availability
       </button>
       <CommercialEvidenceDrawer
-        open={open}
+        open={open&&Boolean(permittedBranch)}
         initialTab="freshness"
         snapshot={loading ? null : snapshot}
         onClose={() => setOpen(false)}
@@ -322,18 +357,47 @@ export function DataAvailabilityTrigger({ branchId = "khobar" }) {
 }
 
 export default function ExecutiveCommercialOverview({ branchId = "khobar", enabled = true }) {
-  const [days, setDays] = useState(30);
+  const [periodMode, setPeriodMode] = useState("30");
   const [rankTab, setRankTab] = useState("menu");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [evidenceTab, setEvidenceTab] = useState("freshness");
   const [bomDrawerOpen, setBomDrawerOpen] = useState(false);
 
-  const { snapshot, loading, refreshing, reload } = useLiveCommercialData({
+  const requestedWindow = commercialDateWindow(periodMode);
+  const { days, endDate } = requestedWindow;
+  const rbac = useRbacOptional();
+  const { snapshot, loading, refreshing, error, reload } = useLiveCommercialData({
     branchId,
     days,
+    endDate,
+    enabled,
+    progressive:true,
+  });
+  const { coverage } = useOperationalCoverage({ branchId, enabled });
+  const { snapshot: weeklySnapshot } = useWeeklyReporting({
+    branchId,
+    profile: rbac?.profile,
     enabled,
   });
-  const { coverage, loading: coverageLoading } = useOperationalCoverage({ branchId, enabled });
+  const [paymentMix, setPaymentMix] = useState(null);
+  const [branchComparison, setBranchComparison] = useState(null);
+
+  useEffect(() => {
+    setPaymentMix(null);
+    setBranchComparison(null);
+    if (!enabled || !detailsOpen) return undefined;
+    let cancelled = false;
+    fetchPaymentMix({ branchId }).then((result) => {
+      if (!cancelled) setPaymentMix(result);
+    });
+    fetchBranchCommercialComparison({ profile: rbac?.profile, days, endDate }).then((result) => {
+      if (!cancelled) setBranchComparison(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId, enabled, detailsOpen, rbac?.profile, days, endDate]);
 
   useEffect(() => {
     const onDriveOAuthComplete = () => {
@@ -353,10 +417,19 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
   const rollup = snapshot?.menuRollup;
   const reviews = snapshot?.reviewTracking;
   const snapshots = snapshot?.googleSnapshots;
-  const trendSeries = useMemo(
-    () => (orders?.dailySeries || []).slice(days === 7 ? -7 : -14),
-    [orders?.dailySeries, days],
-  );
+  const alertsComplete = snapshot && !snapshot.pendingSources && !snapshot.errors?.length && !error && snapshot.configured !== false;
+  const trendSeries = orders?.dailySeries || [];
+  const channelMix = useMemo(() => channelMixFromOrders(orders), [orders]);
+  const comparison = useMemo(() => periodComparison(orders), [orders]);
+  const wastageSplit = useMemo(() => weeklySnapshot?.stock?.lastMappedEntryDate ? wastageDepartmentBreakdown(weeklySnapshot.stock) : {boh:null,bar:null}, [weeklySnapshot?.stock]);
+  // V3 describes operational quantities, not posted accounting cost.
+  const v3Stock = weeklySnapshot?.stock?.source === "v3_wastage_workbook" && weeklySnapshot.stock.lastMappedEntryDate ? weeklySnapshot.stock : null;
+  const v3WasteRows = v3Stock ? ["boh_menu_waste", "boh_production_waste", "boh_raw_waste", "bar_products_waste", "bar_production_waste", "bar_raw_waste"]
+    .reduce((count, key) => count + (v3Stock.john?.[key]?.length || 0), 0) : null;
+  const wastageShare = wastageShareOfSales({
+    wastageValue: null,
+    netSales: orders?.netSales,
+  });
 
   return (
     <section
@@ -364,67 +437,59 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
       aria-label="Executive Commercial Overview"
       data-testid="executive-commercial-overview"
     >
-      <header className="nac-exec-head">
+      <header className="nac-exec-head nac-overview-hero">
         <div>
-          <div className="nac-brand-lockup">
-            <img src="/brand/logo_gold.svg" alt="NAC Hospitality" />
-            <span>NAC Hospitality</span>
-          </div>
-          <p className="nac-exec-kicker">{BRAND_CONFIG.copy.commandCenter} · Completed orders only</p>
-          <h2 className="nac-exec-title">{BRAND_CONFIG.shortName} — Commercial Overview</h2>
-          <SalesBasisPills />
+          <p className="nac-exec-kicker">{BRAND_CONFIG.copy.commandCenter}</p>
+          <h2 className="nac-exec-title">Commercial overview · {branchDashboardName(branchId)}</h2>
           <p className="nac-exec-sub">
-            {loading
-              ? "Loading live connected POS, menu engineering, reconciliation, and digital menu rollups…"
+            {loading && !snapshot && !error
+              ? "Loading completed-order performance…"
               : orders?.latestDate
-                ? "POS verified through " + orders.latestDate + " · Primary revenue is Ex-VAT Net Sales"
-                : "Read-only commercial summary · Missing feeds render as Unavailable"}
+                ? requestedWindow.label + " · " + (snapshot?.windowStart || orders.earliestDate) + " to " + endDate + " · " + (orders.windowCoverage?.complete === false ? "covered revenue only" : "completed net sales, Ex-VAT")
+                : error
+                  ? requestedWindow.label + " through " + endDate + " · Completed-order performance is Unavailable"
+                  : requestedWindow.label + " through " + endDate + " · No verified completed orders for this window"}
           </p>
         </div>
 
         <div className="nac-exec-controls">
           <div className="nac-exec-window-group" role="group" aria-label="Commercial date window">
-            {[7, 14, 30].map((d) => (
+            {[
+              { id: "today", label: "Today" },
+              { id: "mtd", label: "MTD" },
+              { id: "7", label: "7D" },
+              { id: "14", label: "14D" },
+              { id: "30", label: "30D" },
+              { id: "last_week", label: "Last Sun–Sat" },
+            ].map((item) => (
               <button
-                key={d}
+                key={item.id}
                 type="button"
-                className={"nac-exec-window-btn" + (days === d ? " is-active" : "")}
-                onClick={() => setDays(d)}
+                className={"nac-exec-window-btn" + (periodMode === item.id ? " is-active" : "")}
+                aria-pressed={periodMode === item.id}
+                onClick={() => setPeriodMode(item.id)}
               >
-                {d}D
+                {item.label}
               </button>
             ))}
           </div>
-
           <button
             type="button"
-            className="nac-exec-pill-btn"
-            onClick={() => openEvidence("freshness")}
-            data-testid="open-data-availability-btn"
-          >
-            <Database size={14} /> Data Availability
-          </button>
-
-          <button
-            type="button"
-            className="nac-exec-pill-btn"
-            onClick={() => setBomDrawerOpen(true)}
-          >
-            <FileSearch size={14} /> BOM Audit
-          </button>
-
-          <button
-            type="button"
-            className="nac-exec-pill-btn"
+            className="nac-ent-btn nac-ent-btn--secondary"
             onClick={reload}
             disabled={refreshing}
             aria-label="Refresh commercial data"
           >
-            <RefreshCw size={14} className={refreshing ? "nac-bi-spin" : ""} /> Refresh
+            Refresh
           </button>
         </div>
       </header>
 
+      {error ? <p role="alert" className="nac-exec-sub">{error}{snapshot?.fetchedAt ? " · Last verified " + new Date(snapshot.fetchedAt).toLocaleString() : ""}</p> : null}
+      {loading && !snapshot && !error ? <EnterpriseSkeleton rows={4} label="Loading commercial overview" /> : null}
+      {(!loading || snapshot || error) && <>
+
+      {snapshot?.pendingSources && <p className="nac-exec-sub" role="status">Current revenue evidence loaded. Other connected sources are loading…</p>}
       {snapshot?.alerts?.length ? (
         <div className="nac-alert-bar" data-testid="overview-alerts">
           {snapshot.alerts.map((alert) => (
@@ -440,50 +505,44 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </div>
       ) : null}
 
-      <div className="nac-ent-kpi-strip" data-testid="overview-kpi-strip">
-        <button type="button" className="nac-ent-kpi" onClick={() => openEvidence("orders")}>
-          <span className="nac-ent-kpi-label">Sales Ex-VAT / Gross / VAT</span>
+      <div className="nac-ent-kpi-strip nac-overview-kpis" data-testid="overview-kpi-strip">
+        <button type="button" className="nac-ent-kpi nac-overview-kpi--primary" onClick={() => openEvidence("orders")}>
+          <span className="nac-ent-kpi-label">{orders?.windowCoverage?.complete === false && orders?.netSales != null ? "Covered net sales · Ex-VAT" : "Net sales · Ex-VAT"}</span>
           <span className={"nac-ent-kpi-value" + (orders?.netSales == null ? " is-unavailable" : "")}>
             {formatSarMetric(orders?.netSales, { decimals: 2 })}
           </span>
           <span className="nac-ent-kpi-meta">
-            Gross {formatSarMetric(orders?.grossSales, { decimals: 2 })} · VAT {formatSarMetric(orders?.vatAmount, { decimals: 2 })}
+            {orders?.windowCoverage ? orders.windowCoverage.available + "/" + orders.windowCoverage.expected + " dates with completed orders" : UNAVAILABLE_LABEL}
+            {orders?.windowCoverage?.complete === false && " · incomplete period"}
           </span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => openEvidence("orders")}>
-          <span className="nac-ent-kpi-label">Covers</span>
-          <span className={"nac-ent-kpi-value" + (orders?.covers == null ? " is-unavailable" : "")}>
-            {formatCountMetric(orders?.covers)}
+          <span className="nac-ent-kpi-label">Completed checks</span>
+          <span className={"nac-ent-kpi-value" + (orders?.orderCount == null ? " is-unavailable" : "")}>
+            {formatCountMetric(orders?.orderCount)}
           </span>
           <span className="nac-ent-kpi-meta">
-            <DeltaBadge value={orders?.deltas?.coversPct} />
-            {formatCountMetric(orders?.orderCount)} completed orders
+            {formatCountMetric(orders?.covers)} covers
           </span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => openEvidence("orders")}>
-          <span className="nac-ent-kpi-label">Avg spend</span>
+          <span className="nac-ent-kpi-label">Average per check · Ex-VAT</span>
           <span className={"nac-ent-kpi-value" + (orders?.avgTicket == null ? " is-unavailable" : "")}>
             {formatSarMetric(orders?.avgTicket, { decimals: 2 })}
           </span>
           <span className="nac-ent-kpi-meta">
-            WoW {formatPercentMetric(orders?.wow?.deltaPct, { decimals: 1, signed: true })}
+            Per guest: {formatSarMetric(orders?.avgCheck, { decimals: 2 })}
           </span>
-        </button>
-        <button type="button" className="nac-ent-kpi" onClick={() => openEvidence("orders")}>
-          <span className="nac-ent-kpi-label">Open orders</span>
-          <span className={"nac-ent-kpi-value" + (orders?.openOrders == null ? " is-unavailable" : "")}>
-            {formatCountMetric(orders?.openOrders)}
-          </span>
-          <span className="nac-ent-kpi-meta">Excluded from revenue, orders, and covers</span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => navigateAdminView("weekly-reports")}>
-          <span className="nac-ent-kpi-label">Wastage</span>
-          <span className={"nac-ent-kpi-value" + (coverage?.wastage?.value == null ? " is-unavailable" : "")}>
-            {coverage?.wastage?.value == null ? UNAVAILABLE_LABEL : formatSarMetric(coverage.wastage.value, { decimals: 2 })}
+          <span className="nac-ent-kpi-label">Wastage · last completed week</span>
+          <span className={"nac-ent-kpi-value" + (v3WasteRows != null ? "" : " is-unavailable")}>
+            {v3WasteRows != null ? formatCountMetric(v3WasteRows) + " mapped entries" : UNAVAILABLE_LABEL}
           </span>
           <span className="nac-ent-kpi-meta">
-            {coverage?.wastage?.state === "stale" ? "Stale · " : ""}
-            {coverage?.wastage?.latestDate || "Movement date unavailable"}
+            {v3WasteRows != null
+              ? "V3 workbook · " + v3Stock.weekStart + " to " + v3Stock.weekEnding + " · mapped through " + v3Stock.lastMappedEntryDate + " · cost not mapped"
+              : "No verified mapped wastage entries for this week"}
           </span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => navigateAdminView("reviews")}>
@@ -493,37 +552,19 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
           </span>
           <span className="nac-ent-kpi-meta">
             {snapshots?.reviewCount != null
-              ? formatCountMetric(snapshots.reviewCount) + " reviews"
-              : reviews?.totalReviews != null
-                ? formatCountMetric(reviews.totalReviews) + " tracked"
-                : UNAVAILABLE_LABEL}
-          </span>
-        </button>
-        <button type="button" className="nac-ent-kpi" onClick={() => navigateAdminView("finance")}>
-          <span className="nac-ent-kpi-label">Cash-Up vs Foodics</span>
-          <span className={"nac-ent-kpi-value" + (recon?.avgAbsVariancePct == null ? " is-unavailable" : "")}>
-            {recon?.avgAbsVariancePct != null
-              ? formatPercentMetric(recon.avgAbsVariancePct, { decimals: 2 })
+              ? formatCountMetric(snapshots.reviewCount) + " reviews" + (snapshots.latestDate ? " · " + snapshots.latestDate : "")
               : UNAVAILABLE_LABEL}
           </span>
-          <span className="nac-ent-kpi-meta">{recon?.latestDate ? "Thru " + recon.latestDate : UNAVAILABLE_LABEL}</span>
         </button>
-        <button type="button" className="nac-ent-kpi" onClick={() => navigateAdminView("intelligence")}>
-          <span className="nac-ent-kpi-label">Menu & QR</span>
-          <span className={"nac-ent-kpi-value" + (rollup?.qrScans == null ? " is-unavailable" : "")}>
-            {formatCountMetric(rollup?.qrScans)}
+        <button type="button" className="nac-ent-kpi" onClick={() => openEvidence(snapshot?.alerts?.[0]?.id === "stale-recon" ? "reconciliation" : "freshness")}>
+          <span className="nac-ent-kpi-label">Operational alerts</span>
+          <span className={"nac-ent-kpi-value" + (!snapshot?.alerts?.length ? " is-unavailable" : "")}>
+            {snapshot?.alerts?.length ? String(snapshot.alerts.length) : (alertsComplete ? "0" : UNAVAILABLE_LABEL)}
           </span>
           <span className="nac-ent-kpi-meta">
-            {rollup?.itemOpens != null ? formatCountMetric(rollup.itemOpens) + " item opens" : UNAVAILABLE_LABEL}
+            {snapshot?.alerts?.[0]?.label || (alertsComplete ? "No open alerts" : snapshot?.pendingSources ? "Sources loading" : "Source coverage incomplete")}
           </span>
         </button>
-      </div>
-
-      <div className="nac-ent-drill" style={{ margin: "12px 0 18px" }}>
-        <button type="button" className="nac-ent-btn nac-ent-btn--secondary" onClick={() => navigateAdminView("finance")}>Finance</button>
-        <button type="button" className="nac-ent-btn nac-ent-btn--secondary" onClick={() => navigateAdminView("weekly-reports")}>Weekly Reports</button>
-        <button type="button" className="nac-ent-btn nac-ent-btn--secondary" onClick={() => navigateAdminView("intelligence")}>Intelligence</button>
-        <button type="button" className="nac-ent-btn nac-ent-btn--secondary" onClick={() => navigateAdminView("reviews")}>Reviews</button>
       </div>
 
       {/* Trends & Top Performers */}
@@ -531,9 +572,9 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         <div className="nac-exec-panel">
           <div className="nac-exec-panel-head">
             <div>
-              <h3 className="nac-exec-panel-title">Daily Ex-VAT Net &amp; Covers ({days === 7 ? "7" : "14"}D)</h3>
+              <h3 className="nac-exec-panel-title">Daily Ex-VAT Net &amp; Covers ({days}D)</h3>
               <p className="nac-exec-panel-sub">
-                Completed <code>commerce_orders</code> · {orders?.earliestDate || "—"} to {orders?.latestDate || "—"}
+                Completed orders · {orders?.earliestDate || "Unavailable"} to {orders?.latestDate || "Unavailable"}
               </p>
             </div>
             <button type="button" className="nac-exec-pill-btn" onClick={() => openEvidence("orders")}>
@@ -547,7 +588,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
           />
           <MarginWastageIndicator
             marginPct={null}
-            wastageValue={coverage?.wastage?.value}
+            wastageValue={null}
             wastageState={coverage?.wastage?.state || "unavailable"}
           />
         </div>
@@ -556,7 +597,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
           <div className="nac-exec-panel-head">
             <div>
               <h3 className="nac-exec-panel-title">Connected Leaders</h3>
-              <p className="nac-exec-panel-sub">Live Foodics normalized observations</p>
+              <p className="nac-exec-panel-sub">Foodics observations · selected period</p>
             </div>
             <div className="nac-exec-tab-switch">
               <button
@@ -614,6 +655,65 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </div>
       </div>
 
+      <details className="nac-exec-panel" onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
+        <summary>Commercial breakdown &amp; guest activity</summary>
+      <div className="nac-exec-two-col">
+        <div className="nac-exec-panel">
+          <div className="nac-exec-panel-head">
+            <h3 className="nac-exec-panel-title">Channel mix</h3>
+            <p className="nac-exec-panel-sub">Sales by order type</p>
+          </div>
+          <CategoryMixChart
+            parts={channelMix.map((row) => ({ label: row.label, value: row.value }))}
+            label="Channel mix"
+          />
+        </div>
+        <div className="nac-exec-panel">
+          <div className="nac-exec-panel-head">
+            <h3 className="nac-exec-panel-title">Payment mix</h3>
+            <p className="nac-exec-panel-sub">
+              Latest available day · Cash-Up facts{paymentMix?.latestDate ? " · " + paymentMix.latestDate : ""}
+            </p>
+          </div>
+          <CategoryMixChart
+            parts={paymentMix?.parts || []}
+            label="Payment mix"
+          />
+        </div>
+      </div>
+
+      <div className="nac-exec-two-col">
+        <div className="nac-exec-panel">
+          <div className="nac-exec-panel-head">
+            <h3 className="nac-exec-panel-title">Period comparison</h3>
+            <p className="nac-exec-panel-sub">Current 7 days vs prior 7 days · Ex-VAT</p>
+          </div>
+          <ComparisonBars current={comparison.current} prior={comparison.prior} />
+        </div>
+        <div className="nac-exec-panel">
+          <div className="nac-exec-panel-head">
+            <h3 className="nac-exec-panel-title">Wastage vs sales</h3>
+            <p className="nac-exec-panel-sub">Operational quantities and verified monetary costs are separate</p>
+          </div>
+          <WastageBreakdownChart
+            boh={wastageSplit.boh}
+            bar={wastageSplit.bar}
+            sharePct={wastageShare}
+          />
+        </div>
+      </div>
+
+      {branchComparison?.rows?.length ? (
+        <div className="nac-exec-panel">
+          <div className="nac-exec-panel-head">
+            <h3 className="nac-exec-panel-title">Permitted branch comparison</h3>
+            <p className="nac-exec-panel-sub">Same selected dates through {endDate} · Unauthorized and incomplete periods are not ranked.</p>
+          </div>
+          {branchComparison.reason && <p className="nac-exec-panel-sub">{branchComparison.reason}</p>}
+          <BranchComparisonChart rows={branchComparison.rows} />
+        </div>
+      ) : null}
+
       <div className="nac-exec-two-col">
         <div className="nac-exec-panel">
           <div className="nac-exec-panel-head">
@@ -669,7 +769,8 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
             <h3 className="nac-exec-panel-title">Guest Menu &amp; Review Pulse</h3>
           </div>
           <p>QR scans: {formatCountMetric(rollup?.qrScans)}</p>
-          <p>Item opens: {formatCountMetric(rollup?.itemOpens)}</p>
+          <p>Item funnel sessions: {formatCountMetric(rollup?.itemOpens)}</p>
+          {rollup?.basis && <p className="nac-ent-muted">{rollup.coverage?.label} · {rollup.reason || rollup.basis}</p>}
           <p>
             Google rating: {snapshots?.rating == null ? UNAVAILABLE_LABEL : Number(snapshots.rating).toFixed(2)}
             {snapshots?.latestDate ? " · " + snapshots.latestDate : ""}
@@ -683,6 +784,8 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
           )}
         </div>
       </div>
+
+      </details>
 
       {/* Actionable Insights Strip */}
       {snapshot?.insights?.length ? (
@@ -711,13 +814,6 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </div>
       ) : null}
 
-      <DataSourceCoverageSummary
-        branchId={branchId}
-        enabled={enabled}
-        coverage={coverage}
-        loading={coverageLoading}
-      />
-
       <CommercialEvidenceDrawer
         open={evidenceOpen}
         initialTab={evidenceTab}
@@ -730,6 +826,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         open={bomDrawerOpen}
         onClose={() => setBomDrawerOpen(false)}
       />
+      </>}
     </section>
   );
 }

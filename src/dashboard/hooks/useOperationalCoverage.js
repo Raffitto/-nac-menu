@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchOperationalCoverage } from "../services/operationalCoverageService";
-import { invalidateDashboardQueryCache } from "../services/dashboardQueryCache";
+import { invalidateDashboardQueryCache, peekDashboardQueryCache } from "../services/dashboardQueryCache";
 
 export function useOperationalCoverage({ branchId = "khobar", enabled = true } = {}) {
-  const [coverage, setCoverage] = useState(null);
-  const [loading, setLoading] = useState(Boolean(enabled));
+  const peeked = enabled ? peekDashboardQueryCache(["coverage", branchId, ""]) : undefined;
+  const [coverage, setCoverage] = useState(peeked || null);
+  const [loading, setLoading] = useState(Boolean(enabled) && peeked === undefined);
   const [error, setError] = useState(null);
   const reqIdRef = useRef(0);
 
   const load = useCallback(async ({ bypass = false } = {}) => {
     if (!enabled) return;
     const reqId = ++reqIdRef.current;
-    setLoading(true);
+    const warm = !bypass ? peekDashboardQueryCache(["coverage", branchId, ""]) : undefined;
+    if (warm !== undefined) {
+      setCoverage(warm);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const result = await fetchOperationalCoverage({ branchId, bypassCache: bypass });

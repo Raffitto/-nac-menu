@@ -14,6 +14,8 @@ describe("dataStateTaxonomy", () => {
       lastUpdated: "2026-11-12",
     });
     expect(classifyDataState({ value: 18, unreconciled: true }).state).toBe("unreconciled");
+    expect(classifyDataState({ value: 22, partial: true }).state).toBe("partial");
+    expect(classifyDataState({ value: null, partial: true }).state).toBe("unavailable");
     expect(formatDataStateValue(classifyDataState({ value: null }))).toBe("Unavailable");
     expect(formatDataStateValue(classifyDataState({ value: 0 }))).toBe("0");
   });

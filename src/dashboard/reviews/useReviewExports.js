@@ -59,7 +59,7 @@ async function loadStaffAndSnapshots(exportRange, loaded, branchIds) {
           aggregateStaffReviewStats((loaded?.events || []).filter((row) => row.branch_id === branchId)),
         ]),
       );
-  const { data: snapshots } = await fetchGoogleReviewSnapshots().catch(() => ({ data: [] }));
+  const { data: snapshots } = await fetchGoogleReviewSnapshots(branchIds).catch(() => ({ data: [] }));
   return { staffByBranch, snapshots: snapshots || [] };
 }
 
@@ -279,14 +279,14 @@ export function useReviewExports(filters) {
           "../engines/detailedBranchReviewExport"
         );
         const reports = await loadBranchAuditReports(range);
-        const { data: snapshots } = await fetchGoogleReviewSnapshots().catch(() => ({
+        const { data: snapshots } = await fetchGoogleReviewSnapshots(exportBranchIds).catch(() => ({
           data: [],
         }));
         const googleMovement = buildAllBranchGoogleMovement(snapshots || [], {
           periodStartDate: range.startDate,
           periodEndDate: range.endDate,
           periodLabel: range.periodLabel,
-        });
+        }).filter((row) => exportBranchIds.includes(row.branch_id));
         const loaded = await loadEvents(range);
         const predictive = await loadPredictivePackage(range, loaded, branch, exportBranchIds);
         exportDetailedBranchOperationalReview({

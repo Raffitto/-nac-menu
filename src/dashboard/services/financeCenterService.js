@@ -187,11 +187,29 @@ export function financeWeekRevenue(weeklySnapshot) {
   };
 }
 
+export function financeConnectedRevenuePeriods(weeklySnapshot) {
+  const commercial = weeklySnapshot?.commercial || {};
+  const periods = [
+    ["week", "Selected week net sales"],
+    ["mtd", "Month-to-date net sales"],
+    ["ytd", "Year-to-date net sales"],
+    ["lyMtd", "Prior-year matched MTD net sales"],
+  ];
+  return periods.map(([key, label]) => {
+    const metric = commercial[key];
+    return {
+      key, label,
+      netSalesMinor: metric?.netSalesMinor ?? null,
+      coverageLabel: metric?.coverage?.label || UNAVAILABLE_LABEL,
+      partialMinor: metric?.partial?.netSalesMinor ?? null,
+      partialLabel: metric?.partial?.label || null,
+    };
+  });
+}
+
 export function buildLiveFinanceDraft(weeklySnapshot) {
   const weekRevenue = financeWeekRevenue(weeklySnapshot);
-  const connectedRevenueMinor = weekRevenue.netSalesMinor
-    ?? weeklySnapshot?.commercial?.mtd?.netSalesMinor
-    ?? null;
+  const connectedRevenueMinor = weekRevenue.netSalesMinor;
   const lines = OFFICIAL_NAC_KHOBAR_PNL_LINES.map((def) => ({
     ...def,
     ...emptyAmounts(),
@@ -208,11 +226,12 @@ export function buildLiveFinanceDraft(weeklySnapshot) {
     publishAllowed: false,
     branchId: weeklySnapshot?.branchId || "khobar",
     lines,
+    connectedRevenuePeriods: financeConnectedRevenuePeriods(weeklySnapshot),
     supplementaryConnectedRevenue: {
-      label: "Supplementary Connected Revenue · Ex-VAT Net",
+      label: "Selected week connected revenue · Ex-VAT Net",
       netSalesMinor: connectedRevenueMinor,
-      grossSalesMinor: weekRevenue.grossSalesMinor ?? weeklySnapshot?.commercial?.mtd?.grossSalesMinor ?? null,
-      vatMinor: weekRevenue.vatMinor ?? weeklySnapshot?.commercial?.mtd?.vatMinor ?? null,
+      grossSalesMinor: weekRevenue.grossSalesMinor,
+      vatMinor: weekRevenue.vatMinor,
       display: formatMinorSar(connectedRevenueMinor),
       note: "Primary connected revenue is Ex-VAT Net Sales from completed orders (net_sales / 1.15). VAT-inclusive gross and 15% VAT stay in the audit breakdown. Tender splits, Gross Profit, EBITDA, and Net Profit/(Loss) are not inferred from revenue alone.",
     },
@@ -389,7 +408,7 @@ export function buildReconciliationPanel({
     const row = byDate.get(date);
     if (!row) continue;
     const cash = toHalalas(row.cash_up_sales);
-    const foodics = toHalalas(row.foodics_sales);
+    const foodics = toHalalas(row.post_discount_ex_vat ?? row.foodics_sales);
     if (cash === null || foodics === null) continue;
     cashUpMinor += cash;
     foodicsMinor += foodics;

@@ -68,7 +68,7 @@ export function useExecutiveCommandCenter() {
       const hours = rangeToHours(selectedRange);
       const [staffByBranch, snapResult] = await Promise.all([
         loadStaffByBranch(hours, rbac?.profile),
-        fetchGoogleReviewSnapshots().catch(() => ({ data: [] })),
+        fetchGoogleReviewSnapshots(rbac?.profile?.authenticated ? operationalBranchIdsForProfile(rbac.profile) : []).catch(() => ({ data: [] })),
       ]);
 
       const scopedInput = filterExecutiveCommandInput(

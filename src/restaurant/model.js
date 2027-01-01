@@ -23,7 +23,8 @@ export const TABLE_TRANSITIONS = Object.freeze({
 });
 
 export const TICKET_TRANSITIONS = Object.freeze({
-  queued: ["preparing"],
+  queued: ["accepted", "preparing"],
+  accepted: ["preparing"],
   preparing: ["ready"],
   ready: ["served"],
   served: [],
@@ -260,7 +261,9 @@ export function createRestaurant({ branchId = "khobar", layout, snapshot, menu =
       if (!TICKET_TRANSITIONS[ticket.status]?.includes(status)) return deny("kitchen_status_invalid");
       ticket.status = status;
       order.items.forEach((item) => {
-        if (item.status === "ordered" || item.status === "preparing") item.status = status;
+        if (item.status === "ordered" || item.status === "queued" || item.status === "accepted" || item.status === "preparing" || item.status === "ready") {
+          item.status = status;
+        }
       });
       audit(`kitchen_${status}`, ticket.id);
       commit();

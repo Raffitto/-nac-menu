@@ -1,3 +1,5 @@
+import { calendarMenuRollup, calendarDatesBetween, readCalendarMenuReport } from "./calendarMenuRollup";
+import { commercialBusinessDate } from "./commercialDateScope";
 /**
  * Read-only Live Connected Commercial Data Layer (Phase 1 — Priority 5).
  *
@@ -24,7 +26,10 @@ import {
   fourWeekNorm,
 } from "./canonicalSalesBasis";
 import { classifyDataState } from "./dataStateTaxonomy";
+import { queryDeadline } from "./queryDeadline";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
+import { cachedDashboardQuery, cachedRpcQuery } from "./dashboardQueryCache";
+import { enrichReconciliationRows } from "./cashUpReconciliation";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
 
@@ -87,19 +92,20 @@ export function formatPercentMetric(value, { decimals = 2, signed = false } = {}
 
 function isoDateDaysAgo(anchorIsoDate, daysBack) {
   const anchor = anchorIsoDate ? new Date(anchorIsoDate + "T00:00:00Z") : new Date();
-  anchor.setUTCDate(anchor.getUTCDate() - Math.max(1, daysBack));
+  anchor.setUTCDate(anchor.getUTCDate() - Math.max(0, daysBack));
   return anchor.toISOString().slice(0, 10);
 }
 
 function normalizeBranch(branchId) {
   const raw = String(branchId || "khobar").trim().toLowerCase();
-  if (!raw || raw === "all" || raw === "network") return "khobar";
+  if (!raw || raw === "all" || raw === "network") return null;
   return raw;
 }
 
 async function safeQuery(label, runner) {
   try {
-    const res = await runner();
+    const res = await queryDeadline(runner, label === "commerce_orders" ? 10000 : 3500);
+    if (res?.truncated) throw new Error("Source row limit reached; results incomplete.");
     if (res && res.error) {
       return {
         ok: false,
@@ -140,7 +146,7 @@ function sliceSeriesToWindow(dailySeries, windowDays) {
   return dailySeries.slice(-windowDays);
 }
 
-function aggregateCommerceOrders(rows, { windowDays = null } = {}) {
+function aggregateCommerceOrders(rows, { windowDays = null, windowStart = null, windowEnd = null } = {}) {
   const canonical = aggregateCanonicalSales(rows);
   if (canonical.status !== "live") {
     return {
@@ -174,19 +180,22 @@ function aggregateCommerceOrders(rows, { windowDays = null } = {}) {
   }
 
   const fullSeries = canonical.dailySeries;
-  const dailySeries = sliceSeriesToWindow(fullSeries, windowDays);
+  const dailySeries = windowStart && windowEnd
+    ? fullSeries.filter((d) => d.date >= windowStart && d.date <= windowEnd)
+    : sliceSeriesToWindow(fullSeries, windowDays);
+  const allowed = new Set(dailySeries.map((d) => d.date));
   const windowCanonical = windowDays
     ? aggregateCanonicalSales(
         (rows || []).filter((row) => {
           const date = String(row.business_date || "").slice(0, 10);
-          const allowed = new Set(dailySeries.map((d) => d.date));
-          return allowed.has(date);
+          return windowStart && windowEnd ? date >= windowStart && date <= windowEnd : allowed.has(date);
         }),
       )
     : canonical;
+  if (windowCanonical.status !== "live") return {...aggregateCommerceOrders([]),reason:windowCanonical.reason,openOrders:windowCanonical.openOrders,openCovers:windowCanonical.openCovers};
 
-  const wow = compareWindowTotals(fullSeries, 7, 7);
-  const norm = fourWeekNorm(fullSeries);
+  const wow = compareWindowTotals(fullSeries, 7, 7, windowEnd);
+  const norm = fourWeekNorm(fullSeries, windowEnd);
   const netSalesPct = wow.deltaPct;
   const coversPct =
     wow.prior && wow.prior.covers
@@ -352,7 +361,8 @@ function aggregateCreatorSales(rows) {
       guests: Math.round(c.guests),
       orders: Math.round(c.orders),
       voidAmount: Math.round(c.voidAmount * 100) / 100,
-      avgCheck: c.guests > 0 ? Math.round((c.netSales / c.guests) * 100) / 100 : null,
+      avgCheck: c.orders > 0 ? Math.round((c.netSales / c.orders) * 100) / 100 : null,
+      avgGuest: c.guests > 0 ? Math.round((c.netSales / c.guests) * 100) / 100 : null,
     }))
     .sort((a, b) => b.netSales - a.netSales)
     .slice(0, 8);
@@ -426,6 +436,11 @@ function aggregateReconciliation(rows) {
       foodicsSales: toFiniteNumber(r.foodics_sales),
       absoluteDifference: toFiniteNumber(r.absolute_difference),
       percentageDifference: toFiniteNumber(r.percentage_difference),
+      historicalFoodicsSales: toFiniteNumber(r.historical_foodics_sales ?? r.stored_foodics_sales),
+      historicalAbsoluteDifference: toFiniteNumber(r.historical_absolute_difference),
+      postDiscountExVat: toFiniteNumber(r.post_discount_ex_vat),
+      comparisonBasis: r.comparison_basis || "stored_foodics_sales",
+      auditNote: r.audit_note || null,
     })),
   };
 }
@@ -785,18 +800,35 @@ function buildDataAvailabilityMatrix({
 /**
  * Fetches a unified, read-only commercial snapshot for Overview, Intelligence & Print Center.
  */
-export async function fetchLiveCommercialSnapshot({
+export async function fetchLiveCommercialSnapshot(options = {}) {
+  const branchId = options.branchId || "khobar";
+  const days = options.days || 30;
+  const supabaseClient = options.supabaseClient === undefined ? supabase : options.supabaseClient;
+  if (!supabaseClient || supabaseClient === supabase) {
+    return cachedDashboardQuery(
+      ["commercial", branchId, days, ...(options.endDate ? [options.endDate] : [])],
+      () => fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient }),
+      { bypass: Boolean(options.bypassCache), shouldCache: (value) => !value?.errors?.length },
+    );
+  }
+  return fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient });
+}
+
+async function fetchLiveCommercialSnapshotUncached({
   branchId = "khobar",
   days = 30,
+  endDate = null,
+  onPartialSnapshot,
   supabaseClient = supabase,
 } = {}) {
   const branch = normalizeBranch(branchId);
-  const windowDays = Math.max(7, Math.min(90, Number(days) || 30));
+  const windowDays = Math.max(1, Math.min(90, Number(days) || 30));
   const fetchDays = Math.max(windowDays, 28);
 
-  if (!supabaseClient) {
+  if (!supabaseClient || !branch) {
     return {
-      branchId: branch,
+      branchId: branch || branchId,
+      requestedEndDate: endDate,
       windowDays,
       fetchedAt: new Date().toISOString(),
       configured: false,
@@ -818,7 +850,7 @@ export async function fetchLiveCommercialSnapshot({
         freshnessRows: [],
         syncStateRows: [],
       }),
-      errors: ["Supabase client not configured."],
+      errors: [branch ? "Supabase client not configured." : "Select a specific permitted branch. Network commercial sales are not a single-branch total."],
     };
   }
 
@@ -829,7 +861,12 @@ export async function fetchLiveCommercialSnapshot({
         const sessionRes = await supabaseClient.auth.getSession();
         const session = sessionRes?.data?.session || null;
         if (session) {
-          const status = await fetchDriveSyncStatus(supabaseClient, session);
+          const status = await Promise.race([
+            fetchDriveSyncStatus(supabaseClient, session),
+            new Promise((resolve) => {
+              setTimeout(() => resolve({ connected: false, error: "Drive status timed out" }), 2500);
+            }),
+          ]);
           const connectionStatus = String(status?.connection?.status || status?.status || "");
           const reconnectRequired =
             connectionStatus === "reconnect_required" ||
@@ -854,8 +891,37 @@ export async function fetchLiveCommercialSnapshot({
     return driveSync;
   })();
 
+  const readOrders = (anchor) => safeQuery("commerce_orders", () =>
+    fetchAllPagedRows(() => {
+      let q = supabaseClient.from("commerce_orders")
+        .select("source_order_id,business_date,covers,subtotal,discount,tax,net_sales,status,order_type")
+        .eq("branch_id",branch).gte("business_date",isoDateDaysAgo(anchor,fetchDays));
+      if(endDate)q=q.lte("business_date",anchor);
+      return q.order("business_date",{ascending:true}).order("source_order_id",{ascending:true});
+    }));
+  const summarizeOrders = (result, anchor) => {
+    const start=isoDateDaysAgo(anchor,windowDays-1);
+    const requested=calendarDatesBetween(start,anchor);
+    const rows=result.ok?(result.data||[]).filter(row=>row.business_date<=anchor):[];
+    const orders=aggregateCommerceOrders(rows,{windowDays,windowStart:start,windowEnd:anchor});
+    const actual=new Set(orders.dailySeries.map(row=>row.date));
+    const coveredDates=requested.filter(date=>actual.has(date));
+    orders.windowCoverage={expected:requested.length,available:coveredDates.length,complete:requested.length>0&&coveredDates.length===requested.length,coveredDates};
+    return orders;
+  };
+  // Explicit user-selected date does not require a freshness round trip.
+  const fixedOrderRead=endDate?readOrders(endDate):null;
+  if(fixedOrderRead && typeof onPartialSnapshot==="function"){
+    fixedOrderRead.then(result=>{
+      if(!result.ok)return;
+      const orders=summarizeOrders(result,endDate);
+      if(orders.netSales==null)return;
+      onPartialSnapshot({branchId:branch,windowDays,requestedEndDate:endDate,anchorDate:endDate,windowStart:isoDateDaysAgo(endDate,windowDays-1),orders,pendingSources:true,configured:true,fetchedAt:new Date().toISOString()});
+    }).catch(()=>{});
+  }
+
   // First check freshness & sync state so our date window anchors to actual latest POS data
-  const [freshnessRes, syncStateRes, driveSync] = await Promise.all([
+  const [freshnessRes, syncStateRes] = await Promise.all([
     safeQuery("commerce_dataset_freshness", () =>
       supabaseClient
         .from("commerce_dataset_freshness")
@@ -868,16 +934,17 @@ export async function fetchLiveCommercialSnapshot({
         .select("report_type,branch_id,last_success_date,updated_at")
         .eq("branch_id", branch),
     ),
-    driveSyncPromise,
   ]);
 
   const freshnessRows = Array.isArray(freshnessRes.data) ? freshnessRes.data : [];
   const syncStateRows = Array.isArray(syncStateRes.data) ? syncStateRes.data : [];
-  const orderAnchor =
+  const orderAnchor = endDate ||
     freshnessRows.find((r) => r.dataset === "orders")?.data_through ||
-    syncStateRows[0]?.last_success_date ||
+    syncStateRows.find((r) => r.report_type === "orders")?.last_success_date ||
     new Date().toISOString().slice(0, 10);
   const sinceDate = isoDateDaysAgo(orderAnchor, fetchDays);
+  const windowStart = isoDateDaysAgo(orderAnchor, windowDays - 1);
+  const requestedDates = calendarDatesBetween(windowStart,orderAnchor);
 
   const [
     ordersRes,
@@ -888,29 +955,16 @@ export async function fetchLiveCommercialSnapshot({
     rollupRes,
     reviewTrackingRes,
     googleSnapshotsRes,
+    driveSync,
   ] = await Promise.all([
-    safeQuery("commerce_orders", () =>
-      fetchAllPagedRows(() =>
-        supabaseClient
-          .from("commerce_orders")
-          .select("source_order_id,business_date,covers,subtotal,discount,tax,net_sales,status,order_type")
-          .eq("branch_id", branch)
-          .gte("business_date", sinceDate)
-          .order("business_date", { ascending: true })
-          .order("source_order_id", { ascending: true }),
-      ),
-    ),
-    safeQuery("commerce_published_snapshots", () =>
-      supabaseClient
-        .from("commerce_published_snapshots")
-        .select("period_start,period_end,capability_set,status,mix,published_at")
-        .eq("branch_id", branch)
-        .eq("status", "published")
-        .order("period_end", { ascending: false })
-        .limit(1),
-    ),
+    fixedOrderRead || readOrders(orderAnchor),
+    safeQuery("commerce_published_snapshots", () => {
+      let q=supabaseClient.from("commerce_published_snapshots").select("period_start,period_end,capability_set,status,mix,published_at").eq("branch_id",branch).eq("status","published");
+      if(endDate)q=q.lte("period_end",orderAnchor);
+      return q.order("period_end",{ascending:false}).limit(1);
+    }),
     safeQuery("foodics_normalized_observations:menu_engineering", () =>
-      supabaseClient
+      fetchAllPagedRows(() => supabaseClient
         .from("foodics_normalized_observations")
         .select("business_date,normalized_entity_label,metrics")
         .eq("branch_id", branch)
@@ -918,10 +972,10 @@ export async function fetchLiveCommercialSnapshot({
         .eq("is_current", true)
         .gte("business_date", sinceDate)
         .order("business_date", { ascending: false })
-        .limit(4000),
+        .order("business_key", { ascending: true })),
     ),
     safeQuery("foodics_normalized_observations:sales_by_creator", () =>
-      supabaseClient
+      fetchAllPagedRows(() => supabaseClient
         .from("foodics_normalized_observations")
         .select("business_date,normalized_entity_label,metrics")
         .eq("branch_id", branch)
@@ -929,52 +983,60 @@ export async function fetchLiveCommercialSnapshot({
         .eq("is_current", true)
         .gte("business_date", sinceDate)
         .order("business_date", { ascending: false })
-        .limit(2000),
+        .order("business_key", { ascending: true })),
     ),
-    safeQuery("commerce_reconciliation", () =>
-      supabaseClient
-        .from("commerce_reconciliation")
-        .select("business_date,cash_up_sales,foodics_sales,absolute_difference,percentage_difference")
-        .eq("branch_id", branch)
-        .order("business_date", { ascending: false })
-        .limit(180),
-    ),
-    safeQuery("get_bi_dashboard_from_rollup", () =>
-      supabaseClient.rpc("get_bi_dashboard_from_rollup", {
-        p_branch: branch,
-        p_hours: windowDays * 24,
-      }),
-    ),
-    safeQuery("google_review_tracking_entries", () =>
-      supabaseClient
-        .from("google_review_tracking_entries")
-        .select("review_date,staff_name,review_count")
-        .eq("branch_id", branch)
-        .order("review_date", { ascending: false })
-        .limit(500),
-    ),
-    safeQuery("google_review_snapshots", () =>
-      supabaseClient
-        .from("google_review_snapshots")
-        .select("snapshot_date,branch_id,rating,review_count")
-        .eq("branch_id", branch)
-        .order("snapshot_date", { ascending: false })
-        .limit(60),
-    ),
+    safeQuery("commerce_reconciliation", () => {
+      let q=supabaseClient.from("commerce_reconciliation").select("business_date,cash_up_sales,foodics_sales,absolute_difference,percentage_difference").eq("branch_id",branch);
+      if(endDate)q=q.lte("business_date",orderAnchor);
+      return q.order("business_date",{ascending:false}).limit(180);
+    }),
+    endDate
+      ? safeQuery("get_admin_menu_calendar_rollup", () =>
+          readCalendarMenuReport(supabaseClient,{branchId:branch,start:windowStart,end:orderAnchor,legacyHours:orderAnchor===commercialBusinessDate()?windowDays*24:null}))
+      : safeQuery("get_bi_dashboard_from_rollup", () =>
+          cachedRpcQuery(supabaseClient, "get_bi_dashboard_from_rollup", { p_branch: branch, p_hours: windowDays * 24 }),
+        ),
+    safeQuery("google_review_tracking_entries", () => {
+      if(endDate) return fetchAllPagedRows(() => supabaseClient.from("google_review_tracking_entries")
+        .select("id,review_date,staff_name,review_count").eq("branch_id",branch)
+        .gte("review_date",windowStart).lte("review_date",orderAnchor).order("review_date",{ascending:false}).order("id"));
+      return supabaseClient.from("google_review_tracking_entries").select("review_date,staff_name,review_count").eq("branch_id",branch).order("review_date",{ascending:false}).limit(500);
+    }),
+    safeQuery("google_review_snapshots", () => {
+      let q=supabaseClient.from("google_review_snapshots").select("snapshot_date,branch_id,rating,review_count").eq("branch_id",branch);
+      if(endDate)q=q.lte("snapshot_date",orderAnchor);
+      return q.order("snapshot_date",{ascending:false}).limit(60);
+    }),
+    queryDeadline(() => driveSyncPromise, 3000).catch(() => ({ connected: false, reconnectRequired: false, label: UNAVAILABLE_LABEL })),
   ]);
 
-  const orders = aggregateCommerceOrders(ordersRes.ok ? ordersRes.data : [], { windowDays });
-  const menuEngineering = aggregateMenuEngineering(menuObsRes.ok ? menuObsRes.data : []);
-  const creatorSales = aggregateCreatorSales(creatorObsRes.ok ? creatorObsRes.data : []);
-  const reconciliation = aggregateReconciliation(reconciliationRes.ok ? reconciliationRes.data : []);
-  const menuRollup = aggregateMenuRollup(rollupRes.ok ? rollupRes.data : null);
-  const reviewTracking = aggregateReviewTracking(reviewTrackingRes.ok ? reviewTrackingRes.data : []);
-  const snapshotRows = googleSnapshotsRes.ok && Array.isArray(googleSnapshotsRes.data) ? googleSnapshotsRes.data : [];
+  const withinWindow = (rows) => (rows || []).filter((row) => row.business_date >= windowStart && row.business_date <= orderAnchor);
+  const throughAnchor = (rows) => (rows || []).filter((row) => row.business_date <= orderAnchor);
+  const orders = summarizeOrders(ordersRes, orderAnchor);
+  const menuEngineering = aggregateMenuEngineering(menuObsRes.ok ? withinWindow(menuObsRes.data) : []);
+  const creatorSales = aggregateCreatorSales(creatorObsRes.ok ? withinWindow(creatorObsRes.data) : []);
+  const reconciliation = aggregateReconciliation(
+    enrichReconciliationRows(
+      reconciliationRes.ok ? (endDate ? (reconciliationRes.data || []).filter(row=>row.business_date<=orderAnchor) : reconciliationRes.data) : [],
+      ordersRes.ok ? throughAnchor(ordersRes.data) : [],
+    ),
+  );
+  const scopedMenu=rollupRes.ok?rollupRes.data:null;
+  const menuRollup = endDate
+    ? scopedMenu?.legacy
+      ? {...aggregateMenuRollup(scopedMenu.legacy),coverage:{expected:requestedDates.length,available:requestedDates.length,complete:true,label:requestedDates.length+"/"+requestedDates.length+" calendar dates with rollup evidence"},basis:"Exact-date legacy calendar rollup; approximate session slices."}
+      : {...calendarMenuRollup(scopedMenu?.rows,branch,requestedDates),reason:scopedMenu?.reason || (rollupRes.ok?null:"Date-bound menu analytics could not be read.")}
+    : aggregateMenuRollup(scopedMenu);
+  const reviewRows = reviewTrackingRes.ok ? reviewTrackingRes.data || [] : [];
+  const reviewTracking = aggregateReviewTracking(endDate ? reviewRows.filter(row=>row.review_date>=windowStart&&row.review_date<=orderAnchor) : reviewRows);
+  const snapshotRows = googleSnapshotsRes.ok && Array.isArray(googleSnapshotsRes.data) ? googleSnapshotsRes.data.filter(row=>!endDate || row.snapshot_date<=orderAnchor) : [];
+  const verifiedGoogle = snapshotRows.find(row=>row.branch_id===branch && toFiniteNumber(row.rating)!=null && Number(row.rating)>=1 && Number(row.rating)<=5);
+  const googleCount=toFiniteNumber(verifiedGoogle?.review_count);
   const googleSnapshots = {
     rowCount: snapshotRows.length || null,
-    latestDate: snapshotRows[0]?.snapshot_date ? String(snapshotRows[0].snapshot_date).slice(0, 10) : null,
-    rating: toFiniteNumber(snapshotRows[0]?.rating),
-    reviewCount: toFiniteNumber(snapshotRows[0]?.review_count),
+    latestDate: verifiedGoogle?.snapshot_date ? String(verifiedGoogle.snapshot_date).slice(0, 10) : null,
+    rating: toFiniteNumber(verifiedGoogle?.rating),
+    reviewCount: Number.isInteger(googleCount) && googleCount>=0 ? googleCount : null,
   };
 
   const latestSnapshot = snapshotsRes.ok && Array.isArray(snapshotsRes.data) ? snapshotsRes.data[0] : null;
@@ -1007,7 +1069,7 @@ export async function fetchLiveCommercialSnapshot({
     syncStateRows,
     googleSnapshots,
     driveSync,
-    inventoryMovementsThrough: "2026-09-30",
+    inventoryMovementsThrough: null,
   });
 
   const alerts = [];
@@ -1019,7 +1081,7 @@ export async function fetchLiveCommercialSnapshot({
       detail: "Open orders are excluded from Ex-VAT Net Sales, completed orders, and covers.",
     });
   }
-  if (reconciliation.latestDate) {
+  if (reconciliation.latestDate && orders.latestDate && reconciliation.latestDate < orders.latestDate) {
     alerts.push({
       id: "stale-recon",
       severity: "attention",
@@ -1054,8 +1116,10 @@ export async function fetchLiveCommercialSnapshot({
   return {
     branchId: branch,
     windowDays,
+    requestedEndDate: endDate,
     sinceDate,
     anchorDate: orderAnchor,
+    windowStart,
     fetchedAt: new Date().toISOString(),
     configured: true,
     orders,
