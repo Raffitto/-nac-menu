@@ -4,6 +4,26 @@
  */
 
 import { supabase } from "./supabase";
+import { invalidateDashboardQueryCache } from "../dashboard/services/dashboardQueryCache";
+import { clearSessionIntelligenceCaches } from "../dashboard/utils/intelligenceCache";
+import { clearSessionBranchQueryCaches } from "./branchQueryCache";
+
+// Browser caches are not an authorization boundary. A new account must
+// never reuse a result (or in-flight load) from the previous RLS session.
+let cacheSessionIdentity;
+export function platformSessionIdentity(session) {
+  const user = session?.user;
+  return user?.id ? String(user.id) : user?.email ? String(user.email).toLowerCase() : null;
+}
+
+export function syncPlatformCacheSession(session, { force = false } = {}) {
+  const identity = platformSessionIdentity(session);
+  if (!force && identity === cacheSessionIdentity) return;
+  cacheSessionIdentity = identity;
+  invalidateDashboardQueryCache();
+  clearSessionIntelligenceCaches();
+  clearSessionBranchQueryCaches();
+}
 
 const DEFAULT_SESSION_TIMEOUT_MS = 12_000;
 export const AUTH_STORAGE_KEY = "nac-menu-supabase-auth";
@@ -126,7 +146,9 @@ export function subscribePlatformSession(onChange) {
         && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost" || window.location.hostname === "::1")
         && process.env.NODE_ENV !== "production"
         && persisted?.access_token?.includes(".");
-      onChange({ session: local ? persisted : null, checked: true, issue: local ? null : "not_configured" });
+      const session = local ? persisted : null;
+      syncPlatformCacheSession(session);
+      onChange({ session, checked: true, issue: local ? null : "not_configured" });
     };
     emitLocal();
     if (typeof window === "undefined") return () => {};
@@ -135,11 +157,13 @@ export function subscribePlatformSession(onChange) {
   }
 
   let cancelled = false;
+  let authEventVersion = 0;
   const persisted = readPersistedAuthSession();
   const bootAt = typeof performance !== "undefined" ? performance.now() : 0;
 
-  const emit = (session, extra = {}) => {
+  const emit = (session, extra = {}, cacheOptions) => {
     if (cancelled) return;
+    syncPlatformCacheSession(session, cacheOptions);
     onChange({ session, checked: true, issue: null, ...extra });
   };
 
@@ -147,6 +171,7 @@ export function subscribePlatformSession(onChange) {
     emit(persisted, { source: "persisted" });
   }
 
+  const bootstrapVersion = authEventVersion;
   (async () => {
     const started = typeof performance !== "undefined" ? performance.now() : Date.now();
     try {
@@ -160,7 +185,7 @@ export function subscribePlatformSession(onChange) {
           fromBootMs: Math.round((typeof performance !== "undefined" ? performance.now() : 0) - bootAt),
         };
       }
-      if (cancelled) return;
+      if (cancelled || authEventVersion !== bootstrapVersion) return;
       if (error) {
         if (persisted) {
           emit(persisted, { issue: "verification_degraded", source: "persisted" });
@@ -171,7 +196,7 @@ export function subscribePlatformSession(onChange) {
       }
       emit(data?.session ?? persisted ?? null, { source: "getSession" });
     } catch (e) {
-      if (cancelled) return;
+      if (cancelled || authEventVersion !== bootstrapVersion) return;
       const timedOut = e?.message === "timeout";
       if (persisted) {
         emit(persisted, {
@@ -194,12 +219,14 @@ export function subscribePlatformSession(onChange) {
 
   const authSub = supabase.auth.onAuthStateChange((event, nextSession) => {
     if (event === "SIGNED_OUT") {
-      emit(null);
+      authEventVersion += 1;
+      emit(null, {}, { force: true });
       return;
     }
-    if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "INITIAL_SESSION") {
+    if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "USER_UPDATED") {
       if (nextSession) {
-        emit(nextSession, { source: event });
+        authEventVersion += 1;
+        emit(nextSession, { source: event }, { force: event === "USER_UPDATED" });
         return;
       }
       const keep = readPersistedAuthSession();
@@ -217,13 +244,6 @@ export function subscribePlatformSession(onChange) {
 
 export async function signOutPlatform() {
   if (!supabase) return;
-  try {
-    const { clearSessionIntelligenceCaches } = await import(
-      "../dashboard/utils/intelligenceCache"
-    );
-    clearSessionIntelligenceCaches();
-  } catch {
-    /* cache clear is best-effort */
-  }
+  syncPlatformCacheSession(null, { force: true });
   await supabase.auth.signOut();
 }
