@@ -400,6 +400,144 @@ test("a malformed persisted draft name never reaches the ticket", () => {
   expect(screen.getByTestId("waiter-pos")).toBeInTheDocument();
 });
 
+test("a failed draft read during send keeps the persisted lines", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  let failReads = 0;
+  const flaky = {
+    getItem: (key) => {
+      if (key === "nac-waiter-pos-drafts:v2" && failReads > 0) {
+        failReads -= 1;
+        throw new Error("read failed");
+      }
+      return storage.getItem(key);
+    },
+    setItem: (key, value) => storage.setItem(key, value),
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const view = render(
+    <WaiterPos lines={lines} storage={flaky} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStage("Rana", "12");
+  const sessionId = screen.getByTestId("waiter-pos").getAttribute("data-session");
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId]).toHaveLength(1);
+  failReads = 1;
+  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
+  expect(screen.getByText("Could not read the saved check. Try send again.")).toBeInTheDocument();
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId]).toHaveLength(1);
+  view.unmount();
+  render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:05:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Open order" }));
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId]).toHaveLength(1);
+});
+
+test("a second draft read failure during send does not delete or rewrite the draft", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  let draftReads = 0;
+  let writes = 0;
+  let arm = false;
+  const flaky = {
+    getItem: (key) => {
+      if (arm && key === "nac-waiter-pos-drafts:v2") {
+        draftReads += 1;
+        if (draftReads > 1) throw new Error("second read failed");
+      }
+      return storage.getItem(key);
+    },
+    setItem: (key, value) => {
+      if (arm && key === "nac-waiter-pos-drafts:v2") writes += 1;
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  render(
+    <WaiterPos lines={lines} storage={flaky} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStage("Rana", "12");
+  const sessionId = screen.getByTestId("waiter-pos").getAttribute("data-session");
+  const before = storage.getItem("nac-waiter-pos-drafts:v2");
+  arm = true;
+  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
+  expect(writes).toBe(0);
+  expect(storage.getItem("nac-waiter-pos-drafts:v2")).toBe(before);
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId]).toHaveLength(1);
+});
+
+test("a failed draft read during a table write does not wipe another table", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  writeScopedWaiterDrafts(storage, {
+    branchId: "khobar",
+    userId: "floor.khobar@nac.test",
+    drafts: { "session-14": [{ localId: "table-14-line", itemId: "toast", name: "French Toast", quantity: 1, price: 59 }] },
+    sessions: [{ id: "session-14", tableId: "khobar:14", branchId: "khobar", status: "open" }],
+  });
+  let failNext = false;
+  let writes = 0;
+  const flaky = {
+    getItem: (key) => {
+      if (failNext && key === "nac-waiter-pos-drafts:v2") {
+        failNext = false;
+        throw new Error("read failed");
+      }
+      return storage.getItem(key);
+    },
+    setItem: (key, value) => {
+      writes += 1;
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  render(
+    <WaiterPos lines={lines} storage={flaky} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Start order" }));
+  fireEvent.click(screen.getByRole("button", { name: "2" }));
+  fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Rana" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sweets" }));
+  fireEvent.click(document.querySelector(".pos-product"));
+  failNext = true;
+  const writesBefore = writes;
+  fireEvent.click(screen.getByRole("button", { name: "Add to order" }));
+  expect(writes).toBe(writesBefore);
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "floor.khobar@nac.test" })["session-14"]).toHaveLength(1);
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+});
+
+test("a stale tab does not send or overwrite a remote quantity edit", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const tab1 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStageIn(within(tab1.container), "Rana", "12");
+  const tab2 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:01:00")} />,
+  );
+  const tab1View = within(tab1.container);
+  const tab2View = within(tab2.container);
+  fireEvent.click(tab2View.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(tab2View.getByRole("button", { name: "Open order" }));
+  fireEvent.click(tab1View.getByRole("button", { name: "Edit French Toast" }));
+  fireEvent.click(tab1View.getByRole("button", { name: "Increase quantity" }));
+  fireEvent.click(tab1View.getByRole("button", { name: "Update item" }));
+  const sessionId = tab1View.getByTestId("waiter-pos").getAttribute("data-session");
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId][0].quantity).toBe(2);
+  fireEvent.click(tab2View.getByRole("button", { name: "Send to Kitchen" }));
+  expect(tab2View.getByText("The check changed. Review the lines and send again.")).toBeInTheDocument();
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId][0].quantity).toBe(2);
+  expect(tab2View.queryByText(/Kitchen · Sent/)).not.toBeInTheDocument();
+  expect(tab2View.getByText(/2 × French Toast/)).toBeInTheDocument();
+});
+
 test("sending a check with a held item keeps the hold wording", () => {
   const storage = memory();
   const clockStorage = memory();

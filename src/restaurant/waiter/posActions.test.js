@@ -310,6 +310,34 @@ test("saving one table draft does not delete another table draft for the same wa
   expect(saved["session-2"][0].quantity).toBe(2);
 });
 
+test("a failed draft read during write returns unavailable and does not replace storage", () => {
+  const storage = memory();
+  writeScopedWaiterDrafts(storage, {
+    branchId: "khobar",
+    userId: "floor.khobar@nac.test",
+    drafts: { "session-14": [{ localId: "table-14-line", itemId: "toast", name: "French Toast", quantity: 1, price: 59 }] },
+    sessions: [{ id: "session-14", tableId: "khobar:14", branchId: "khobar", status: "open" }],
+  });
+  const before = storage.getItem("nac-waiter-pos-drafts:v2");
+  let writes = 0;
+  const flaky = {
+    getItem: () => { throw new Error("read failed"); },
+    setItem: (key, value) => {
+      writes += 1;
+      storage.setItem(key, value);
+    },
+  };
+  expect(writeScopedWaiterDrafts(flaky, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-12": toastDraft },
+    sessions: [{ id: "session-12", tableId: "khobar:12", branchId: "khobar", status: "open" }],
+  })).toEqual({ ok: false, reason: "storage_unavailable" });
+  expect(writes).toBe(0);
+  expect(storage.getItem("nac-waiter-pos-drafts:v2")).toBe(before);
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "floor.khobar@nac.test" })["session-14"]).toHaveLength(1);
+});
+
 test("a storage quota error does not throw and leaves the caller able to keep the draft", () => {
   const store = {
     getItem: () => null,
