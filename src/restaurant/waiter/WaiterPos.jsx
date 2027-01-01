@@ -145,6 +145,8 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const draftSaveFailed = useRef(false);
   const dirtySessions = useRef(new Set());
   const skipDraftPersist = useRef(true);
+  const draftBaseline = useRef({});
+  const draftTombstones = useRef({});
   const sending = useRef(false);
   const revisionRef = useRef(0);
   const [devSession, setDevSession] = useState(null);
@@ -257,15 +259,14 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     setDraftBag((prev) => {
       if (prev.scope !== draftScope) {
         skipDraftPersist.current = true;
-        return {
-          scope: draftScope,
-          drafts: restoreWaiterDrafts({
-            state: restaurant.state,
-            branchId: draftBranchId,
-            userId: draftUserId,
-            records: readScopedWaiterDraftRecords(localStore),
-          }),
-        };
+        const drafts = restoreWaiterDrafts({
+          state: restaurant.state,
+          branchId: draftBranchId,
+          userId: draftUserId,
+          records: readScopedWaiterDraftRecords(localStore),
+        });
+        draftBaseline.current = drafts;
+        return { scope: draftScope, drafts };
       }
       const records = Object.entries(prev.drafts).map(([sessionId, lines]) => {
         const session = (restaurant.state.sessions || []).find((row) => row.id === sessionId);
@@ -283,6 +284,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
         userId: draftUserId,
         records,
       });
+      if (!dirtySessions.current.size) draftBaseline.current = drafts;
       return { scope: draftScope, drafts };
     });
   }, [localStore, restaurant.state, draftBranchId, draftUserId, draftScope]);
@@ -291,17 +293,33 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     if (!draftScope || typeof window === "undefined") return undefined;
     function onStorage(event) {
       if (event.key !== "nac-waiter-pos-drafts:v2") return;
+      const records = readScopedWaiterDraftRecords(localStore);
       const restored = restoreWaiterDrafts({
         state: restaurant.state,
         branchId: draftBranchId,
         userId: draftUserId,
-        records: readScopedWaiterDraftRecords(localStore),
+        records,
       });
       setDraftBag((prev) => {
         const drafts = { ...restored };
         dirtySessions.current.forEach((sessionId) => {
-          if (prev.drafts[sessionId]?.length) drafts[sessionId] = prev.drafts[sessionId];
+          const record = records.find((row) => row.sessionId === sessionId && row.userId === draftUserId && row.branchId === draftBranchId);
+          const merged = writeScopedWaiterDrafts(localStore, {
+            branchId: draftBranchId,
+            userId: draftUserId,
+            drafts: { [sessionId]: prev.drafts[sessionId] || [] },
+            sessions: restaurant.state.sessions,
+            baselines: { [sessionId]: draftBaseline.current[sessionId] || [] },
+            tombstones: { [sessionId]: [...(draftTombstones.current[sessionId] || [])] },
+          });
+          const nextLines = merged?.drafts?.[sessionId] || [];
+          if (nextLines.length) drafts[sessionId] = nextLines;
           else delete drafts[sessionId];
+          if (record) draftBaseline.current = { ...draftBaseline.current, [sessionId]: nextLines };
+        });
+        draftBaseline.current = { ...drafts, ...draftBaseline.current };
+        Object.keys(drafts).forEach((sessionId) => {
+          if (!dirtySessions.current.has(sessionId)) draftBaseline.current[sessionId] = drafts[sessionId];
         });
         return { scope: draftScope, drafts };
       });
@@ -323,17 +341,42 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       draftsToWrite[sessionId] = draftBag.drafts[sessionId] || [];
     });
     dirtySessions.current = new Set();
+    const baselines = {};
+    const tombstones = {};
+    dirty.forEach((sessionId) => {
+      baselines[sessionId] = draftBaseline.current[sessionId] || [];
+      tombstones[sessionId] = [...(draftTombstones.current[sessionId] || [])];
+    });
     const saved = writeScopedWaiterDrafts(localStore, {
       branchId: draftBranchId,
       userId: draftUserId,
       drafts: draftsToWrite,
       sessions: restaurant.state.sessions,
+      baselines,
+      tombstones,
     });
     if (saved?.ok === false && saved.reason === "storage_unavailable") {
       draftSaveFailed.current = true;
       setNotice("Not saved on this device.");
     } else if (saved?.ok) {
       draftSaveFailed.current = false;
+      dirty.forEach((sessionId) => {
+        draftBaseline.current[sessionId] = saved.drafts?.[sessionId] || [];
+      });
+      const reconciled = { ...draftBag.drafts };
+      let changed = false;
+      dirty.forEach((sessionId) => {
+        const nextLines = saved.drafts?.[sessionId] || [];
+        if (JSON.stringify(reconciled[sessionId] || []) !== JSON.stringify(nextLines)) {
+          changed = true;
+          if (nextLines.length) reconciled[sessionId] = nextLines;
+          else delete reconciled[sessionId];
+        }
+      });
+      if (changed) {
+        skipDraftPersist.current = true;
+        setDraftBag({ scope: draftScope, drafts: reconciled });
+      }
     }
   }, [localStore, draftBag, restaurant.state.sessions, draftBranchId, draftUserId, draftScope]);
 
@@ -642,8 +685,16 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     });
   }
 
+  function rememberTombstone(sessionId, localId) {
+    if (!sessionId || !localId) return;
+    const current = draftTombstones.current[sessionId] || new Set();
+    current.add(localId);
+    draftTombstones.current[sessionId] = current;
+  }
+
   function removeStaged(localId) {
     if (!session) return;
+    rememberTombstone(session.id, localId);
     setDrafts((prev) => ({
       ...prev,
       [session.id]: (prev[session.id] || []).filter((row) => row.localId !== localId),
@@ -698,6 +749,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
         setDrafts((prev) => {
           const remaining = [...(prev[session.id] || [])];
           sentLocal.forEach((localId) => {
+            rememberTombstone(session.id, localId);
             const index = remaining.findIndex((line) => line.localId === localId);
             if (index >= 0) remaining.splice(index, 1);
           });
@@ -726,6 +778,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     if (result.sent?.length) {
       const kitchen = readyToSend.send.filter((line) => resolveStation(line).station === "pass");
       const sentLocal = new Set(kitchen.slice(0, result.sent.length).map((line) => line.localId));
+      sentLocal.forEach((localId) => rememberTombstone(session.id, localId));
       setDrafts((prev) => ({
         ...prev,
         [session.id]: (prev[session.id] || []).filter((line) => !sentLocal.has(line.localId)),

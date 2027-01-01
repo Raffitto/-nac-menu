@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRestaurant, saveServiceSnapshot } from "../model";
 import { menuFromLines } from "./catalogueView";
 import { openTableOrder, readScopedWaiterDrafts, writeScopedWaiterDrafts } from "./posActions";
@@ -306,6 +306,98 @@ test("unsent ticket lines survive a refresh instead of falling back to a zero ch
   expect(screen.getByText(/French Toast/)).toBeInTheDocument();
   expect(screen.getByTestId("pos-total")).toHaveTextContent("63.00 SAR");
   expect(screen.getByTestId("pos-total")).not.toHaveTextContent("0.00 SAR");
+});
+
+function openSharedTable(view) {
+  fireEvent.click(view.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(view.getByRole("button", { name: "Open order" }));
+}
+
+function addToast(container, view) {
+  const sweets = view.queryByRole("button", { name: "Sweets" });
+  if (sweets) fireEvent.click(sweets);
+  fireEvent.click(container.querySelector(".pos-product"));
+  fireEvent.click(view.getByRole("button", { name: "Add to order" }));
+}
+
+test("a stale waiter tab cannot resurrect a removed line when it adds another", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const tab1 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStageIn(within(tab1.container), "Rana", "12");
+  const tab2 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:01:00")} />,
+  );
+  const tab1View = within(tab1.container);
+  const tab2View = within(tab2.container);
+  openSharedTable(tab2View);
+  fireEvent.click(tab1View.getByRole("button", { name: "Remove French Toast" }));
+  const sessionId = tab1View.getByTestId("waiter-pos").getAttribute("data-session");
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId] || []).toHaveLength(0);
+  addToast(tab2.container, tab2View);
+  const saved = readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId] || [];
+  expect(saved).toHaveLength(1);
+  expect(saved.map((line) => line.localId)).not.toContain(
+    JSON.parse(storage.getItem("nac-waiter-pos-drafts:v2")).records
+      .flatMap((row) => row.tombstones || [])
+      .map((row) => row.localId)[0],
+  );
+});
+
+test("a delayed storage event still leaves only the line the stale tab added", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const tab1 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStageIn(within(tab1.container), "Rana", "12");
+  const tab2 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:01:00")} />,
+  );
+  const tab1View = within(tab1.container);
+  const tab2View = within(tab2.container);
+  openSharedTable(tab2View);
+  fireEvent.click(tab1View.getByRole("button", { name: "Remove French Toast" }));
+  addToast(tab2.container, tab2View);
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "nac-waiter-pos-drafts:v2" }));
+  });
+  const sessionId = tab2View.getByTestId("waiter-pos").getAttribute("data-session");
+  const saved = readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[sessionId] || [];
+  expect(saved).toHaveLength(1);
+});
+
+test("a malformed persisted draft name never reaches the ticket", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const restaurant = createRestaurant({ branchId: "khobar", menu: menuFromLines(lines) });
+  const opened = openTableOrder(restaurant, {
+    tableId: "khobar:12",
+    partySize: 2,
+    guestName: "Rana",
+    now: new Date("2026-11-08T10:00:00"),
+  });
+  saveServiceSnapshot(storage, restaurant);
+  storage.setItem("nac-waiter-pos-drafts:v2", JSON.stringify({
+    v: 2,
+    records: [{
+      branchId: "khobar",
+      userId: "waiter.khobar@nac.test",
+      tableId: "khobar:12",
+      sessionId: opened.session.id,
+      savedAt: Date.now(),
+      lines: [{ localId: "bad-1", itemId: "toast", name: { invalid: true }, quantity: 1, price: 59 }],
+    }],
+  }));
+  render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:05:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Open order" }));
+  expect(screen.queryByText(/Not sent/)).not.toBeInTheDocument();
+  expect(screen.getByTestId("waiter-pos")).toBeInTheDocument();
 });
 
 test("sending a check with a held item keeps the hold wording", () => {
