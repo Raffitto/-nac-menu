@@ -39,6 +39,7 @@ import {
   placeTables,
   posMoney,
   readMap,
+  readScopedWaiterDraftRecords,
   rememberCourses,
   rememberSeating,
   seatCaption,
@@ -47,6 +48,8 @@ import {
   selectionError,
   stagedPrice,
   stationLabel,
+  restoreWaiterDrafts,
+  writeScopedWaiterDrafts,
   orderLineSummary,
   unitPriceOf,
   tableTone,
@@ -136,7 +139,7 @@ function Backdrop({ label, children, onClose }) {
   );
 }
 
-export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null }) {
+export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null, branchId = "khobar", staffId = null }) {
   const catalogueLines = useMemo(() => lines || khobarCatalogueLines(), [lines]);
   const draftSeq = useRef(1);
   const sending = useRef(false);
@@ -151,11 +154,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     const active = resolveStorage(storage, "local");
     let loaded = null;
     try {
-      loaded = active ? loadServiceSnapshot(active, "khobar", { menu }) : null;
+      loaded = active ? loadServiceSnapshot(active, branchId, { menu }) : null;
     } catch {
       loaded = null;
     }
-    return loaded?.ok ? loaded.restaurant : openSimulatedService("khobar", { menu }).restaurant;
+    return loaded?.ok ? loaded.restaurant : openSimulatedService(branchId, { menu }).restaurant;
   });
   const [frame, setFrame] = useState(0);
   const [view, setView] = useState("tables");
@@ -165,7 +168,31 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [pickedId, setPickedId] = useState(null);
   const [activeTableId, setActiveTableId] = useState(null);
   const [keypad, setKeypad] = useState(null);
-  const [drafts, setDrafts] = useState({});
+  const draftUserId = staffId || devSession?.email || ((databaseMode && hostedAuth) ? "" : "waiter-terminal");
+  const draftBranchId = restaurant.state.branchId || branchId;
+  const draftScope = draftUserId ? `${draftBranchId}|${draftUserId}` : "";
+  const [draftBag, setDraftBag] = useState(() => {
+    const userId = staffId || ((databaseMode && usesHostedRestaurantAuth()) ? "" : "waiter-terminal");
+    const scope = userId ? `${restaurant.state.branchId || branchId}|${userId}` : "";
+    if (!scope) return { scope: "", drafts: {} };
+    return {
+      scope,
+      drafts: restoreWaiterDrafts({
+        state: restaurant.state,
+        branchId: restaurant.state.branchId || branchId,
+        userId,
+        records: readScopedWaiterDraftRecords(resolveStorage(storage, "local")),
+      }),
+    };
+  });
+  const drafts = draftBag.scope === draftScope ? draftBag.drafts : {};
+  const setDrafts = (updater) => {
+    setDraftBag((prev) => {
+      const current = prev.scope === draftScope ? prev.drafts : {};
+      const next = typeof updater === "function" ? updater(current) : updater;
+      return { scope: draftScope, drafts: next && typeof next === "object" ? next : {} };
+    });
+  };
   const [selectedKey, setSelectedKey] = useState(null);
   const [activeCourse, setActiveCourse] = useState(COURSES[0]);
   const [showCourses, setShowCourses] = useState(false);
@@ -212,6 +239,55 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     saveServiceSnapshot(localStore, restaurant);
     return undefined;
   }, [databaseMode, localStore, restaurant, frame]);
+
+  useEffect(() => {
+    if (!draftScope) {
+      setDraftBag({ scope: "", drafts: {} });
+      return;
+    }
+    setDraftBag((prev) => {
+      if (prev.scope !== draftScope) {
+        return {
+          scope: draftScope,
+          drafts: restoreWaiterDrafts({
+            state: restaurant.state,
+            branchId: draftBranchId,
+            userId: draftUserId,
+            records: readScopedWaiterDraftRecords(localStore),
+          }),
+        };
+      }
+      const records = Object.entries(prev.drafts).map(([sessionId, lines]) => {
+        const session = (restaurant.state.sessions || []).find((row) => row.id === sessionId);
+        return {
+          branchId: draftBranchId,
+          userId: draftUserId,
+          tableId: session?.tableId || "",
+          sessionId,
+          lines,
+        };
+      });
+      return {
+        scope: draftScope,
+        drafts: restoreWaiterDrafts({
+          state: restaurant.state,
+          branchId: draftBranchId,
+          userId: draftUserId,
+          records,
+        }),
+      };
+    });
+  }, [localStore, restaurant.state, draftBranchId, draftUserId, draftScope]);
+
+  useEffect(() => {
+    if (!draftScope || draftBag.scope !== draftScope) return;
+    writeScopedWaiterDrafts(localStore, {
+      branchId: draftBranchId,
+      userId: draftUserId,
+      drafts: draftBag.drafts,
+      sessions: restaurant.state.sessions,
+    });
+  }, [localStore, draftBag, restaurant.state.sessions, draftBranchId, draftUserId, draftScope]);
 
   useEffect(() => {
     if (!databaseMode || (!hostedAuth && !devToken())) return undefined;
@@ -1077,7 +1153,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                   <b>Table {check.seat.label}</b>
                   <small>{guestName(state, check.session.guestId)} · {kitchenLabel(check.ticket)}</small>
                 </span>
-                <span>{posMoney(checkTotal(check.order?.items, []))}</span>
+                <span>{posMoney(checkTotal(check.order?.items, drafts[check.session.id] || []))}</span>
               </button>
             ))}
           </section>
@@ -1095,11 +1171,12 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                     {guestName(state, check.session.guestId)}
                     {" · "}
                     {check.order?.items.length || 0} sent
+                    {(drafts[check.session.id] || []).length ? ` · ${(drafts[check.session.id] || []).length} not sent` : ""}
                     {" · "}
                     {kitchenLabel(check.ticket)}
                   </small>
                 </span>
-                <span>{posMoney(checkTotal(check.order?.items, []))}</span>
+                <span>{posMoney(checkTotal(check.order?.items, drafts[check.session.id] || []))}</span>
               </button>
             ))}
           </section>

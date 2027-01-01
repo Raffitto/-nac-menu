@@ -1,4 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { createRestaurant, saveServiceSnapshot } from "../model";
+import { menuFromLines } from "./catalogueView";
+import { openTableOrder, readScopedWaiterDrafts, writeScopedWaiterDrafts } from "./posActions";
 import WaiterPos from "./WaiterPos";
 
 const lines = [{
@@ -100,4 +103,160 @@ test("a waiter seats a table, sends a noted item, and reopens the same order aft
   expect(again).toHaveAttribute("data-sessions", "1");
   expect(screen.getByText("Cut in half")).toBeInTheDocument();
   expect(screen.getByTestId("pos-total")).toHaveTextContent("63.00 SAR");
+});
+
+function seatAndStage(guest, tableName) {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`Table ${tableName},`) }));
+  fireEvent.click(screen.getByRole("button", { name: "Start order" }));
+  fireEvent.click(screen.getByRole("button", { name: "2" }));
+  fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: guest } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  const sweets = screen.queryByRole("button", { name: "Sweets" });
+  if (sweets) fireEvent.click(sweets);
+  fireEvent.click(screen.getByRole("button", { name: /French Toast/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Extra honey/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to order" }));
+}
+
+test("unsent drafts stay on their own table and waiter after refresh", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const view = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStage("Rana", "12");
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Tables" }));
+  seatAndStage("Omar", "14");
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  view.unmount();
+
+  render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:05:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("1 not sent");
+  expect(screen.getByRole("button", { name: /Table 14/ })).toHaveTextContent("1 not sent");
+  fireEvent.click(screen.getByRole("button", { name: /Table 12/ }));
+  expect(screen.getByText("Rana")).toBeInTheDocument();
+  expect(screen.getByTestId("pos-total")).toHaveTextContent("63.00 SAR");
+  fireEvent.click(screen.getByRole("button", { name: "Tables" }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 14,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Open order" }));
+  expect(screen.getByText("Omar")).toBeInTheDocument();
+  expect(screen.getAllByText(/French Toast/).length).toBeGreaterThan(0);
+});
+
+test("rerendering the same waiter terminal with a new staffId does not leak or wipe drafts", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const view = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStage("Rana", "12");
+  const firstSession = screen.getByTestId("waiter-pos").getAttribute("data-session");
+  writeScopedWaiterDrafts(storage, {
+    branchId: "khobar",
+    userId: "floor.khobar@nac.test",
+    drafts: { [firstSession]: [{ localId: "floor-draft", itemId: "toast", name: "French Toast", quantity: 2, price: 118, modifiers: [] }] },
+    sessions: [{ id: firstSession, tableId: "khobar:12", branchId: "khobar", status: "open" }],
+  });
+
+  view.rerender(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="floor.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("1 not sent");
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("118.00 SAR");
+  expect(screen.getByRole("button", { name: /Table 12/ })).not.toHaveTextContent("63.00 SAR");
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[firstSession]).toHaveLength(1);
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "floor.khobar@nac.test" })[firstSession][0].quantity).toBe(2);
+});
+
+test("another waiter on the same device does not see the first waiter's unsent lines", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const view = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStage("Rana", "12");
+  view.unmount();
+
+  render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="floor.khobar@nac.test" now={Date.parse("2026-11-08T10:05:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  expect(screen.getByRole("button", { name: /Table 12/ })).not.toHaveTextContent("not sent");
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("0.00 SAR");
+});
+
+test("restoring a closed paid check does not reopen the table or change the served order", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const restaurant = createRestaurant({ branchId: "khobar", menu: menuFromLines(lines) });
+  const opened = openTableOrder(restaurant, {
+    tableId: "khobar:12",
+    partySize: 2,
+    guestName: "Rana",
+    now: new Date("2026-11-08T10:00:00"),
+  });
+  restaurant.addItem(opened.session.id, { itemId: "toast", quantity: 1, modifierIds: ["honey"] });
+  restaurant.setKitchenStatus(opened.order.id, "accepted");
+  restaurant.setKitchenStatus(opened.order.id, "preparing");
+  restaurant.setKitchenStatus(opened.order.id, "ready");
+  restaurant.markServed(opened.order.id);
+  restaurant.openBill(opened.session.id);
+  restaurant.pay(opened.session.id, { amount: restaurant.state.bills[0].total });
+  restaurant.closeTable(opened.session.id);
+  saveServiceSnapshot(storage, restaurant);
+  writeScopedWaiterDrafts(storage, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { [opened.session.id]: [{ localId: "draft-1", itemId: "toast", name: "French Toast", quantity: 1, price: 63 }] },
+    sessions: [{ id: opened.session.id, tableId: "khobar:12", branchId: "khobar", status: "closed" }],
+  });
+
+  render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T11:00:00")} />,
+  );
+  const table = screen.getByRole("button", { name: /Table 12,/ });
+  expect(table).toHaveAccessibleName(/Free/);
+  expect(screen.getByTestId("waiter-pos")).toHaveAttribute("data-sessions", "0");
+  fireEvent.click(table);
+  expect(screen.getByRole("button", { name: "Start order" })).toBeInTheDocument();
+  expect(screen.queryByText(/Not sent/)).not.toBeInTheDocument();
+  expect(screen.queryByTestId("pos-total")).not.toBeInTheDocument();
+});
+
+test("unsent ticket lines survive a refresh instead of falling back to a zero check", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const view = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Start order" }));
+  fireEvent.click(screen.getByRole("button", { name: "2" }));
+  fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Rana" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sweets" }));
+  fireEvent.click(screen.getByRole("button", { name: /French Toast/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Extra honey/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to order" }));
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  view.unmount();
+
+  render(<WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} now={Date.parse("2026-11-08T10:05:00")} />);
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("63.00 SAR");
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("1 not sent");
+  expect(screen.getByRole("button", { name: /Table 12/ })).not.toHaveTextContent("0.00 SAR");
+  fireEvent.click(screen.getByRole("button", { name: "Tables" }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Open order" }));
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  expect(screen.getByText(/French Toast/)).toBeInTheDocument();
+  expect(screen.getByTestId("pos-total")).toHaveTextContent("63.00 SAR");
+  expect(screen.getByTestId("pos-total")).not.toHaveTextContent("0.00 SAR");
 });

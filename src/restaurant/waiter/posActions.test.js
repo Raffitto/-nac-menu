@@ -13,6 +13,10 @@ import {
   selectionError,
   sendStagedItems,
   sendToStation,
+  DRAFT_KEY,
+  readScopedWaiterDrafts,
+  writeScopedWaiterDrafts,
+  restoreWaiterDrafts,
 } from "./posActions";
 
 const menu = [
@@ -195,6 +199,120 @@ test("a persisted eggs line shows one unit price and does not repeat modifiers i
   expect(summary.addons.map((row) => row.name)).toEqual(["Beef Bacon"]);
   expect(summary.addons[0].amount).toBe(19);
   expect(summary.instructions).toBe("No salt");
+});
+
+function memory() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: (key) => map.delete(key),
+  };
+}
+
+const toastDraft = [{ localId: "draft-1", itemId: "toast", name: "French Toast", quantity: 1, price: 59 }];
+
+test("unsent drafts stay on their table, branch, and waiter", () => {
+  const store = memory();
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": toastDraft },
+    sessions: [{ id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" }],
+  });
+
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" })).toEqual({
+    "session-1": toastDraft,
+  });
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "floor.khobar@nac.test" })).toEqual({});
+  expect(readScopedWaiterDrafts(store, { branchId: "riyadh", userId: "waiter.khobar@nac.test" })).toEqual({});
+
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "floor.khobar@nac.test",
+    drafts: { "session-2": [{ localId: "draft-2", itemId: "toast", name: "French Toast", quantity: 2, price: 118 }] },
+    sessions: [{ id: "session-2", tableId: "khobar:14", branchId: "khobar", status: "open" }],
+  });
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" })["session-1"]).toEqual(toastDraft);
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "floor.khobar@nac.test" })["session-2"][0].quantity).toBe(2);
+});
+
+test("legacy unscoped drafts are not restored onto a new check", () => {
+  const store = memory();
+  store.setItem(DRAFT_KEY, JSON.stringify({ "session-1": toastDraft }));
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" })).toEqual({});
+});
+
+test("restoring drafts never recreates or changes a served, closed, or paid order", () => {
+  const restaurant = createRestaurant({ branchId: "khobar", menu });
+  const opened = openTableOrder(restaurant, {
+    tableId: "khobar:12",
+    partySize: 2,
+    guestName: "Rana",
+    now: new Date("2026-11-08T10:00:00"),
+  });
+  restaurant.addItem(opened.session.id, { itemId: "toast", quantity: 1 });
+  restaurant.setKitchenStatus(opened.order.id, "accepted");
+  restaurant.setKitchenStatus(opened.order.id, "preparing");
+  restaurant.setKitchenStatus(opened.order.id, "ready");
+  restaurant.markServed(opened.order.id);
+  restaurant.openBill(opened.session.id);
+  restaurant.pay(opened.session.id, { amount: restaurant.state.bills[0].total });
+  restaurant.closeTable(opened.session.id);
+
+  const before = JSON.stringify({
+    sessions: restaurant.state.sessions,
+    orders: restaurant.state.orders,
+    bills: restaurant.state.bills,
+    tables: restaurant.state.tables.map((row) => ({ id: row.id, status: row.status, sessionId: row.sessionId })),
+  });
+  const restored = restoreWaiterDrafts({
+    stored: {
+      [opened.session.id]: toastDraft,
+    },
+    state: restaurant.state,
+    branchId: "khobar",
+    records: [{
+      branchId: "khobar",
+      userId: "waiter.khobar@nac.test",
+      tableId: "khobar:12",
+      sessionId: opened.session.id,
+      lines: toastDraft,
+    }],
+    userId: "waiter.khobar@nac.test",
+  });
+  expect(restored).toEqual({});
+  expect(JSON.stringify({
+    sessions: restaurant.state.sessions,
+    orders: restaurant.state.orders,
+    bills: restaurant.state.bills,
+    tables: restaurant.state.tables.map((row) => ({ id: row.id, status: row.status, sessionId: row.sessionId })),
+  })).toBe(before);
+  expect(restaurant.state.tables.find((row) => row.id === "khobar:12").status).toBe("open");
+  expect(restaurant.state.orders[0].items).toHaveLength(1);
+  expect(restaurant.state.orders[0].items[0].status).toBe("served");
+});
+
+test("a reused session id on another table does not inherit the previous draft", () => {
+  const restored = restoreWaiterDrafts({
+    state: {
+      branchId: "khobar",
+      sessions: [{ id: "session-1", tableId: "khobar:14", branchId: "khobar", status: "open" }],
+      orders: [{ id: "order-1", sessionId: "session-1", status: "open", items: [] }],
+      tickets: [{ id: "ticket:order-1", orderId: "order-1", status: "queued" }],
+      bills: [],
+    },
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    records: [{
+      branchId: "khobar",
+      userId: "waiter.khobar@nac.test",
+      tableId: "khobar:12",
+      sessionId: "session-1",
+      lines: toastDraft,
+    }],
+  });
+  expect(restored).toEqual({});
 });
 
 test("Khobar capacity stays unverified until a manager records it", () => {

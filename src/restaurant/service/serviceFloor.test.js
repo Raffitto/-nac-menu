@@ -61,6 +61,28 @@ test("every Khobar table is on one of the five sections", () => {
   expect([...seen].sort()).toEqual([...ids].sort());
 });
 
+test("mobile reception table list selects a table with a 44px target", () => {
+  render(
+    <HostWorkspace
+      restaurant={{ state }}
+      dispatch={() => ({ ok: true })}
+      report={() => {}}
+      screen={{ waitlist: [], walkCards: {} }}
+      setScreen={() => {}}
+      currentTime={Date.parse("2026-12-16T16:00:00+03:00")}
+      onRole={() => {}}
+      layoutDoc={layoutDoc}
+      role="host"
+      intelligence={() => Promise.resolve({ ok: true, available: false })}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Tables" }));
+  const choice = screen.getByRole("button", { name: "Table 12 Free" });
+  expect(choice.className).toContain("desk-table-choice");
+  fireEvent.click(choice);
+  expect(screen.getByRole("tab", { name: "Floor plan" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("reception, waiter, and cashier render the same floor", () => {
   const { unmount: unmountHost } = render(
     <HostWorkspace
