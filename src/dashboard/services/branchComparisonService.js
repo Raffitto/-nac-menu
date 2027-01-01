@@ -23,16 +23,23 @@ export async function fetchBranchCommercialComparison({ profile, days = 7 } = {}
     return { status: "unavailable", rows: [], reason: "Multi-branch comparison requires a permitted network role." };
   }
 
-  const snapshots = {};
-  await Promise.all(
-    branchIds.map(async (branchId) => {
-      snapshots[branchId] = await fetchLiveCommercialSnapshot({ branchId, days });
-    }),
+  // A branch-level outage must not erase a successful, permitted sibling.
+  const results = await Promise.allSettled(
+    branchIds.map((branchId) => fetchLiveCommercialSnapshot({ branchId, days })),
   );
+  const snapshots = Object.fromEntries(branchIds.map((id, index) => [
+    id,
+    results[index].status === "fulfilled" ? results[index].value : null,
+  ]));
+  const rows = branchComparisonRows(snapshots);
+  const available = rows.filter((row) => row.status === "live" && row.netSales != null).length;
+  const status = available === rows.length ? "live" : (available ? "partial" : "unavailable");
 
   return {
-    status: "live",
-    rows: branchComparisonRows(snapshots),
-    reason: null,
+    status,
+    rows,
+    reason: status === "live" ? null : status === "partial"
+      ? "Some permitted branch sales are unavailable; verified branches are shown."
+      : "No permitted branch sales could be verified. This is not zero sales.",
   };
 }

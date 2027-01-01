@@ -14,102 +14,111 @@ import { useRbac } from "../context/RbacContext";
 import { allowedBranchIds } from "../config/rbac";
 import { canFetchCrossBranchComparison, filterRowsByRbacProfile, resolveRbacQueryBranch } from "../../lib/rbacQueryScope";
 import "../styles/platform-os.css";
-import { useGooglePlaceMetrics } from "../hooks/useGooglePlaceMetrics";
+import useBranchReputation from "../hooks/useBranchReputation";
 import GoogleReputationBadge from "../components/GoogleReputationBadge";
-import { fetchBranchCommercialComparison } from "../services/branchComparisonService";
+import { comparisonBranchIds, fetchBranchCommercialComparison } from "../services/branchComparisonService";
 import { BranchComparisonChart } from "../components/charts/EnterpriseCharts";
 import { UNAVAILABLE_LABEL, formatSarMetric, formatCountMetric } from "../services/liveCommercialDataService";
+import { queryDeadline } from "../services/queryDeadline";
 import "../theme/enterpriseDesignSystem.css";
 
 export default function BranchesView() {
   const filters = usePlatformFiltersOptional();
   const rbac = useRbac();
-  const [rows, setRows] = useState([]);
-  const [menuByBranch, setMenuByBranch] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState("loading");
-  const [loadError, setLoadError] = useState(null);
-  const { loading: googleLoading, byBranch: googleByBranch } = useGooglePlaceMetrics(null);
-  const [commercialComparison, setCommercialComparison] = useState(null);
+  const profileReady = Boolean(rbac.profile?.authenticated && !rbac.profile?.assignmentPending);
+  const permittedIds = profileReady ? allowedBranchIds(rbac.profile) : [];
+  const { byBranch: googleByBranch, loadingByBranch: googleLoadingByBranch } = useBranchReputation(permittedIds);
+  const commercialIds = profileReady ? comparisonBranchIds(rbac.profile) : [];
+  const accountScope = [rbac.profile?.email || "", rbac.profile?.role || "", permittedIds.join(",")].join("|");
+  const commercialScopeKey = accountScope + "|" + commercialIds.join(",");
+  const [commercialState, setCommercialState] = useState({ key: null, result: null });
+  const commercialComparison = commercialState.key === commercialScopeKey ? commercialState.result : null;
+
+  const selectedRange = filters?.selectedRange || "today";
+  const activityScopeKey = accountScope + "|" + selectedRange;
+  const [activityState, setActivityState] = useState({ key: null });
+  const scopedActivity = activityState.key === activityScopeKey ? activityState : {};
+  const rows = scopedActivity.rows || [];
+  const menuByBranch = scopedActivity.menuByBranch || {};
+  const reviewStatus = scopedActivity.reviewStatus || "loading";
+  const menuStatus = scopedActivity.menuStatus || "loading";
+  const loading = reviewStatus === "loading" || menuStatus === "loading";
 
   useEffect(() => {
     let cancelled = false;
-    fetchBranchCommercialComparison({ profile: rbac.profile, days: 7 }).then((result) => {
-      if (!cancelled) setCommercialComparison(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [rbac.profile]);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured() || !supabase) {
-      setLoading(false);
-      setLoadStatus("unavailable");
-      setLoadError("Supabase not configured");
-      return;
+    if (!profileReady) {
+      setCommercialState({ key: commercialScopeKey, result: { rows: [], reason: "Sign in to view permitted commercial data." } });
+      return undefined;
     }
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setLoadError(null);
-      setLoadStatus("loading");
-      try {
-        const hours = rangeToHours(filters?.selectedRange || "today");
-        const branchFilter = resolveRbacQueryBranch(rbac.profile, null);
-        const [reviewSummary, branchCmp] = await Promise.all([
-          fetchReviewEventsSummary(supabase, { branch: branchFilter, hours }),
-          canFetchCrossBranchComparison(rbac.profile)
-            ? fetchBranchComparisonSafe(supabase, hours)
-            : Promise.resolve({ data: [] }),
-        ]);
-
-        const menuStats = {};
-        (branchCmp.data || []).forEach((row) => {
-          const b = normalizeBranchId(row.branch_id);
-          if (!b) return;
-          menuStats[b] = {
-            sessions: Number(row.sessions) || 0,
-            events: Number(row.impressions) + Number(row.opens) || 0,
-          };
+    setCommercialState({ key: commercialScopeKey, result: null });
+    fetchBranchCommercialComparison({ profile: rbac.profile, days: 7 }).then(
+      (result) => {
+        if (!cancelled) setCommercialState({ key: commercialScopeKey, result });
+      },
+      () => {
+        if (!cancelled) setCommercialState({
+          key: commercialScopeKey,
+          result: { rows: [], reason: "Commercial comparison unavailable — retry." },
         });
-
-        if (!cancelled) {
-          setRows(filterRowsByRbacProfile(rbac.profile, branchComparisonFromReviewSummary(reviewSummary)));
-          setMenuByBranch(
-            filterRowsByRbacProfile(
-              rbac.profile,
-              Object.entries(menuStats).map(([branch_id, stats]) => ({ branch_id, ...stats })),
-            ).reduce((acc, row) => {
-              acc[row.branch_id] = { sessions: row.sessions, events: row.events };
-              return acc;
-            }, {}),
-          );
-          if (branchCmp.partial) {
-            setLoadStatus("stale");
-            setLoadError(branchCmp.note || "Branch comparison returned partial data.");
-          } else {
-            setLoadStatus("success");
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          // Failure ≠ empty network — keep prior paint if any; mark unavailable.
-          setLoadStatus("unavailable");
-          setLoadError(err?.message || "Branch comparison failed — not a verified zero.");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [filters?.selectedRange, rbac.profile]);
+  }, [rbac.profile, commercialScopeKey, profileReady]);
 
-  const visibleBranches = BRANCH_OPTIONS.filter(
-    (b) => allowedBranchIds(rbac.profile).includes(b.id),
-  );
+  useEffect(() => {
+    let cancelled = false;
+    if (!profileReady || !isSupabaseConfigured() || !supabase) {
+      setActivityState({ key: activityScopeKey, reviewStatus: "unavailable", menuStatus: "unavailable" });
+      return undefined;
+    }
+    setActivityState({ key: activityScopeKey, rows: [], menuByBranch: {}, reviewStatus: "loading", menuStatus: "loading" });
+    const publish = (patch) => {
+      if (!cancelled) setActivityState((previous) => previous.key === activityScopeKey ? { ...previous, ...patch } : previous);
+    };
+    const hours = rangeToHours(selectedRange);
+    const branchFilter = resolveRbacQueryBranch(rbac.profile, null);
+    // The two sources are independent. A timeout (including a Today-only
+    // fallback for a broader period) must not erase or mislabel the other.
+    queryDeadline(() => fetchReviewEventsSummary(supabase, { branch: branchFilter, hours }), 12000).then((summary) => {
+      if (!summary || summary._partial) {
+        publish({ rows: [], reviewStatus: "unavailable" });
+        return;
+      }
+      publish({
+        rows: filterRowsByRbacProfile(rbac.profile, branchComparisonFromReviewSummary(summary)),
+        reviewStatus: "success",
+      });
+    }).catch(() => publish({ rows: [], reviewStatus: "unavailable" }));
+
+    if (!canFetchCrossBranchComparison(rbac.profile)) {
+      publish({ menuByBranch: {}, menuStatus: "unavailable" });
+    } else {
+      queryDeadline(() => fetchBranchComparisonSafe(supabase, hours), 10000).then((branchCmp) => {
+        if (!branchCmp || branchCmp.partial) {
+          publish({ menuByBranch: {}, menuStatus: "unavailable" });
+          return;
+        }
+        const permittedRows = filterRowsByRbacProfile(rbac.profile, branchCmp.data || []);
+        const menu = Object.fromEntries(permittedRows.flatMap((row) => {
+          const id = normalizeBranchId(row.branch_id);
+          if (!id) return [];
+          const sessions = row.sessions == null ? null : Number(row.sessions);
+          const impressions = row.impressions == null ? null : Number(row.impressions);
+          const opens = row.opens == null ? null : Number(row.opens);
+          return [[id, {
+            sessions: Number.isFinite(sessions) ? sessions : null,
+            events: Number.isFinite(impressions) && Number.isFinite(opens) ? impressions + opens : null,
+          }]];
+        }));
+        publish({ menuByBranch: menu, menuStatus: "success" });
+      }).catch(() => publish({ menuByBranch: {}, menuStatus: "unavailable" }));
+    }
+    return () => { cancelled = true; };
+  }, [rbac.profile, selectedRange, activityScopeKey, profileReady]);
+
+  const visibleBranches = BRANCH_OPTIONS.filter((b) => permittedIds.includes(b.id));
 
   const leader = [...rows].sort((a, b) => b.qr_scans - a.qr_scans)[0]?.branch_id;
 
@@ -126,6 +135,7 @@ export default function BranchesView() {
         <h2 className="nac-ent-title">Completed-order Ex-VAT by permitted branch</h2>
         {commercialComparison?.rows?.length ? (
           <>
+            {commercialComparison.reason && <p className="nac-ent-muted">{commercialComparison.reason}</p>}
             <BranchComparisonChart rows={commercialComparison.rows} />
             <div className="nac-ent-coverage-grid">
               {commercialComparison.rows.map((row) => (
@@ -139,34 +149,23 @@ export default function BranchesView() {
             </div>
           </>
         ) : (
-          <p className="nac-ent-muted">{commercialComparison?.reason || "Multi-branch comparison is unavailable for this role."}</p>
+          <p className="nac-ent-muted">{commercialComparison?.reason || (commercialIds.length >= 2 ? "Loading commercial comparison…" : "Multi-branch comparison is unavailable for this role.")}</p>
         )}
       </section>
 
-      {loadError ? (
-        <p className="nac-empty-state" role="alert" style={{ marginBottom: "1rem" }}>
-          {loadStatus === "unavailable"
-            ? loadError
-            : loadError}
-        </p>
-      ) : null}
-
-      {loading ? (
-        <div className="nac-branch-battle-grid">
-          {visibleBranches.map((b) => (
-            <div key={b.id} className="nac-bi-skeleton" style={{ height: 160, borderRadius: 18 }} />
-          ))}
-        </div>
-      ) : loadStatus === "unavailable" && rows.length === 0 ? (
-        <p className="nac-empty-state">Branch metrics unavailable — retry. This is not a verified zero network.</p>
-      ) : (
-        <div className="nac-branch-battle-grid">
+      {loading && <p className="nac-ent-muted" role="status">Loading review and menu activity…</p>}
+      {reviewStatus === "unavailable" && (
+        <p className="nac-ent-muted">Review activity unavailable for the selected period — retry.</p>
+      )}
+      {menuStatus === "unavailable" && (
+        <p className="nac-ent-muted">Menu activity unavailable for the selected period.</p>
+      )}
+      <div className="nac-branch-battle-grid">
           {visibleBranches.map((b, i) => {
             const id = b.id;
             const rev = rows.find((r) => r.branch_id === id) || {};
             const menu = menuByBranch[id] || {};
-            const isLeader = id === leader && rev.qr_scans > 0;
-            const showZeros = loadStatus === "success" || loadStatus === "stale";
+            const isLeader = reviewStatus === "success" && id === leader && rev.qr_scans > 0;
             return (
               <motion.div
                 key={id}
@@ -183,24 +182,29 @@ export default function BranchesView() {
                 <div className="nac-branch-google-rep">
                   <GoogleReputationBadge
                     metrics={googleByBranch[id]}
-                    loading={googleLoading}
+                    loading={Boolean(googleLoadingByBranch[id] && googleByBranch[id]?.rating == null)}
                     compact
                   />
+                  {googleByBranch[id]?.fromSnapshot && (
+                    <p className="nac-ent-muted" style={{ margin: "0.25rem 0", fontSize: "0.72rem" }}>
+                      Stored Google snapshot · {googleByBranch[id].lastUpdated}
+                    </p>
+                  )}
                 </div>
                 <p style={{ margin: 0, fontSize: "0.8rem", color: "rgba(249,249,247,0.5)" }}>
-                  {showZeros && menu.sessions != null ? `${menu.sessions} menu sessions · ${menu.events} events` : "—"}
+                  {menuStatus === "success" && menu.sessions != null ? `${menu.sessions} menu sessions · ${menu.events ?? "—"} events` : "—"}
                 </p>
                 <div style={{ marginTop: "1rem", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
                   <div>
                     <p style={{ margin: 0, fontSize: "0.65rem", opacity: 0.5 }}>Review scans</p>
                     <p style={{ margin: 0, fontSize: "1.4rem", fontWeight: 500 }}>
-                      {showZeros && rev.qr_scans != null ? rev.qr_scans : "—"}
+                      {reviewStatus === "success" && rev.qr_scans != null ? rev.qr_scans : "—"}
                     </p>
                   </div>
                   <div>
                     <p style={{ margin: 0, fontSize: "0.65rem", opacity: 0.5 }}>Conversion</p>
                     <p style={{ margin: 0, fontSize: "1.4rem", fontWeight: 500 }}>
-                      {showZeros && rev.conversion_pct != null ? `${rev.conversion_pct}%` : "—"}
+                      {reviewStatus === "success" && rev.conversion_pct != null ? `${rev.conversion_pct}%` : "—"}
                     </p>
                   </div>
                 </div>
@@ -208,7 +212,6 @@ export default function BranchesView() {
             );
           })}
         </div>
-      )}
     </motion.div>
   );
 }
