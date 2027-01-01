@@ -49,4 +49,3 @@ test("session lookup failure does not join an earlier authenticated request",asy
   expect(await next).toEqual({count:2});
   expect(await old).toEqual({count:1});
 });
-

@@ -118,4 +118,3 @@ test("scope cleanup cancels stale timer and unauthorized/skip never fetches or e
   expect(result.current.kpis).toBeNull();
   expect(fetchUnifiedReviewTruth).toHaveBeenCalledTimes(2);
 });
-
