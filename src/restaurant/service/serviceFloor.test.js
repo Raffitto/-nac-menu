@@ -61,6 +61,42 @@ test("every Khobar table is on one of the five sections", () => {
   expect([...seen].sort()).toEqual([...ids].sort());
 });
 
+test("mobile reception table list selects existing active tables without dispatching operations", () => {
+  const dispatch = jest.fn(() => ({ ok: true }));
+  const report = jest.fn();
+  const listState = { ...state, tables: [...state.tables,
+    { id: "khobar:14", label: "14", status: "occupied", active: true },
+    { id: "khobar:15", label: "15", status: "combined", active: true },
+    { id: "khobar:hidden", label: "999", status: "open", active: false }] };
+  render(
+    <HostWorkspace
+      restaurant={{ state: listState }}
+      dispatch={dispatch}
+      report={report}
+      screen={{ waitlist: [], walkCards: {} }}
+      setScreen={() => {}}
+      currentTime={Date.parse("2026-12-16T16:00:00+03:00")}
+      onRole={() => {}}
+      layoutDoc={layoutDoc}
+      role="host"
+      intelligence={() => Promise.resolve({ ok: true, available: false })}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Tables" }));
+  expect(screen.getByRole("button", { name: "Table 14 Occupied" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Table 15 Occupied" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Table 999 Free" })).not.toBeInTheDocument();
+  const choice = screen.getByRole("button", { name: "Table 12 Free" });
+  expect(choice.className).toContain("desk-table-choice");
+  fireEvent.click(choice);
+  expect(screen.getByRole("tab", { name: "Floor plan" })).toHaveAttribute("aria-selected", "true");
+  expect(dispatch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("tab", { name: "Tables" }));
+  fireEvent.click(screen.getByRole("button", { name: "Table 14 Occupied" }));
+  expect(report).toHaveBeenCalledWith(expect.stringContaining("occupied"));
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
 test("reception, waiter, and cashier render the same floor", () => {
   const { unmount: unmountHost } = render(
     <HostWorkspace
