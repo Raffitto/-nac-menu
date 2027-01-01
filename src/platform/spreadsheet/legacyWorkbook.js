@@ -25,9 +25,9 @@ export async function write(workbook) {
   )));
 }
 
-export async function writeFile(workbook, filename) {
+export async function writeFile(workbook, filename, canDownload = () => true) {
   const buffer = await write(workbook);
-  downloadXlsxBuffer(buffer, filename);
+  if (canDownload()) downloadXlsxBuffer(buffer, filename);
   return buffer;
 }
 

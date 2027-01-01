@@ -299,3 +299,16 @@ describe("AskNacAnswerCard cash-up executive brief", () => {
     expect(screen.getByTestId("ask-nac-provenance-freshness")).toHaveTextContent("2026-06-17");
   });
 });
+
+
+describe("Ask NAC returned evidence scope and coverage", () => {
+  test("shows the returned branch rather than the default filter", () => {
+    render(<AskNacAnswerCard response={buildCashUpResponse({branchLabel: "NAC Jeddah", coverageContract: {coverageStatus: "PARTIAL"}})} filters={{branch: "khobar"}} />);
+    expect(screen.getByTestId("ask-nac-provenance-branch")).toHaveTextContent("NAC Jeddah");
+    expect(screen.getByText("Partial Data")).toBeInTheDocument();
+  });
+  test("missing returned branch is not inferred from the default filter", () => {
+    render(<AskNacAnswerCard response={buildCashUpResponse({branchLabel:null, branch:null, dataConfidence:null})} filters={{branch:"khobar"}} />);
+    expect(screen.getByTestId("ask-nac-provenance-branch")).toHaveTextContent("Unavailable");
+  });
+});

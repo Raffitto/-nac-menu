@@ -503,7 +503,7 @@ function AskNacAnswerDetails({ response, isMissing, isError }) {
       ) : null}
 
       <p className="nac-ask-nac-details__verbatim">
-        <span className="nac-ask-nac-details__verbatim-label">Verified answer</span>
+        <span className="nac-ask-nac-details__verbatim-label">Returned answer</span>
         {resolveAskNacDirectAnswer(response)}
       </p>
     </div>
@@ -600,6 +600,7 @@ export default function AskNacAnswerCard({
   const isMissing = response.answerType === ANSWER_TYPES.MISSING_DATA;
   const showExport =
     hasExportableContent(response) && response.answerType !== ANSWER_TYPES.UNKNOWN;
+  const trust = getMobileTrustSummary(response);
 
   return (
     <article
@@ -609,13 +610,9 @@ export default function AskNacAnswerCard({
       <header className="nac-ask-nac-response__header">
         <h3>{response.title}</h3>
         <div className="nac-ask-nac-response__meta">
-          {response.isAiGenerated ? (
-            <span className="nac-ask-nac-badge nac-ask-nac-badge--ai">AI explained</span>
-          ) : response.serverConnected && !response.localFallback ? (
-            <span className="nac-ask-nac-badge nac-ask-nac-badge--verified">Verified deterministic</span>
-          ) : (
-            <span className="nac-ask-nac-badge nac-ask-nac-badge--verified">Verified data</span>
-          )}
+          <span className={`nac-ask-nac-badge nac-ask-nac-badge--${trust.tone === "verified" ? "verified" : trust.tone === "ai" ? "ai" : "local"}`}>
+            {trust.tone === "verified" ? (response.serverConnected && !response.localFallback ? "Verified deterministic" : "Verified data") : trust.label}
+          </span>
           {response.localFallback ? (
             <span className="nac-ask-nac-badge nac-ask-nac-badge--local">Checked here</span>
           ) : null}

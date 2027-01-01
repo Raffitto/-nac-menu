@@ -11,16 +11,18 @@ const ReviewSnapshotPanel = forwardRef(function ReviewSnapshotPanel(
 ) {
   const ownData = useReviewIntelligenceData({ skip: Boolean(prefetched) });
   const data = prefetched || ownData;
-  const kpis = data?.kpis;
+  // A timeout can retain the last summary in the shared hook. Never use that
+  // stale payload to paint the current-period share card.
+  const kpis = data?.partial || data?.loading ? null : data?.kpis;
   const filters = data?.branch != null ? { branch: data.branch, selectedRange: data.selectedRange } : null;
 
   const conv = kpis?.conversion_pct;
   const convAccent = conv == null ? null : conv >= 70 ? "teal" : conv >= 40 ? "gold" : "risk";
 
   const metrics = [
-    { label: REVIEW_METRIC.cardTaps, value: String(kpis?.qr_scans ?? "-") },
-    { label: REVIEW_METRIC.reviewInteractions, value: String(kpis?.reviews_generated ?? "-") },
-    { label: REVIEW_METRIC.googleRedirects, value: String(kpis?.google_redirects ?? "-"), accent: "gold" },
+    { label: REVIEW_METRIC.cardTaps, value: String(kpis?.qr_scans ?? "Unavailable") },
+    { label: REVIEW_METRIC.reviewInteractions, value: String(kpis?.reviews_generated ?? "Unavailable") },
+    { label: REVIEW_METRIC.googleRedirects, value: String(kpis?.google_redirects ?? "Unavailable"), accent: "gold" },
     {
       label: REVIEW_METRIC.tapToGooglePct,
       value: formatVisitPct(conv),
@@ -40,10 +42,10 @@ const ReviewSnapshotPanel = forwardRef(function ReviewSnapshotPanel(
         metrics={metrics}
         highlight={
           kpis
-            ? `${REVIEW_FUNNEL_SUBTITLE}. ${kpis.qr_scans ?? 0} QR visits | ${kpis.reviews_generated ?? 0} review interactions | ${kpis.google_redirects ?? 0} converted visits.`
+            ? `${REVIEW_FUNNEL_SUBTITLE}. ${kpis.qr_scans ?? "Unavailable"} QR visits | ${kpis.reviews_generated ?? "Unavailable"} review interactions | ${kpis.google_redirects ?? "Unavailable"} converted visits.`
             : data?.loading
               ? "Loading review metrics..."
-              : "No review activity in this period yet."
+              : "Review metrics unavailable for the selected period (not zero activity)."
         }
         footer="NAC HOSPITALITY OS"
       />
