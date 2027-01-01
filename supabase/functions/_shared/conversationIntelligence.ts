@@ -265,7 +265,8 @@ export function isSelfContainedComparisonQuestion(
   referenceDate: Date = new Date(),
 ): boolean {
   const resolved = defaultTemporalService.resolveFromQuestion(question, referenceDate);
-  return Boolean(resolved.range?.startDate && resolved.compareRange?.startDate);
+  return Boolean(resolved.range?.startDate && resolved.compareRange?.startDate)
+    || (resolved.expression === "ramadan_yoy" && isSelfContainedManagementQuestion(question));
 }
 
 function classifyFollowUp(question: string, state: ReturnType<typeof createEmptyConversationState> | null) {

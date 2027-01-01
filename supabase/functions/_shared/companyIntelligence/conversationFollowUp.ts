@@ -74,9 +74,16 @@ export function isExplicitComparisonReset(question: string): boolean {
 
 export function isSelfContainedManagementQuestion(question: string): boolean {
   const q = String(question || "").toLowerCase();
-  const months = monthWords(q);
-  if (months.length < 2) return false;
-  return /\b(?:compare|vs|versus|why|lower|higher|better|worse|changed|difference|explain)\b/.test(q);
+  const compares = /\b(?:compare|vs|versus|why|lower|higher|better|worse|changed|difference|explain)\b/.test(q);
+  if (!compares) return false;
+  // An explicit named-event comparison stays a primary question even when
+  // the calendar has not yet been seeded for one of the requested years.
+  if (/\bramadan\b/.test(q)) {
+    const explicitYears = new Set(q.match(/\b20\d{2}\b/g) || []);
+    const relativeYears = /\b(?:last|previous) year\b/.test(q) && /\bthis year\b/.test(q);
+    if (explicitYears.size >= 2 || relativeYears) return true;
+  }
+  return monthWords(q).length >= 2;
 }
 
 export function isComparisonAnalysisFollowUp(question: string): boolean {

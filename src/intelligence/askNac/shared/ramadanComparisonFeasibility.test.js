@@ -238,3 +238,24 @@ describe("Ramadan YoY comparison — event resolution + Business Timeline", () =
     expect(out.answer).not.toMatch(/comparison period is missing/i);
   });
 });
+
+test("unseeded future Ramadan stays explicit; dated historical requests use the requested years", () => {
+  const result = run(`
+    const ref = new Date("2027-01-02T00:00:00Z");
+    const future = mod.defaultTemporalService.resolveFromQuestion("Compare last year's Ramadan sales with this year's Ramadan sales for Khobar", ref);
+    const historical = mod.defaultTemporalService.resolveFromQuestion("Compare Ramadan 2025 and Ramadan 2026 sales for Khobar", ref);
+    const single = mod.defaultTemporalService.resolveFromQuestion("Sales in Ramadan 2025", ref);
+    return { future, historical, single };
+  `);
+  expect(result.future.status).toBe("unresolved");
+  expect(result.future.range).toBeNull();
+  expect(result.future.compareRange.label).toBe("Ramadan 2026");
+  expect(result.historical.range.label).toBe("Ramadan 2026");
+  expect(result.historical.compareRange.label).toBe("Ramadan 2025");
+  expect(result.single.range.label).toBe("Ramadan 2025");
+  expect(result.single.compareRange).toBeNull();
+  const preserved = run(`
+    return mod.isSelfContainedComparisonQuestion(${JSON.stringify(Q)}, new Date("2027-01-02T00:00:00Z"));
+  `, convPath);
+  expect(preserved).toBe(true);
+});

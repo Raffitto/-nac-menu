@@ -87,13 +87,24 @@ function resolveRamadanCompare(question: string, referenceDate: Date): TemporalR
   if (!/\bramadan\b/.test(q)) return null;
 
   const year = referenceDate.getFullYear();
-  const wantsYoY = /\b(last year|previous year|vs|versus|compare|compared|this year|year before)\b/.test(q);
-  if (!wantsYoY && !/\bramadan\b/.test(q)) return null;
-
-  const thisYear = year;
-  const lastYear = year - 1;
-  const current = SEEDED_NAMED_PERIODS[`ramadan:${thisYear}`] || null;
-  const previous = SEEDED_NAMED_PERIODS[`ramadan:${lastYear}`] || null;
+  const explicitYears = [...new Set((q.match(/\b20\d{2}\b/g) || []).map(Number))].sort((a, b) => b - a);
+  const wantsComparison = /\b(vs|versus|compare|compared|difference|year before|year over year|yoy)\b/.test(q)
+    || (/\b(?:last|previous) year\b/.test(q) && /\bthis year\b/.test(q));
+  const requestedYear = explicitYears[0] ?? (/\b(?:last|previous) year\b/.test(q) && !/\bthis year\b/.test(q) ? year - 1 : year);
+  const current = SEEDED_NAMED_PERIODS[`ramadan:${requestedYear}`] || null;
+  if (!wantsComparison) {
+    return {
+      status: current ? "resolved" : "unresolved",
+      expression: `ramadan:${requestedYear}`,
+      range: current,
+      compareRange: null,
+      calendarSystem: "hijri",
+      capability: "calendar.resolve_period",
+      reasons: [current ? "seeded_islamic_calendar" : "hijri_calendar_dataset_incomplete"],
+    };
+  }
+  const previousYear = explicitYears[1] ?? requestedYear - 1;
+  const previous = SEEDED_NAMED_PERIODS[`ramadan:${previousYear}`] || null;
 
   if (!current || !previous) {
     return {
