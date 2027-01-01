@@ -39,6 +39,10 @@ import {
   placeTables,
   posMoney,
   readMap,
+  readScopedWaiterDraftRecords,
+  readScopedWaiterDraftSnapshot,
+  reconcileWaiterSendLines,
+  acceptedWaiterClientKeys,
   rememberCourses,
   rememberSeating,
   seatCaption,
@@ -47,6 +51,9 @@ import {
   selectionError,
   stagedPrice,
   stationLabel,
+  nextWaiterDraftId,
+  restoreWaiterDrafts,
+  writeScopedWaiterDrafts,
   orderLineSummary,
   unitPriceOf,
   tableTone,
@@ -136,9 +143,14 @@ function Backdrop({ label, children, onClose }) {
   );
 }
 
-export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null }) {
+export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null, branchId = "khobar", staffId = null }) {
   const catalogueLines = useMemo(() => lines || khobarCatalogueLines(), [lines]);
-  const draftSeq = useRef(1);
+  const draftSaveFailed = useRef(false);
+  const dirtySessions = useRef(new Set());
+  const skipDraftPersist = useRef(true);
+  const draftBaseline = useRef({});
+  const draftTombstones = useRef({});
+  const unpersistedLines = useRef(new Set());
   const sending = useRef(false);
   const revisionRef = useRef(0);
   const [devSession, setDevSession] = useState(null);
@@ -151,11 +163,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     const active = resolveStorage(storage, "local");
     let loaded = null;
     try {
-      loaded = active ? loadServiceSnapshot(active, "khobar", { menu }) : null;
+      loaded = active ? loadServiceSnapshot(active, branchId, { menu }) : null;
     } catch {
       loaded = null;
     }
-    return loaded?.ok ? loaded.restaurant : openSimulatedService("khobar", { menu }).restaurant;
+    return loaded?.ok ? loaded.restaurant : openSimulatedService(branchId, { menu }).restaurant;
   });
   const [frame, setFrame] = useState(0);
   const [view, setView] = useState("tables");
@@ -165,7 +177,37 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [pickedId, setPickedId] = useState(null);
   const [activeTableId, setActiveTableId] = useState(null);
   const [keypad, setKeypad] = useState(null);
-  const [drafts, setDrafts] = useState({});
+  const draftUserId = staffId || devSession?.email || ((databaseMode && hostedAuth) ? "" : "waiter-terminal");
+  const draftBranchId = restaurant.state.branchId || branchId;
+  const draftScope = draftUserId ? `${draftBranchId}|${draftUserId}` : "";
+  const [draftBag, setDraftBag] = useState(() => {
+    const userId = staffId || ((databaseMode && usesHostedRestaurantAuth()) ? "" : "waiter-terminal");
+    const scope = userId ? `${restaurant.state.branchId || branchId}|${userId}` : "";
+    if (!scope) return { scope: "", drafts: {} };
+    return {
+      scope,
+      drafts: restoreWaiterDrafts({
+        state: restaurant.state,
+        branchId: restaurant.state.branchId || branchId,
+        userId,
+        records: readScopedWaiterDraftRecords(resolveStorage(storage, "local")),
+      }),
+    };
+  });
+  const drafts = draftBag.scope === draftScope ? draftBag.drafts : {};
+  const setDrafts = (updater) => {
+    setDraftBag((prev) => {
+      const current = prev.scope === draftScope ? prev.drafts : {};
+      const next = typeof updater === "function" ? updater(current) : updater;
+      const draftsNext = next && typeof next === "object" ? next : {};
+      new Set([...Object.keys(current), ...Object.keys(draftsNext)]).forEach((sessionId) => {
+        if (JSON.stringify(current[sessionId] || []) !== JSON.stringify(draftsNext[sessionId] || [])) {
+          dirtySessions.current.add(sessionId);
+        }
+      });
+      return { scope: draftScope, drafts: draftsNext };
+    });
+  };
   const [selectedKey, setSelectedKey] = useState(null);
   const [activeCourse, setActiveCourse] = useState(COURSES[0]);
   const [showCourses, setShowCourses] = useState(false);
@@ -212,6 +254,136 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     saveServiceSnapshot(localStore, restaurant);
     return undefined;
   }, [databaseMode, localStore, restaurant, frame]);
+
+  useEffect(() => {
+    if (!draftScope) {
+      setDraftBag({ scope: "", drafts: {} });
+      return;
+    }
+    setDraftBag((prev) => {
+      if (prev.scope !== draftScope) {
+        skipDraftPersist.current = true;
+        const drafts = restoreWaiterDrafts({
+          state: restaurant.state,
+          branchId: draftBranchId,
+          userId: draftUserId,
+          records: readScopedWaiterDraftRecords(localStore),
+        });
+        draftBaseline.current = drafts;
+        return { scope: draftScope, drafts };
+      }
+      const records = Object.entries(prev.drafts).map(([sessionId, lines]) => {
+        const session = (restaurant.state.sessions || []).find((row) => row.id === sessionId);
+        return {
+          branchId: draftBranchId,
+          userId: draftUserId,
+          tableId: session?.tableId || "",
+          sessionId,
+          lines,
+        };
+      });
+      const drafts = restoreWaiterDrafts({
+        state: restaurant.state,
+        branchId: draftBranchId,
+        userId: draftUserId,
+        records,
+      });
+      if (!dirtySessions.current.size) draftBaseline.current = drafts;
+      return { scope: draftScope, drafts };
+    });
+  }, [localStore, restaurant.state, draftBranchId, draftUserId, draftScope]);
+
+  useEffect(() => {
+    if (!draftScope || typeof window === "undefined") return undefined;
+    function onStorage(event) {
+      if (event.key !== "nac-waiter-pos-drafts:v2") return;
+      const records = readScopedWaiterDraftRecords(localStore);
+      const restored = restoreWaiterDrafts({
+        state: restaurant.state,
+        branchId: draftBranchId,
+        userId: draftUserId,
+        records,
+      });
+      setDraftBag((prev) => {
+        const drafts = { ...restored };
+        dirtySessions.current.forEach((sessionId) => {
+          const record = records.find((row) => row.sessionId === sessionId && row.userId === draftUserId && row.branchId === draftBranchId);
+          const merged = writeScopedWaiterDrafts(localStore, {
+            branchId: draftBranchId,
+            userId: draftUserId,
+            drafts: { [sessionId]: prev.drafts[sessionId] || [] },
+            sessions: restaurant.state.sessions,
+            baselines: { [sessionId]: draftBaseline.current[sessionId] || [] },
+            tombstones: { [sessionId]: [...(draftTombstones.current[sessionId] || [])] },
+          });
+          const nextLines = merged?.drafts?.[sessionId] || [];
+          if (nextLines.length) drafts[sessionId] = nextLines;
+          else delete drafts[sessionId];
+          if (record) draftBaseline.current = { ...draftBaseline.current, [sessionId]: nextLines };
+        });
+        draftBaseline.current = { ...drafts, ...draftBaseline.current };
+        Object.keys(drafts).forEach((sessionId) => {
+          if (!dirtySessions.current.has(sessionId)) draftBaseline.current[sessionId] = drafts[sessionId];
+        });
+        return { scope: draftScope, drafts };
+      });
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [localStore, restaurant.state, draftBranchId, draftUserId, draftScope]);
+
+  useEffect(() => {
+    if (!draftScope || draftBag.scope !== draftScope) return;
+    if (skipDraftPersist.current) {
+      skipDraftPersist.current = false;
+      return;
+    }
+    const dirty = [...dirtySessions.current];
+    if (!dirty.length) return;
+    const draftsToWrite = {};
+    dirty.forEach((sessionId) => {
+      draftsToWrite[sessionId] = draftBag.drafts[sessionId] || [];
+    });
+    dirtySessions.current = new Set();
+    const baselines = {};
+    const tombstones = {};
+    dirty.forEach((sessionId) => {
+      baselines[sessionId] = draftBaseline.current[sessionId] || [];
+      tombstones[sessionId] = [...(draftTombstones.current[sessionId] || [])];
+    });
+    const saved = writeScopedWaiterDrafts(localStore, {
+      branchId: draftBranchId,
+      userId: draftUserId,
+      drafts: draftsToWrite,
+      sessions: restaurant.state.sessions,
+      baselines,
+      tombstones,
+    });
+    if (saved?.ok === false && saved.reason === "storage_unavailable") {
+      draftSaveFailed.current = true;
+      setNotice("Not saved on this device.");
+    } else if (saved?.ok) {
+      draftSaveFailed.current = false;
+      dirty.forEach((sessionId) => {
+        draftBaseline.current[sessionId] = saved.drafts?.[sessionId] || [];
+        (saved.drafts?.[sessionId] || []).forEach((line) => unpersistedLines.current.delete(line.localId));
+      });
+      const reconciled = { ...draftBag.drafts };
+      let changed = false;
+      dirty.forEach((sessionId) => {
+        const nextLines = saved.drafts?.[sessionId] || [];
+        if (JSON.stringify(reconciled[sessionId] || []) !== JSON.stringify(nextLines)) {
+          changed = true;
+          if (nextLines.length) reconciled[sessionId] = nextLines;
+          else delete reconciled[sessionId];
+        }
+      });
+      if (changed) {
+        skipDraftPersist.current = true;
+        setDraftBag({ scope: draftScope, drafts: reconciled });
+      }
+    }
+  }, [localStore, draftBag, restaurant.state.sessions, draftBranchId, draftUserId, draftScope]);
 
   useEffect(() => {
     if (!databaseMode || (!hostedAuth && !devToken())) return undefined;
@@ -456,6 +628,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
 
   function addStaged(next, replaceId) {
     if (!session) return;
+    if (!replaceId) unpersistedLines.current.add(next.localId);
     setDrafts((prev) => {
       const current = prev[session.id] || [];
       const lines = replaceId
@@ -486,7 +659,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     }
     const station = resolveStation(composer.line);
     addStaged({
-      localId: composer.localId || `draft-${draftSeq.current++}`,
+      localId: composer.localId || nextWaiterDraftId({ branchId: draftBranchId, userId: draftUserId, sessionId: session.id }),
       itemId: composer.line.itemId,
       name: composer.line.name,
       quantity: priced.quantity,
@@ -511,15 +684,23 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     setComposer({
       line: source,
       quantity: line.quantity,
-      modifierIds: line.modifiers.map((modifier) => modifier.id),
+      modifierIds: (line.modifiers || []).map((modifier) => modifier.id),
       instructions: line.instructions,
       course: line.course,
       localId: line.localId,
     });
   }
 
+  function rememberTombstone(sessionId, localId) {
+    if (!sessionId || !localId) return;
+    const current = draftTombstones.current[sessionId] || new Set();
+    current.add(localId);
+    draftTombstones.current[sessionId] = current;
+  }
+
   function removeStaged(localId) {
     if (!session) return;
+    rememberTombstone(session.id, localId);
     setDrafts((prev) => ({
       ...prev,
       [session.id]: (prev[session.id] || []).filter((row) => row.localId !== localId),
@@ -537,7 +718,38 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     sending.current = true;
     setSendBusy(true);
     setNotice("Sending to the kitchen…");
-    const readyToSend = partitionHeld(staged);
+    function currentSendable(lines) {
+      const snapshot = readScopedWaiterDraftSnapshot(localStore);
+      const record = (snapshot.records || []).find((row) => (
+        row.sessionId === session.id && row.branchId === draftBranchId && row.userId === draftUserId
+      ));
+      return reconcileWaiterSendLines({
+        localLines: lines,
+        storedLines: record?.lines || [],
+        tombstoneIds: [
+          ...((record?.tombstones || []).map((row) => row.localId)),
+          ...[...(draftTombstones.current[session.id] || [])],
+        ],
+        sentKeys: acceptedWaiterClientKeys(restaurant.state, session.id),
+        storageOk: snapshot.ok === true,
+        unpersistedIds: unpersistedLines.current,
+      });
+    }
+    const reconciled = currentSendable(staged);
+    if (reconciled.readError) {
+      sending.current = false;
+      setSendBusy(false);
+      setNotice("Could not read the saved check. Try send again.");
+      return;
+    }
+    if (reconciled.conflict) {
+      setDrafts((prev) => ({ ...prev, [session.id]: reconciled.lines }));
+      sending.current = false;
+      setSendBusy(false);
+      setNotice("The check changed. Review the lines and send again.");
+      return;
+    }
+    const readyToSend = partitionHeld(reconciled.lines);
     if (!readyToSend.send.length) {
       sending.current = false;
       setSendBusy(false);
@@ -550,13 +762,32 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       const sentLocal = [];
       try {
       for (const line of readyToSend.send) {
+        const again = currentSendable([line]);
+        if (again.readError) {
+          latest = { ok: false, reason: "draft_read_error" };
+          break;
+        }
+        if (again.conflict || !again.lines.length) {
+          latest = { ok: false, reason: "draft_conflict" };
+          break;
+        }
+        const current = again.lines[0];
+        if (
+          current.quantity !== line.quantity
+          || current.course !== line.course
+          || current.instructions !== line.instructions
+          || JSON.stringify(current.modifiers || []) !== JSON.stringify(line.modifiers || [])
+        ) {
+          latest = { ok: false, reason: "draft_conflict" };
+          break;
+        }
         latest = await devAct("addItem", [session.id, {
-          itemId: line.itemId,
-          quantity: line.quantity,
-          modifierIds: (line.modifiers || []).map((modifier) => modifier.id),
-          instructions: line.instructions || "",
-          course: line.course,
-          clientKey: line.localId,
+          itemId: current.itemId,
+          quantity: current.quantity,
+          modifierIds: (current.modifiers || []).map((modifier) => modifier.id),
+          instructions: current.instructions || "",
+          course: current.course,
+          clientKey: current.localId,
         }], revisionRef.current);
         if (!latest?.ok) break;
         revisionRef.current = latest.revision ?? revisionRef.current;
@@ -571,15 +802,37 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       }
       if (latest?.state) setRestaurant((prev) => ({ ...prev, state: latest.state }));
       if (sentLocal.length) {
-        const sent = new Set(sentLocal);
-        setDrafts((prev) => ({
-          ...prev,
-          [session.id]: (prev[session.id] || []).filter((line) => !sent.has(line.localId)),
-        }));
+        setDrafts((prev) => {
+          const remaining = [...(prev[session.id] || [])];
+          sentLocal.forEach((localId) => {
+            rememberTombstone(session.id, localId);
+            const index = remaining.findIndex((line) => line.localId === localId);
+            if (index >= 0) remaining.splice(index, 1);
+          });
+          return { ...prev, [session.id]: remaining };
+        });
         setSelectedKey(null);
       }
       if (!latest?.ok) {
-        setNotice(noticeFor(latest?.reason));
+        if (latest?.reason === "draft_read_error") {
+          setNotice("Could not read the saved check. Try send again.");
+          return;
+        }
+        if (latest?.reason === "draft_conflict") {
+          const again = currentSendable(staged);
+          if (!again.readError) setDrafts((prev) => ({ ...prev, [session.id]: again.lines }));
+          setNotice(again.readError
+            ? "Could not read the saved check. Try send again."
+            : "The check changed. Review the lines and send again.");
+          return;
+        }
+        setNotice(sentLocal.length
+          ? "Some items were not accepted and stayed on the check."
+          : noticeFor(latest?.reason));
+        return;
+      }
+      if (readyToSend.held.length) {
+        setNotice("Held items stay on the check until you remove the hold.");
         return;
       }
       setNotice(unrouted
@@ -593,6 +846,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     if (result.sent?.length) {
       const kitchen = readyToSend.send.filter((line) => resolveStation(line).station === "pass");
       const sentLocal = new Set(kitchen.slice(0, result.sent.length).map((line) => line.localId));
+      sentLocal.forEach((localId) => rememberTombstone(session.id, localId));
       setDrafts((prev) => ({
         ...prev,
         [session.id]: (prev[session.id] || []).filter((line) => !sentLocal.has(line.localId)),
@@ -606,7 +860,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       return;
     }
     const heldDrinks = (result.held || []).some((line) => line.station === "bar");
-    setNotice(heldDrinks ? "Sent to the kitchen. Drinks stayed on the check." : "Sent to the kitchen.");
+    if (readyToSend.held.length) {
+      setNotice("Held items stay on the check until you remove the hold.");
+    } else {
+      setNotice(heldDrinks ? "Sent to the kitchen. Drinks stayed on the check." : "Sent to the kitchen.");
+    }
     bump();
   }
 
@@ -648,7 +906,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       setComposer({
         line,
         quantity: current.line.quantity,
-        modifierIds: current.line.modifiers.map((modifier) => modifier.id),
+        modifierIds: (current.line.modifiers || []).map((modifier) => modifier.id),
         instructions: current.line.instructions,
         course: current.line.course,
         localId: current.line.localId,
@@ -786,7 +1044,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       return false;
     }
     addStaged({
-      localId: row.clientKey || `draft-${draftSeq.current++}`,
+      localId: nextWaiterDraftId({ branchId: draftBranchId, userId: draftUserId, sessionId: session?.id }),
       itemId: source.itemId,
       name: source.name,
       quantity: priced.quantity,
@@ -1033,7 +1291,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
             return;
           }
           addStaged({
-            localId: `draft-${draftSeq.current++}`,
+            localId: nextWaiterDraftId({ branchId: draftBranchId, userId: draftUserId, sessionId: session?.id }),
             itemId: priceDecision.source.itemId,
             name: priceDecision.source.name,
             quantity: priced.quantity,
@@ -1077,7 +1335,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                   <b>Table {check.seat.label}</b>
                   <small>{guestName(state, check.session.guestId)} · {kitchenLabel(check.ticket)}</small>
                 </span>
-                <span>{posMoney(checkTotal(check.order?.items, []))}</span>
+                <span>{posMoney(checkTotal(check.order?.items, drafts[check.session.id] || []))}</span>
               </button>
             ))}
           </section>
@@ -1095,11 +1353,12 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                     {guestName(state, check.session.guestId)}
                     {" · "}
                     {check.order?.items.length || 0} sent
+                    {(drafts[check.session.id] || []).length ? ` · ${(drafts[check.session.id] || []).length} not sent` : ""}
                     {" · "}
                     {kitchenLabel(check.ticket)}
                   </small>
                 </span>
-                <span>{posMoney(checkTotal(check.order?.items, []))}</span>
+                <span>{posMoney(checkTotal(check.order?.items, drafts[check.session.id] || []))}</span>
               </button>
             ))}
           </section>
@@ -1233,7 +1492,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                             <span>
                               <b>{line.quantity} × {line.name}</b>
                               <small>{posMoney(unitPriceOf(line))} each</small>
-                              {line.modifiers.map((modifier) => <small key={modifier.id}>+ {modifier.name}</small>)}
+                              {(line.modifiers || []).map((modifier) => <small key={modifier.id}>+ {modifier.name}</small>)}
                               {(line.droppedModifiers || []).map((modifier) => (
                                 <small key={`dropped-${modifier.id}`}>Not copied: {modifier.name}. {modifier.reason === "no_price" ? "It has no price." : "It is no longer on the product."}</small>
                               ))}
