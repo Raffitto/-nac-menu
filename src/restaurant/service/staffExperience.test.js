@@ -15,6 +15,14 @@ const holdSql = fs.readFileSync(path.resolve("scripts/local-restaurant/tableHold
 
 afterEach(() => localStorage.clear());
 
+test("phone staff chrome keeps 44px workspace and PIN controls", () => {
+  expect(css).toMatch(/@media \(max-width: 700px\) \{[\s\S]*?\.svc\.svc-live \.nac-staff-workspaces select \{[^}]*min-height:\s*44px/);
+  expect(css).toMatch(/\.nac-pin-switch \{[^}]*min-height:\s*44px/);
+  expect(css).toMatch(/@media \(max-height: 900px\) \{[\s\S]*?\.nac-pin-keys button \{ width: 72px; height: 56px; \}/);
+  expect(css).toMatch(/data-appearance="dark"\] main \.svc-card[\s\S]*?background:\s*rgba\(36, 50, 56/);
+  expect(css).toMatch(/data-appearance="dark"\] \.live-day h2[\s\S]*?color:\s*#f3efe6/);
+});
+
 test("staff screens keep Switch user and add a visible Exit that locks the PIN pad", () => {
   expect(shell).toContain('className="nac-pin-switch" onClick={lockPinPad}>Switch user');
   expect(shell).toContain('className="nac-staff-exit" onClick={lockPinPad}>Exit');

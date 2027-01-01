@@ -101,3 +101,35 @@ test("a waiter seats a table, sends a noted item, and reopens the same order aft
   expect(screen.getByText("Cut in half")).toBeInTheDocument();
   expect(screen.getByTestId("pos-total")).toHaveTextContent("63.00 SAR");
 });
+
+test("unsent ticket lines survive a refresh instead of falling back to a zero check", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const view = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Start order" }));
+  fireEvent.click(screen.getByRole("button", { name: "2" }));
+  fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Rana" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sweets" }));
+  fireEvent.click(screen.getByRole("button", { name: /French Toast/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Extra honey/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to order" }));
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  view.unmount();
+
+  render(<WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} now={Date.parse("2026-11-08T10:05:00")} />);
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("63.00 SAR");
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("1 not sent");
+  expect(screen.getByRole("button", { name: /Table 12/ })).not.toHaveTextContent("0.00 SAR");
+  fireEvent.click(screen.getByRole("button", { name: "Tables" }));
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Open order" }));
+  expect(screen.getByText(/Not sent/)).toBeInTheDocument();
+  expect(screen.getByText(/French Toast/)).toBeInTheDocument();
+  expect(screen.getByTestId("pos-total")).toHaveTextContent("63.00 SAR");
+  expect(screen.getByTestId("pos-total")).not.toHaveTextContent("0.00 SAR");
+});

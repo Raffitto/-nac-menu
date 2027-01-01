@@ -39,6 +39,7 @@ import {
   placeTables,
   posMoney,
   readMap,
+  readWaiterDrafts,
   rememberCourses,
   rememberSeating,
   seatCaption,
@@ -47,6 +48,7 @@ import {
   selectionError,
   stagedPrice,
   stationLabel,
+  writeWaiterDrafts,
   orderLineSummary,
   unitPriceOf,
   tableTone,
@@ -165,7 +167,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [pickedId, setPickedId] = useState(null);
   const [activeTableId, setActiveTableId] = useState(null);
   const [keypad, setKeypad] = useState(null);
-  const [drafts, setDrafts] = useState({});
+  const [drafts, setDrafts] = useState(() => readWaiterDrafts(resolveStorage(storage, "local")));
   const [selectedKey, setSelectedKey] = useState(null);
   const [activeCourse, setActiveCourse] = useState(COURSES[0]);
   const [showCourses, setShowCourses] = useState(false);
@@ -212,6 +214,10 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     saveServiceSnapshot(localStore, restaurant);
     return undefined;
   }, [databaseMode, localStore, restaurant, frame]);
+
+  useEffect(() => {
+    writeWaiterDrafts(localStore, drafts);
+  }, [localStore, drafts]);
 
   useEffect(() => {
     if (!databaseMode || (!hostedAuth && !devToken())) return undefined;
@@ -1077,7 +1083,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                   <b>Table {check.seat.label}</b>
                   <small>{guestName(state, check.session.guestId)} · {kitchenLabel(check.ticket)}</small>
                 </span>
-                <span>{posMoney(checkTotal(check.order?.items, []))}</span>
+                <span>{posMoney(checkTotal(check.order?.items, drafts[check.session.id] || []))}</span>
               </button>
             ))}
           </section>
@@ -1095,11 +1101,12 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                     {guestName(state, check.session.guestId)}
                     {" · "}
                     {check.order?.items.length || 0} sent
+                    {(drafts[check.session.id] || []).length ? ` · ${(drafts[check.session.id] || []).length} not sent` : ""}
                     {" · "}
                     {kitchenLabel(check.ticket)}
                   </small>
                 </span>
-                <span>{posMoney(checkTotal(check.order?.items, []))}</span>
+                <span>{posMoney(checkTotal(check.order?.items, drafts[check.session.id] || []))}</span>
               </button>
             ))}
           </section>

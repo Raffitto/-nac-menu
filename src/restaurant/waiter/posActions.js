@@ -7,6 +7,22 @@ import { planDiscount } from "../platformContract";
 
 export const CLOCK_KEY = "nac-waiter-pos-clock:v1";
 export const COURSE_KEY = "nac-waiter-pos-course:v1";
+export const DRAFT_KEY = "nac-waiter-pos-drafts:v1";
+
+export function readWaiterDrafts(store) {
+  if (!store || typeof store.getItem !== "function") return {};
+  try {
+    const parsed = JSON.parse(store.getItem(DRAFT_KEY) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeWaiterDrafts(store, drafts) {
+  if (!store || typeof store.setItem !== "function") return;
+  store.setItem(DRAFT_KEY, JSON.stringify(drafts && typeof drafts === "object" ? drafts : {}));
+}
 
 export const COURSES = Object.freeze(["Table", "Starter", "Main", "Dessert"]);
 
