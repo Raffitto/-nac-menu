@@ -366,12 +366,9 @@ export async function buildJohnDepartmentWorkbooks(snapshot) {
 
 export async function buildFinancePnlWorkbook(snapshot, financeDraft = buildLiveFinanceDraft(snapshot), reconPanel = null) {
   const pnlRows = [
-    ["NAC Khobar Income Statement", "Rows 9-136", "Draft requires review"],
-    ["Supplementary Connected Revenue", financeDraft.supplementaryConnectedRevenue.display, financeDraft.supplementaryConnectedRevenue.note],
-    [],
-    [],
-    [],
-    [],
+    [branchDashboardName(snapshot.branchId) + " Income Statement", "Khobar template · Rows 9-136", "Draft requires review"],
+    ["Connected revenue (Ex-VAT, not posted P&L)", snapshot.weekStart + " to " + snapshot.weekEnding, financeDraft.supplementaryConnectedRevenue.note],
+    ...financeDraft.connectedRevenuePeriods.map((period) => [period.label, sarCell(period.netSalesMinor), period.coverageLabel, period.partialMinor == null ? "" : "Partial only: " + formatMinorSar(period.partialMinor) + " · " + period.partialLabel]),
     [],
     [],
     ["Row", "Label", "Sign", "MTD Actual", "MTD Budget", "YTD Actual", "YTD Budget", "Prior Year", "Mapping Status", "Provenance"],
@@ -407,7 +404,7 @@ export async function buildFinancePnlWorkbook(snapshot, financeDraft = buildLive
   ];
 
   return workbookBuffer([
-    { name: "NAC-Khobar P&L (128 Lines)", rows: pnlRows },
+    { name: snapshot.branchId === "khobar" ? "NAC-Khobar P&L (128 Lines)" : "P&L (Khobar template)", rows: pnlRows },
     { name: "Reconciliation & Provenance", rows: reconRows },
   ]);
 }
@@ -548,11 +545,11 @@ export function financePnlPrintJob(snapshot, financeDraft = buildLiveFinanceDraf
   });
   return {
     title: branchDashboardName(snapshot.branchId) + " · Finance Center P&L",
-    context: "Official 128-line structure · rows 9–136 · draft only",
+    context: snapshot.weekStart + " to " + snapshot.weekEnding + " · Khobar 128-line template · draft only",
     notice: "Gross Profit, EBITDA, and Net Profit/(Loss) stay Unavailable until Finance signoff. Connected revenue is supplementary only.",
     sections: [
-      facts("revenue-supp", financeDraft.supplementaryConnectedRevenue.label, [
-        ["Connected net sales", financeDraft.supplementaryConnectedRevenue.display],
+      facts("revenue-supp", "Connected revenue · Ex-VAT", [
+        ...financeDraft.connectedRevenuePeriods.map((period) => [period.label, formatMinorSar(period.netSalesMinor) + " · " + period.coverageLabel]),
         ["Gross Profit", UNAVAILABLE_LABEL],
         ["EBITDA", UNAVAILABLE_LABEL],
         ["Net Profit/(Loss)", UNAVAILABLE_LABEL],

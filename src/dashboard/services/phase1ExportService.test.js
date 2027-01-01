@@ -9,6 +9,7 @@ import {
   buildWeeklyManagementWorkbook,
   weeklyManagementPrintJob,
   departmentalPrintJob,
+  financePnlPrintJob,
 } from "./phase1ExportService";
 
 function snapshot(movements = [], googleSnapshots = []) {
@@ -301,4 +302,19 @@ test("management and reception exports show the verified dated public rating wit
   const reception = departmentalPrintJob(data, "reception").sections[0].rows;
   expect(reception).toContainEqual(["googleRating", "4.5"]);
   expect(reception).toContainEqual(["googleSnapshotDate", "2026-12-24"]);
+});
+
+
+test("non-Khobar finance exports label branch, period and the unapproved Khobar template correctly", async () => {
+  const base = snapshot();
+  const report = { ...base, branchId:"hettin", commercial:{...base.commercial, mtd:{netSalesMinor:60000,coverage:{label:"26/26 days"}}} };
+  const workbook = await reopen(await buildFinancePnlWorkbook(report));
+  const sheet = workbook.getWorksheet("P&L (Khobar template)");
+  expect(sheet.getCell("A1").value).toMatch(/Hettin/i);
+  expect(sheet.getCell("B2").value).toBe("2026-12-20 to 2026-12-26");
+  expect(sheet.getCell("A4").value).toBe("Month-to-date net sales");
+  expect(sheet.getCell("B4").value).toBe(600);
+  const printed = financePnlPrintJob(report);
+  expect(printed.context).toMatch(/2026-12-20 to 2026-12-26/);
+  expect(printed.sections[0].rows.find((r) => r[0] === "Month-to-date net sales")[1]).toMatch(/600/);
 });

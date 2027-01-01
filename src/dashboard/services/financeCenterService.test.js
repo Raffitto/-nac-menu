@@ -5,6 +5,7 @@ import {
   buildLiveFinanceDraft,
   buildReconciliationPanel,
   financeWeekRevenue,
+  financeConnectedRevenuePeriods,
   officialPnlLineCount,
   parseHistoricalPnlWorkbook,
   verifyPnlSubtotals,
@@ -200,4 +201,19 @@ describe("financeCenterService", () => {
     expect(missing.supplementaryConnectedRevenue.display).toBe("Unavailable");
     expect(missing.supplementaryConnectedRevenue.netSalesMinor).toBeNull();
   });
+});
+
+
+test("finance never labels a month total as the selected week and preserves partial provenance", () => {
+  const draft = buildLiveFinanceDraft({ branchId:"hettin", commercial: {
+    week: { netSalesMinor: null, coverage:{label:"6/7 days"}, partial:{netSalesMinor:10000,label:"Partial covered sum"} },
+    mtd: { netSalesMinor: 50000, coverage:{label:"26/26 days"} },
+    ytd: { netSalesMinor: null, coverage:{label:"26/365 days"} },
+    lyMtd: { netSalesMinor: 45000, coverage:{label:"26/26 days"} },
+  } });
+  expect(draft.supplementaryConnectedRevenue.netSalesMinor).toBeNull();
+  expect(draft.connectedRevenuePeriods.find((p) => p.key === "week")).toMatchObject({netSalesMinor:null,partialMinor:10000,coverageLabel:"6/7 days"});
+  expect(draft.connectedRevenuePeriods.find((p) => p.key === "mtd").netSalesMinor).toBe(50000);
+  expect(draft.connectedRevenuePeriods.find((p) => p.key === "lyMtd").netSalesMinor).toBe(45000);
+  expect(financeConnectedRevenuePeriods(null).every((p) => p.netSalesMinor === null)).toBe(true);
 });

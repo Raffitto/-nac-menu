@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import PrintPreview from "../print/PrintPreview";
 import { useRbac } from "../context/RbacContext";
 import useWeeklyReporting from "../hooks/useWeeklyReporting";
@@ -10,13 +10,14 @@ import {
   financeWeekRevenue,
   parseHistoricalPnlWorkbook,
 } from "../services/financeCenterService";
-import { formatMinorSar, latestCompletedWeekEnding } from "../services/weeklyReportingService";
+import { assertReportAccess, formatMinorSar, latestCompletedWeekEnding, saturdayWeekEnding } from "../services/weeklyReportingService";
 import {
   buildFinancePnlWorkbook,
   downloadPhase1Workbook,
   financePnlPrintJob,
 } from "../services/phase1ExportService";
 import SalesBasisPills from "../components/SalesBasisPills";
+import { branchDashboardName } from "../config/branchDisplayConfig";
 import EnterpriseSkeleton from "../components/enterprise/EnterpriseSkeleton";
 import EnterpriseKpiCard from "../components/enterprise/EnterpriseKpiCard";
 import "../styles/print-center.css";
@@ -25,12 +26,23 @@ import "../theme/enterpriseDesignSystem.css";
 
 export default function FinanceCenterView({ branchId = "khobar" }) {
   const rbac = useRbac();
-  const [weekEnding] = useState(() => latestCompletedWeekEnding());
+  const [weekEnding, setWeekEnding] = useState(() => latestCompletedWeekEnding());
+  const maxWeek = latestCompletedWeekEnding();
+  const authorized = assertReportAccess({ profile: rbac?.profile, branchId }).ok;
+  const scopeKey = [branchId, weekEnding, rbac?.profile?.email || rbac?.profile?.id || "", authorized].join("|");
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
   const [expanded, setExpanded] = useState({});
   const [threshold, setThreshold] = useState("");
   const [printJob, setPrintJob] = useState(null);
   const [validator, setValidator] = useState(null);
   const [validatorError, setValidatorError] = useState("");
+  useEffect(() => {
+    setPrintJob(null);
+    setValidator(null);
+    setValidatorError("");
+    setExpanded({});
+  }, [scopeKey]);
   const { snapshot, loading, error, reload } = useWeeklyReporting({
     branchId,
     weekEnding,
@@ -38,7 +50,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
     enabled: Boolean(rbac?.profile),
   });
 
-  const financeDraft = useMemo(() => (snapshot ? buildLiveFinanceDraft(snapshot) : null), [snapshot]);
+  const financeDraft = useMemo(() => (authorized && snapshot ? buildLiveFinanceDraft(snapshot) : null), [snapshot, authorized]);
   const weekRevenue = useMemo(() => financeWeekRevenue(snapshot), [snapshot]);
   const recon = useMemo(() => {
     if (!snapshot) return null;
@@ -60,42 +72,55 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
   }, [financeDraft]);
 
   async function onFile(event) {
+    if (!authorized) return;
     const file = event.target.files?.[0];
+    const requestedScope = scopeRef.current;
     setValidator(null);
     setValidatorError("");
     if (!file) return;
     try {
       const buffer = await file.arrayBuffer();
       const parsed = await parseHistoricalPnlWorkbook(buffer);
+      if (requestedScope !== scopeRef.current) return;
       if (!parsed.ok) {
         setValidatorError(parsed.error || "Unable to parse workbook.");
         return;
       }
       setValidator(parsed);
     } catch {
-      setValidatorError("Unable to parse the Income Statement locally.");
+      if (requestedScope === scopeRef.current) setValidatorError("Unable to parse the Income Statement locally.");
     }
   }
 
   async function exportPnl() {
-    if (!snapshot || !financeDraft) return;
+    if (!authorized || !snapshot || !financeDraft) return;
+    const requestedScope = scopeRef.current;
     const buffer = await buildFinancePnlWorkbook(snapshot, financeDraft, recon);
-    await downloadPhase1Workbook(buffer, "NAC-Khobar-PnL-" + snapshot.weekEnding + ".xlsx");
+    if (requestedScope !== scopeRef.current) return;
+    await downloadPhase1Workbook(buffer, "NAC-" + snapshot.branchId + "-PnL-" + snapshot.weekEnding + ".xlsx");
   }
 
   return (
     <section className="nac-p1-report" data-testid="finance-center-view" aria-label="Finance Center">
       <header className="nac-p1-header">
         <div>
-          <p className="nac-p1-kicker">NAC Hospitality OS · Finance Center</p>
+          <p className="nac-p1-kicker">{branchDashboardName(branchId)} · Finance</p>
           <h1>Finance Center</h1>
-          <SalesBasisPills />
           <p className="nac-p1-muted">
             Draft only. No ledger posting or period closing. Unmapped lines display as Unavailable.
             Connected revenue uses completed-order Ex-VAT Net Sales.
           </p>
         </div>
-        <button type="button" className="nac-pc-btn nac-p1-refresh" onClick={reload}>Refresh Weekly Snapshot</button>
+        <div className="nac-p1-actions">
+          <label className="nac-p1-field">
+            Week ending (Saturday)
+            <input type="date" className="nac-p1-input" data-testid="finance-week-ending" max={maxWeek} value={weekEnding} onChange={(event) => {
+              const selected = saturdayWeekEnding(event.target.value);
+              if (selected) setWeekEnding(selected > maxWeek ? maxWeek : selected);
+            }} />
+          </label>
+          <button type="button" className="nac-pc-btn nac-p1-refresh" onClick={reload}>Refresh</button>
+        </div>
       </header>
 
       {loading && !financeDraft ? <EnterpriseSkeleton rows={4} label="Loading finance snapshot" /> : null}
@@ -104,40 +129,30 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
       {financeDraft ? (
         <>
           <div className="nac-ent-kpi-strip" data-testid="finance-metric-strip">
-            <EnterpriseKpiCard
-              label="Revenue Ex-VAT"
-              value={weekRevenue.netSalesMinor}
-              displayValue={weekRevenue.netSalesMinor == null ? null : formatMinorSar(weekRevenue.netSalesMinor)}
-              available={weekRevenue.netSalesMinor != null}
-            />
-            <EnterpriseKpiCard
-              label="Gross"
-              value={weekRevenue.grossSalesMinor}
-              displayValue={weekRevenue.grossSalesMinor == null ? null : formatMinorSar(weekRevenue.grossSalesMinor)}
-              available={weekRevenue.grossSalesMinor != null}
-            />
-            <EnterpriseKpiCard
-              label="VAT"
-              value={weekRevenue.vatMinor}
-              displayValue={weekRevenue.vatMinor == null ? null : formatMinorSar(weekRevenue.vatMinor)}
-              available={weekRevenue.vatMinor != null}
-            />
-            <EnterpriseKpiCard
-              label="Discounts"
-              value={weekRevenue.discountMinor}
-              displayValue={weekRevenue.discountMinor == null ? null : formatMinorSar(weekRevenue.discountMinor)}
-              available={weekRevenue.discountMinor != null}
-            />
-            <EnterpriseKpiCard label="Gross profit" value={null} available={false} />
-            <EnterpriseKpiCard label="EBITDA / Net profit" value={null} available={false} />
+            {financeDraft.connectedRevenuePeriods.map((period) => (
+              <EnterpriseKpiCard key={period.key}
+                label={period.label}
+                value={period.netSalesMinor}
+                displayValue={period.netSalesMinor == null ? null : formatMinorSar(period.netSalesMinor)}
+                available={period.netSalesMinor != null}
+                meta={period.coverageLabel}
+                testId={"finance-revenue-" + period.key}
+              />
+            ))}
           </div>
 
           <article className="nac-p1-card" data-testid="supplementary-connected-revenue">
-            <h3>{financeDraft.supplementaryConnectedRevenue.label}</h3>
-            <p>{financeDraft.supplementaryConnectedRevenue.display}</p>
-            <p className="nac-p1-muted">{financeDraft.supplementaryConnectedRevenue.note}</p>
-            <p>Actual vs budget: {UNAVAILABLE_LABEL}</p>
-            <p>Prior period: {UNAVAILABLE_LABEL}</p>
+            <h3>Revenue evidence · {snapshot.weekStart} to {snapshot.weekEnding}</h3>
+            <p className="nac-p1-muted">Completed-order net sales, excluding VAT. These are commercial figures, not posted P&amp;L actuals.</p>
+            {financeDraft.connectedRevenuePeriods.filter((period) => period.netSalesMinor == null && period.partialMinor != null).map((period) => (
+              <p key={period.key}><strong>{period.label}:</strong> partial covered sum {formatMinorSar(period.partialMinor)} · {period.partialLabel}</p>
+            ))}
+            <details>
+              <summary>Weekly audit breakdown</summary>
+              <SalesBasisPills />
+              <p>VAT-inclusive sales: {formatMinorSar(weekRevenue.grossSalesMinor)} · VAT: {formatMinorSar(weekRevenue.vatMinor)} · Discounts: {formatMinorSar(weekRevenue.discountMinor)}</p>
+              <p className="nac-p1-muted">{financeDraft.supplementaryConnectedRevenue.note}</p>
+            </details>
           </article>
 
           <div className="nac-ent-coverage-grid" data-testid="finance-exceptions">
@@ -156,14 +171,14 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
           </div>
 
           <div className="nac-p1-actions">
-            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob(financePnlPrintJob(snapshot, financeDraft, recon))}>
+            <button type="button" className="nac-pc-btn" onClick={() => setPrintJob({ scopeKey, job: financePnlPrintJob(snapshot, financeDraft, recon) })}>
               Print / PDF P&amp;L
             </button>
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportPnl}>Export Excel (.xlsx)</button>
           </div>
 
           <article className="nac-p1-card nac-p1-section">
-            <h2>Official P&amp;L groups</h2>
+            <h2>{branchId === "khobar" ? "Official Khobar P&L groups" : "P&L draft · Khobar template"}</h2>
             {groups.map(([group, lines]) => {
               const total = lines.find((l) => l.kind !== "line") || lines[lines.length - 1];
               const open = Boolean(expanded[group]);
@@ -293,7 +308,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
         </>
       ) : null}
 
-      {printJob ? <PrintPreview job={printJob} onClose={() => setPrintJob(null)} /> : null}
+      {snapshot && authorized && printJob?.scopeKey === scopeKey ? <PrintPreview job={printJob.job} onClose={() => setPrintJob(null)} /> : null}
     </section>
   );
 }
