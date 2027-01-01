@@ -1,6 +1,11 @@
 import { resolveOverviewCommercialBranch } from "./overviewCommercialBranch";
 
 describe("resolveOverviewCommercialBranch", () => {
+  test("missing or pending RBAC is not implicit access",()=>{
+    expect(resolveOverviewCommercialBranch("khobar",null)).toBeNull();
+    expect(resolveOverviewCommercialBranch("khobar",{authenticated:true,assignmentPending:true,allBranches:true})).toBeNull();
+  });
+
   test("network overview uses Khobar only when Khobar is allowed", () => {
     expect(resolveOverviewCommercialBranch(null, {
       authenticated: true,

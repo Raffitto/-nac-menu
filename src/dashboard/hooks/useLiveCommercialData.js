@@ -53,7 +53,7 @@ function withDeadline(promise, ms, fallback) {
   });
 }
 
-export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate = null, enabled = true } = {}) {
+export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate = null, enabled = true, progressive = false } = {}) {
   const cacheKey = ["commercial", branchId, days, ...(endDate ? [endDate] : [])];
   const peeked = enabled ? peekDashboardQueryCache(cacheKey) : undefined;
   const [snapshot, setSnapshot] = useState(peeked || null);
@@ -88,13 +88,19 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
         // fetchLiveCommercialSnapshot owns the commercial cache key.
         // Wrapping it again with the same key deadlocks the in-flight entry.
         const result = await withDeadline(
-          fetchLiveCommercialSnapshot({ branchId, days, endDate, bypassCache: silent }),
+          fetchLiveCommercialSnapshot({ branchId, days, endDate, bypassCache: silent,
+            onPartialSnapshot:progressive?(partial)=>{
+              if(reqId!==reqIdRef.current || !sameCommercialScope(partial,branchId,days,endDate))return;
+              setSnapshot(old=>sameCommercialScope(old,branchId,days,endDate)&&!old.pendingSources&&hasVerifiedSales(old)?old:partial);
+            }:undefined }),
           COMMERCIAL_LOAD_DEADLINE_MS,
           { __timedOut: true },
         );
         if (reqId !== reqIdRef.current) return;
         if (result?.__timedOut) {
-          setError("Completed-order performance did not arrive. Retry.");
+          const hasEarly= sameCommercialScope(snapshotRef.current,branchId,days,endDate)&&snapshotRef.current?.pendingSources;
+          if(hasEarly)setSnapshot(old=>old?.pendingSources?{...old,pendingSources:false,errors:["Remaining connected sources timed out."]}:old);
+          setError(hasEarly?"Verified sales are shown. Remaining sources timed out; retry.":"Completed-order performance did not arrive. Retry.");
         } else if (result?.errors?.some((message) => message.startsWith("commerce_orders:"))) {
           const retained = sameCommercialScope(snapshotRef.current, branchId, days, endDate)
             && hasVerifiedSales(snapshotRef.current);
@@ -102,17 +108,13 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
             if (sameCommercialScope(old, branchId, days, endDate) && hasVerifiedSales(old)) {
               return old;
             }
-            return unavailableSalesSnapshot({
-              branchId,
-              days,
-              endDate,
-              errors: result.errors,
-            });
+            const unavailable = unavailableSalesSnapshot({branchId,days,endDate,errors:result.errors});
+            return {...result,branchId,windowDays:days,requestedEndDate:endDate,orders:unavailable.orders,pendingSources:false};
           });
           setError(
             retained
               ? "Sales source failed to load. Retry; previously verified values are retained."
-              : "Sales source failed to load. Sales figures are Unavailable.",
+              : "Sales source failed to load. Sales figures are Unavailable; other verified sources are shown.",
           );
         } else {
           setSnapshot(result || null);
@@ -120,6 +122,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
         }
       } catch (err) {
         if (reqId !== reqIdRef.current) return;
+        setSnapshot(old=>old?.pendingSources?{...old,pendingSources:false,errors:[err?.message||"Remaining sources failed."]}:old);
         setError(err?.message || "Unable to load live commercial snapshot.");
       } finally {
         if (reqId === reqIdRef.current) {
@@ -128,7 +131,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
         }
       }
     },
-    [branchId, days, endDate, enabled],
+    [branchId, days, endDate, enabled, progressive],
   );
 
   useEffect(() => {
@@ -143,7 +146,7 @@ export function useLiveCommercialData({ branchId = "khobar", days = 30, endDate 
   }, [load, branchId]);
 
   return {
-    snapshot: sameCommercialScope(snapshot, branchId, days, endDate) ? snapshot : null,
+    snapshot: enabled && sameCommercialScope(snapshot, branchId, days, endDate) ? snapshot : null,
     loading,
     refreshing,
     error,

@@ -20,6 +20,7 @@ import { comparisonBranchIds, fetchBranchCommercialComparison } from "../service
 import { BranchComparisonChart } from "../components/charts/EnterpriseCharts";
 import { UNAVAILABLE_LABEL, formatSarMetric, formatCountMetric } from "../services/liveCommercialDataService";
 import { queryDeadline } from "../services/queryDeadline";
+import { commercialDateWindow } from "../services/commercialDateScope";
 import "../theme/enterpriseDesignSystem.css";
 
 export default function BranchesView() {
@@ -30,7 +31,9 @@ export default function BranchesView() {
   const { byBranch: googleByBranch, loadingByBranch: googleLoadingByBranch } = useBranchReputation(permittedIds);
   const commercialIds = profileReady ? comparisonBranchIds(rbac.profile) : [];
   const accountScope = [rbac.profile?.email || "", rbac.profile?.role || "", permittedIds.join(",")].join("|");
-  const commercialScopeKey = accountScope + "|" + commercialIds.join(",");
+  const comparisonWindow = commercialDateWindow("7");
+  const comparisonEnd = comparisonWindow.endDate;
+  const commercialScopeKey = accountScope + "|" + commercialIds.join(",") + "|" + comparisonEnd;
   const [commercialState, setCommercialState] = useState({ key: null, result: null });
   const commercialComparison = commercialState.key === commercialScopeKey ? commercialState.result : null;
 
@@ -51,7 +54,7 @@ export default function BranchesView() {
       return undefined;
     }
     setCommercialState({ key: commercialScopeKey, result: null });
-    fetchBranchCommercialComparison({ profile: rbac.profile, days: 7 }).then(
+    fetchBranchCommercialComparison({ profile: rbac.profile, days: 7, endDate:comparisonEnd }).then(
       (result) => {
         if (!cancelled) setCommercialState({ key: commercialScopeKey, result });
       },
@@ -65,7 +68,7 @@ export default function BranchesView() {
     return () => {
       cancelled = true;
     };
-  }, [rbac.profile, commercialScopeKey, profileReady]);
+  }, [rbac.profile, commercialScopeKey, comparisonEnd, profileReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,6 +136,7 @@ export default function BranchesView() {
       <section className="nac-ent-page" data-testid="branch-commercial-comparison" aria-label="Permitted branch commercial comparison">
         <p className="nac-ent-kicker">Commercial comparison</p>
         <h2 className="nac-ent-title">Completed-order Ex-VAT by permitted branch</h2>
+        <p className="nac-ent-muted">Same seven business dates through {comparisonEnd}. Incomplete branch sums are not ranked.</p>
         {commercialComparison?.rows?.length ? (
           <>
             {commercialComparison.reason && <p className="nac-ent-muted">{commercialComparison.reason}</p>}
@@ -141,7 +145,8 @@ export default function BranchesView() {
               {commercialComparison.rows.map((row) => (
                 <article key={row.branchId} className="nac-ent-surface" style={{ padding: 14 }}>
                   <strong>{branchDisplayName(row.branchId)}</strong>
-                  <p>Ex-VAT: {row.netSales == null ? UNAVAILABLE_LABEL : formatSarMetric(row.netSales, { decimals: 2 })}</p>
+                  <p>{row.status === "partial" ? "Covered Ex-VAT" : "Ex-VAT"}: {row.netSales == null ? UNAVAILABLE_LABEL : formatSarMetric(row.netSales, { decimals: 2 })}</p>
+                  {row.coverage && <p className="nac-ent-muted">{row.coverage.available}/{row.coverage.expected} dates covered</p>}
                   <p>Covers: {row.covers == null ? UNAVAILABLE_LABEL : formatCountMetric(row.covers)}</p>
                   <p className="nac-ent-muted">{row.latestDate || UNAVAILABLE_LABEL}</p>
                 </article>

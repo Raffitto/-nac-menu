@@ -95,7 +95,8 @@ export function branchComparisonRows(snapshotsByBranch) {
       netSales: live ? finiteOrNull(orders.netSales) : null,
       covers: live ? finiteOrNull(orders.covers) : null,
       latestDate: orders?.latestDate || null,
-      status: live ? "live" : "unavailable",
+      status: live ? orders.windowCoverage?.complete === false ? "partial" : "live" : "unavailable",
+      ...(orders?.windowCoverage ? {coverage: orders.windowCoverage} : {}),
     };
   });
 }

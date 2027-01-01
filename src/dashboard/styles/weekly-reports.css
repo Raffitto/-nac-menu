@@ -1,0 +1,27 @@
+/* Management evidence and John's official workbook workflow, kept on one view. */
+.nac-weekly-reports { display:grid; gap:16px; min-width:0; }
+.nac-weekly-reports .nac-p1-header { margin:0; }
+.nac-weekly-reports .nac-ent-report-hub { margin:0; align-items:start; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); }
+.nac-weekly-reports .nac-ent-report-card { gap:10px; min-width:0; }
+.nac-weekly-reports .nac-ent-report-card h2 { margin:0; font-size:1.2rem; }
+.nac-weekly-reports .nac-ent-report-card p { margin:0; }
+.nac-weekly-reports .nac-ent-report-card .nac-ent-drill { flex-wrap:wrap; align-items:center; }
+.nac-weekly-reports .nac-ent-report-card .nac-ent-btn { max-width:100%; text-align:center; }
+.nac-weekly-reports .nac-ent-kpi { cursor:default; min-width:0; }
+.nac-weekly-reports .nac-ent-kpi-value { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.nac-weekly-reports .nac-p1-card h2 { font-size:1.15rem; margin:0 0 9px; }
+.nac-weekly-reports .nac-p1-section { margin:0; }
+.nac-weekly-evidence-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.nac-weekly-reports summary { cursor:pointer; font-weight:600; }
+.nac-weekly-reports details[open] > summary { margin-bottom:8px; }
+.nac-weekly-reports .nac-weekly-department-dates { margin:0 0 4px; }
+@media(max-width:768px) {
+  .nac-weekly-reports { gap:12px; }
+  .nac-weekly-reports .nac-ent-report-hub { grid-template-columns:1fr; gap:10px; }
+  .nac-weekly-reports .nac-ent-kpi-strip { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .nac-weekly-reports .nac-ent-kpi { padding:11px; }
+  .nac-weekly-reports .nac-ent-kpi-label { font-size:.66rem; }
+  .nac-weekly-reports .nac-ent-kpi-value { font-size:clamp(.9rem,3.8vw,1.15rem); }
+  .nac-weekly-reports .nac-ent-kpi-meta { font-size:.68rem; }
+  .nac-weekly-evidence-grid { grid-template-columns:1fr; gap:8px; }
+}

@@ -2,6 +2,11 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import WeeklyReportsView from "./WeeklyReportsView";
 import { buildWeeklySnapshotFromSources, eachIsoDateInclusive } from "../services/weeklyReportingService";
+jest.mock("../services/weeklyReportingService", () => {
+  const actual=jest.requireActual("../services/weeklyReportingService");
+  const reference=new Date("2027-01-02T01:00:00+03:00");
+  return {...actual,latestCompletedWeekEnding:()=>actual.latestCompletedWeekEnding(reference),defaultDepartmentWeek:()=>actual.defaultDepartmentWeek(reference)};
+});
 jest.mock("../services/v3WastageWorkbookParser", () => {
   const actual = jest.requireActual("../services/v3WastageWorkbookParser");
   return {
@@ -84,6 +89,7 @@ describe("WeeklyReportsView v3 binding", () => {
     expect(screen.getByTestId("dept-start-date")).toHaveValue("2026-12-20");
     expect(screen.getByTestId("dept-end-date")).toHaveValue("2026-12-26");
     expect(screen.getByText(/Departmental BOH and Bar workbooks default to the same Sunday–Saturday range/)).toBeInTheDocument();
+    expect(screen.getByTestId("generate-both-workbooks")).toBeDisabled();
   });
 
   test("loads a synced wastage_v3 dataset without requiring a manual upload", async () => {
@@ -103,6 +109,9 @@ describe("WeeklyReportsView v3 binding", () => {
     await waitFor(() => expect(screen.getByTestId("v3-binding-status")).toHaveTextContent("khobar"));
     expect(screen.getByText(/latest synced wastage_v3 dataset/)).toBeInTheDocument();
     expect(screen.getByText(/Mapped V3 entry date through 2026-12-21/)).toBeInTheDocument();
+    expect(screen.getByTestId("generate-both-workbooks")).toBeEnabled();
+    fireEvent.change(screen.getByTestId("dept-start-date"), {target:{value:"2026-12-22"}});
+    await waitFor(()=>expect(screen.getByTestId("generate-both-workbooks")).toBeDisabled());
   });
 
   test("changing branch or departmental range rebinds or clears the loaded workbook", async () => {
@@ -124,4 +133,14 @@ describe("WeeklyReportsView v3 binding", () => {
     expect(screen.getByTestId("generate-executive-weekly")).toBeInTheDocument();
     expect(screen.queryByTestId("data-source-coverage")).not.toBeInTheDocument();
   });
+});
+
+
+test("progressive snapshot shows revenue while preventing incomplete report exports", () => {
+  mockSnapshotCache.clear();
+  mockSnapshot={...snapshotFor(),pendingSources:true};
+  render(<WeeklyReportsView />);
+  expect(screen.getByText(/Current revenue evidence loaded/)).toBeInTheDocument();
+  expect(screen.queryByTestId("generate-executive-weekly")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("generate-both-workbooks")).not.toBeInTheDocument();
 });

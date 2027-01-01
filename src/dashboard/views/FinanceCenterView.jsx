@@ -49,6 +49,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
     weekEnding,
     profile: rbac?.profile,
     enabled: Boolean(rbac?.profile),
+    progressive: true,
   });
 
   const financeDraft = useMemo(() => (authorized && snapshot ? buildLiveFinanceDraft(snapshot) : null), [snapshot, authorized]);
@@ -94,7 +95,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
   }
 
   async function exportPnl() {
-    if (!authorized || !snapshot || !financeDraft) return;
+    if (!authorized || !snapshot || !financeDraft || snapshot.pendingSources) return;
     const requestedScope = scopeRef.current;
     const buffer = await buildFinancePnlWorkbook(snapshot, financeDraft, recon);
     if (requestedScope !== scopeRef.current) return;
@@ -148,6 +149,15 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             {financeDraft.connectedRevenuePeriods.filter((period) => period.netSalesMinor == null && period.partialMinor != null).map((period) => (
               <p key={period.key}><strong>{period.label}:</strong> {formatMinorSar(period.partialMinor)} · {period.partialLabel}</p>
             ))}
+            {snapshot.cashUpEvidence?.ytd?.coveredNetMinor != null && (
+              <details className="nac-finance-threshold">
+                <summary>Historical cash-up archive · {snapshot.cashUpEvidence.ytd.coverage.available}/{snapshot.cashUpEvidence.ytd.coverage.expected} YTD dates</summary>
+                <p className="nac-p1-muted">{snapshot.cashUpEvidence.source}. This is never added to completed-order sales.</p>
+                <p>YTD covered reported net: {formatMinorSar(snapshot.cashUpEvidence.ytd.coveredNetMinor)}</p>
+                {snapshot.cashUpEvidence.mtd.coveredNetMinor != null && <p>MTD covered reported net: {formatMinorSar(snapshot.cashUpEvidence.mtd.coveredNetMinor)}</p>}
+                {snapshot.cashUpEvidence.ytd.conflicts.length > 0 && <p className="nac-p1-muted">{snapshot.cashUpEvidence.ytd.conflicts.length} conflicting dates excluded.</p>}
+              </details>
+            )}
             <details>
               <summary>Weekly audit breakdown</summary>
               <SalesBasisPills />
@@ -156,6 +166,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             </details>
           </article>
 
+          {snapshot.pendingSources ? <p className="nac-p1-card" role="status">Current revenue evidence loaded. Loading remaining archive, reconciliation and P&amp;L sources…</p> : <>
           <article className="nac-p1-card nac-finance-reconciliation">
             <h2>Cash-Up vs Foodics reconciliation</h2>
             <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
@@ -305,6 +316,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
               </div>
             ) : null}
           </details>
+          </>}
         </>
       ) : null}
 

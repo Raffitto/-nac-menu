@@ -8,6 +8,7 @@ const NETWORK_FILTERS = new Set(["all", "network"]);
  * first permitted branch. A manager without Khobar access never receives Khobar.
  */
 export function resolveOverviewCommercialBranch(requestedBranch, profile) {
+  if (!profile?.authenticated || profile.assignmentPending) return null;
   const allowed = allowedBranchIds(profile);
   const requested = requestedBranch && !NETWORK_FILTERS.has(String(requestedBranch))
     ? String(requestedBranch)

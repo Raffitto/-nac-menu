@@ -11,6 +11,7 @@ export function useWeeklyReporting({
   weekEnding,
   profile,
   enabled = true,
+  progressive = false,
 } = {}) {
   const resolvedWeek = weekEnding || latestCompletedWeekEnding();
   const authorized = enabled && assertReportAccess({ profile, branchId }).ok;
@@ -44,6 +45,11 @@ export function useWeeklyReporting({
           branchId: requestedBranch,
           weekEnding: requestedWeek,
           getProfile: () => profileRef.current,
+          onPartialSnapshot: progressive ? (partial) => {
+            if (reqId !== reqIdRef.current || partial?.branchId !== requestedBranch || partial?.weekEnding !== requestedWeek ||
+              !assertReportAccess({profile:profileRef.current,branchId:requestedBranch}).ok) return;
+            setSnapshot((prior) => prior?.branchId === requestedBranch && prior?.weekEnding === requestedWeek && !prior.pendingSources ? prior : partial);
+          } : undefined,
         }),
         { bypass, shouldCache: (value) => !value?.suppressed && !value?.sourceErrors?.length },
       );
@@ -61,7 +67,7 @@ export function useWeeklyReporting({
       }
       if (result.sourceErrors?.includes("commerce_orders")) {
         setError("Selected week could not be refreshed. Verified cached week or other available sources are shown; retry.");
-        setSnapshot((prior) => prior?.branchId === requestedBranch && prior?.weekEnding === requestedWeek && prior.commercial?.week?.coverage?.complete
+        setSnapshot((prior) => prior?.branchId === requestedBranch && prior?.weekEnding === requestedWeek && !prior.pendingSources && prior.commercial?.week?.coverage?.complete
           ? prior : result.snapshot);
         return;
       }
@@ -73,7 +79,7 @@ export function useWeeklyReporting({
     } finally {
       if (reqId === reqIdRef.current) setLoading(false);
     }
-  }, [branchId, resolvedWeek, authorized]);
+  }, [branchId, resolvedWeek, authorized, progressive]);
 
   useEffect(() => {
     load();

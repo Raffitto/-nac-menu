@@ -27,6 +27,7 @@ import { mapV3RecordsToJohnSheets, parseV3WastageWorkbook } from "./v3WastageWor
 import { queryDeadline } from "./queryDeadline";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
 import { enrichReconciliationRows } from "./cashUpReconciliation";
+import { calendarMenuRollup, readCalendarMenuReport } from "./calendarMenuRollup";
 
 export const WEEKLY_REPORT_STATUS = "draft_requires_review";
 export const BASIS_STATUS = "proposed_pending_finance_signoff";
@@ -108,9 +109,11 @@ export function saturdayWeekEnding(iso) {
 
 export function latestCompletedWeekEnding(now = new Date()) {
   const today = riyadhIsoDate(now);
-  const weekday = weekdaySunday0(today);
-  if (weekday === 6) return today;
-  return addDaysIso(today, -(weekday + 1));
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: RIYADH_TZ, hour: "2-digit", hourCycle: "h23" }).format(now));
+  const businessDate = hour < 3 ? addDaysIso(today, -1) : today;
+  const weekday = weekdaySunday0(businessDate);
+  // Saturday service isn't complete until Sunday 03:00 Riyadh.
+  return addDaysIso(businessDate, -(weekday + 1));
 }
 
 export function defaultDepartmentWeek(now = new Date()) {
@@ -478,26 +481,57 @@ export function planWeeklyOrderReads(windows) {
 
 /** Date-bound calendar-day rollup evidence, not the rolling 7-day RPC. */
 export function weeklyMenuActivity(rows, branchId, expectedDates) {
-  const expected = new Set(expectedDates);
-  const days = new Set();
-  let qr = 0, category = 0, items = 0;
-  for (const row of Array.isArray(rows) ? rows : []) {
-    const date = parseIsoDate(row?.day_key);
-    const sessions = toFiniteNumber(row?.session_ids);
-    if (row?.branch_id !== branchId || !expected.has(date) || sessions == null || sessions < 0 || !Number.isInteger(sessions)) continue;
-    days.add(date);
-    if (row.event_type === "qr_session_start") qr += sessions;
-    if (["category_open","menu_tab_open","section_open"].includes(row.event_type)) category += sessions;
-    if (row.event_type === "item_open") items += sessions;
-  }
-  const coverage = coverageForDates(expectedDates, days);
-  const basis = "Riyadh calendar date rollup; approximate distinct session slices, not operational 03:00 business days.";
-  const funnel = {qrScans:qr, menuOpens:Math.min(items,category,qr)};
+  const result = calendarMenuRollup(rows, branchId, expectedDates);
   return {
-    qrScans: coverage.complete ? funnel.qrScans : null,
-    menuOpens: coverage.complete ? funnel.menuOpens : null,
-    coverage, basis,
-    partial: coverage.available && !coverage.complete ? funnel : null,
+    qrScans:result.qrScans,
+    menuOpens:result.itemOpens,
+    coverage:result.coverage,
+    basis:result.basis,
+    partial:result.partial ? {qrScans:result.partial.qrScans,menuOpens:result.partial.itemOpens} : null,
+  };
+}
+
+/**
+ * Source-reported cash-up net is evidence separate from completed-order sales.
+ * Identical rounded duplicates collapse; conflicting values remain missing
+ * until reconciled. No cross-source summing or inferred VAT conversion.
+ */
+export function cashUpArchiveEvidence(rows, branchId, windows) {
+  const byDay = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const date = parseIsoDate(row?.period_start);
+    const end = parseIsoDate(row?.period_end);
+    const minor = toHalalas(row?.metric_value);
+    if (row?.branch_id !== branchId || row?.metric_key !== "net_sales" || !date || date !== end || minor == null) continue;
+    if (!byDay.has(date)) byDay.set(date,new Set());
+    byDay.get(date).add(minor);
+  }
+  const forWindow = (window) => {
+    const dates = window?.dates || [];
+    const valid = new Set();
+    const conflicts = [];
+    let coveredNetMinor = 0;
+    for (const date of dates) {
+      const values = byDay.get(date);
+      if (values?.size > 1) { conflicts.push(date); continue; }
+      if (!values?.size) continue;
+      valid.add(date);
+      coveredNetMinor += [...values][0];
+    }
+    const coverage=coverageForDates(dates,valid);
+    return {
+      reportedNetMinor:coverage.complete?coveredNetMinor:null,
+      coveredNetMinor:valid.size?coveredNetMinor:null,
+      coverage, conflicts,
+    };
+  };
+  return {
+    source:"Vault cash-up records · source-reported Net Sales (separate from completed-order sales)",
+    week:forWindow(windows.week),
+    mtd:forWindow(windows.mtd),
+    ytd:forWindow(windows.ytd),
+    lyMtd:forWindow(windows.lyMtd),
+    lyYtd:forWindow(windows.lyYtd),
   };
 }
 
@@ -1056,7 +1090,7 @@ export function buildWeeklySnapshotFromSources({
 
   const recipes = recipeCoverage(sources.recipes, sources.ingredients);
   const beverage = beverageSales(items, windows.week.dates);
-  const menuActivity = weeklyMenuActivity(sources.menuRollupRows, branchId, windows.week.dates);
+  const menuActivity = {...weeklyMenuActivity(sources.menuRollupRows, branchId, windows.week.dates), reason:sources.menuRollupReason || null};
 
   const freshness = Array.isArray(sources.freshness) ? sources.freshness : [];
   const ordersFresh = freshness.find((row) => row.dataset === "orders")?.data_through || null;
@@ -1099,6 +1133,7 @@ export function buildWeeklySnapshotFromSources({
       rows: reconRows,
       coverage: reconCoverage,
     },
+    cashUpEvidence: cashUpArchiveEvidence(sources.cashUpNetRows,branchId,windows),
     reviews: {
       trackedStaffReviewCount: reviewDates.size ? reviewCount : null,
       redirectCount: null, // staff review tracking is not actual QR redirect telemetry
@@ -1239,7 +1274,7 @@ export function buildDepartmentalPacks(snapshot) {
       qrScans: snapshot.reception.qrScans,
       menuOpens: snapshot.reception.menuOpens,
       menuAnalyticsCoverage: snapshot.reception.coverage?.label || UNAVAILABLE_LABEL,
-      menuAnalyticsBasis: snapshot.reception.basis || UNAVAILABLE_LABEL,
+      menuAnalyticsBasis: [snapshot.reception.basis,snapshot.reception.reason].filter(Boolean).join(" · ") || UNAVAILABLE_LABEL,
       trackedStaffReviewCount: snapshot.reviews.trackedStaffReviewCount ?? null,
       staffReviewTrackingCoverage: snapshot.reviews.coverage?.label || UNAVAILABLE_LABEL,
       googleRating: snapshot.reviews.googleRating ?? null,
@@ -1285,6 +1320,7 @@ export async function fetchWeeklyReportingSnapshot({
   getProfile,
   client = supabase,
   exportRequired = false,
+  onPartialSnapshot,
 } = {}) {
   const readProfile = () => (typeof getProfile === "function" ? getProfile() : profile);
   const before = assertReportAccess({ profile: readProfile(), branchId, exportRequired });
@@ -1303,6 +1339,34 @@ export async function fetchWeeklyReportingSnapshot({
     };
   }
 
+  const orderPromises = orderWindows.map(async (range) => {
+    const result = await safeQuery(range.label, () =>
+      fetchAllPagedRows(() => client.from("commerce_orders").select(ORDER_SELECT).eq("branch_id", branch)
+        .gte("business_date", range.start).lte("business_date", range.end)
+        .order("business_date", { ascending: true }).order("source", { ascending:true })
+        .order("source_order_id", { ascending: true }).order("source_revision", { ascending:true })),
+    );
+    return {...result, range};
+  });
+  const verifiedOrders = (results) => {
+    const successful = results.filter((result) => result.ok);
+    return successful.length ? successful.flatMap(({data,range}) =>
+      (data || []).filter((row) => row.branch_id === branch && parseIsoDate(row.business_date) >= range.start && parseIsoDate(row.business_date) <= range.end)
+    ) : null;
+  };
+  // Publish an explicitly incomplete revenue-only snapshot as soon as current
+  // week and MTD settle. Export controls stay gated until the full snapshot.
+  if (typeof onPartialSnapshot === "function") {
+    Promise.all(orderPromises.filter((_, i) => ["commerce_orders","commerce_orders_month_history"].includes(orderWindows[i].label)))
+      .then((revenueResults) => {
+        const access = assertReportAccess({profile:readProfile(),branchId:branch,exportRequired});
+        if (!access.ok || access.branchId !== branch) return;
+        const orders = verifiedOrders(revenueResults);
+        if (!orders?.length) return;
+        const partial = buildWeeklySnapshotFromSources({branchId:branch,weekEnding:end,sources:{orders}});
+        onPartialSnapshot(freezeSnapshot({...partial,pendingSources:true}));
+      }).catch(() => {});
+  }
   const [
     orderReads,
     itemsRes,
@@ -1317,17 +1381,10 @@ export async function fetchWeeklyReportingSnapshot({
     recipesRes,
     ingredientsRes,
     menuRollupRes,
+    cashUpNetRes,
     wastageV3,
   ] = await Promise.all([
-    Promise.all(orderWindows.map(async (range) => {
-      const result = await safeQuery(range.label, () =>
-        fetchAllPagedRows(() => client.from("commerce_orders").select(ORDER_SELECT).eq("branch_id", branch)
-          .gte("business_date", range.start).lte("business_date", range.end)
-          .order("business_date", { ascending: true }).order("source", { ascending:true })
-          .order("source_order_id", { ascending: true }).order("source_revision", { ascending:true })),
-      );
-      return {...result, range};
-    })),
+    Promise.all(orderPromises),
     safeQuery("commerce_order_items", () =>
       fetchAllPagedRows(() => client.from("commerce_order_items").select(ITEM_SELECT).eq("branch_id", branch).gte("business_date", windows.week.start).lte("business_date", end).order("business_date").order("source").order("source_order_item_id")),
     ),
@@ -1363,12 +1420,15 @@ export async function fetchWeeklyReportingSnapshot({
     safeQuery("inventory_ingredients", () =>
       client.from("inventory_ingredients").select(INGREDIENT_SELECT).eq("active", true).limit(4000),
     ),
-    safeQuery("menu_events_daily_rollup", () =>
-      fetchAllPagedRows(() => client.from("menu_events_daily_rollup")
-        .select("day_key,branch_id,language,event_type,role_key,shift_bucket,is_weekend,session_ids")
-        .eq("branch_id", branch).gte("day_key", windows.week.start).lte("day_key", end)
-        .order("day_key").order("language").order("event_type").order("role_key").order("shift_bucket").order("is_weekend")),
+    safeQuery("get_admin_menu_calendar_rollup", () =>
+      readCalendarMenuReport(client,{branchId:branch,start:windows.week.start,end}),
     ),
+    safeQuery("cash_up_archive_net_sales", () => fetchAllPagedRows(() =>
+      client.from("ask_nac_structured_facts")
+        .select("id,branch_id,metric_key,metric_value,period_start,period_end")
+        .eq("branch_id",branch).eq("report_type","cash_up").eq("metric_key","net_sales").is("archived_at",null)
+        .gte("period_start",[windows.ytd.start,windows.lyYtd?.start,windows.week.start].filter(Boolean).sort()[0])
+        .lte("period_start",end).order("period_start").order("id"))),
     queryDeadline(() => loadLatestWastageV3Dataset(client, branch), 8000).catch(() => null),
   ]);
 
@@ -1377,11 +1437,8 @@ export async function fetchWeeklyReportingSnapshot({
     return { ok: false, suppressed: true, reason: after.reason, snapshot: null };
   }
 
-  const successfulOrderReads = orderReads.filter((result) => result.ok);
-  const orders = successfulOrderReads.length ? successfulOrderReads.flatMap(({data,range}) =>
-    (data || []).filter((row) => row.branch_id === branch && parseIsoDate(row.business_date) >= range.start && parseIsoDate(row.business_date) <= range.end)
-  ) : null;
-  const sourceErrors = [...new Set([...orderReads, itemsRes, obsRes, reconRes, reviewRes, googleSnapshotRes, freshnessRes, syncRes, movementsRes, invoicesRes, recipesRes, ingredientsRes, menuRollupRes].filter((res) => !res.ok).map((res) => res.label))];
+  const orders = verifiedOrders(orderReads);
+  const sourceErrors = [...new Set([...orderReads, itemsRes, obsRes, reconRes, reviewRes, googleSnapshotRes, freshnessRes, syncRes, movementsRes, invoicesRes, recipesRes, ingredientsRes, menuRollupRes, cashUpNetRes].filter((res) => !res.ok).map((res) => res.label))];
   const snapshot = buildWeeklySnapshotFromSources({
     branchId: branch,
     weekEnding: end,
@@ -1405,7 +1462,9 @@ export async function fetchWeeklyReportingSnapshot({
       invoices: invoicesRes.ok ? invoicesRes.data || [] : [],
       recipes: recipesRes.ok ? recipesRes.data || [] : null,
       ingredients: ingredientsRes.ok ? ingredientsRes.data || [] : null,
-      menuRollupRows: menuRollupRes.ok ? menuRollupRes.data : null,
+      menuRollupRows: menuRollupRes.ok ? menuRollupRes.data?.rows : null,
+      menuRollupReason: menuRollupRes.ok ? menuRollupRes.data?.reason : "Date-bound menu analytics could not be read.",
+      cashUpNetRows:cashUpNetRes.ok ? cashUpNetRes.data : null,
       v3Wastage: wastageV3,
     },
   });

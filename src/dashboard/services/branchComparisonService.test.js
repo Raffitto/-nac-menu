@@ -9,6 +9,7 @@ describe("branchComparisonService", () => {
   beforeEach(() => jest.clearAllMocks());
 
   test("omits Hettin from public-facing network comparison unless the profile is explicitly scoped to it", () => {
+    expect(comparisonBranchIds(null)).toEqual([]);
     expect(comparisonBranchIds({ authenticated: true, allBranches: true })).toEqual(["khobar", "riyadh", "jeddah"]);
     expect(comparisonBranchIds({ authenticated: true, allBranches: false, branchScope: "khobar" })).toEqual([]);
   });
@@ -34,4 +35,13 @@ describe("branchComparisonService", () => {
     expect(result.status).toBe("unavailable");
     expect(fetchLiveCommercialSnapshot).not.toHaveBeenCalled();
   });
+});
+
+
+test("comparison requests the same explicit date and refuses to rank incomplete totals",async()=>{
+  fetchLiveCommercialSnapshot.mockResolvedValue({orders:{status:"live",netSales:500,covers:5,latestDate:"2027-01-01",windowCoverage:{complete:false,available:2,expected:7}}});
+  const result=await fetchBranchCommercialComparison({profile:{authenticated:true,allBranches:true},days:7,endDate:"2027-01-01"});
+  expect(result.status).toBe("partial");
+  expect(result.rows.every(row=>row.status==="partial"&&row.coverage.available===2)).toBe(true);
+  expect(fetchLiveCommercialSnapshot.mock.calls.every(([args])=>args.endDate==="2027-01-01")).toBe(true);
 });

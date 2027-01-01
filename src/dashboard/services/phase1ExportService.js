@@ -87,6 +87,9 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
     ...snapshot.exceptions.map((ex, i) => ["Exception " + (i + 1), JSON.stringify(ex)]),
     ["Provenance commercial", JSON.stringify(snapshot.provenance.commercial)],
     ["Provenance stock", JSON.stringify(snapshot.provenance.stock)],
+    ["Cash-up archive YTD covered reported net (SAR), separate source", sarCell(snapshot.cashUpEvidence?.ytd?.coveredNetMinor), snapshot.cashUpEvidence?.ytd?.coverage?.label || UNAVAILABLE_LABEL],
+    ["Cash-up archive provenance", snapshot.cashUpEvidence?.source || UNAVAILABLE_LABEL],
+    ["Cash-up conflicting dates excluded", snapshot.cashUpEvidence?.ytd?.conflicts?.join(", ") || (snapshot.cashUpEvidence?.ytd?.coverage?.available ? "None in covered records" : UNAVAILABLE_LABEL)],
   ];
 
   const trend = [
@@ -403,6 +406,8 @@ export async function buildFinancePnlWorkbook(snapshot, financeDraft = buildLive
     ["Threshold", recon.thresholdPct == null ? "blank / informational" : recon.thresholdPct],
     ["Note", recon.thresholdNote],
     ["Commercial provenance", JSON.stringify(snapshot.provenance.commercial)],
+    ["YTD cash-up covered reported net (separate from P&L and commercial totals)", sarCell(snapshot.cashUpEvidence?.ytd?.coveredNetMinor), snapshot.cashUpEvidence?.ytd?.coverage?.label || UNAVAILABLE_LABEL],
+    ["Cash-up archive basis", snapshot.cashUpEvidence?.source || UNAVAILABLE_LABEL],
   ];
 
   return workbookBuffer([
