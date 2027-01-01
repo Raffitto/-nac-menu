@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createRestaurant, saveServiceSnapshot } from "../model";
 import { menuFromLines } from "./catalogueView";
 import { openTableOrder, readScopedWaiterDrafts, writeScopedWaiterDrafts } from "./posActions";
@@ -117,6 +117,53 @@ function seatAndStage(guest, tableName) {
   fireEvent.click(screen.getByRole("button", { name: /Extra honey/ }));
   fireEvent.click(screen.getByRole("button", { name: "Add to order" }));
 }
+
+function seatAndStageIn(view, guest, tableName) {
+  fireEvent.click(view.getByRole("button", { name: new RegExp(`Table ${tableName},`) }));
+  fireEvent.click(view.getByRole("button", { name: "Start order" }));
+  fireEvent.click(view.getByRole("button", { name: "2" }));
+  fireEvent.change(view.getByLabelText("Guest name"), { target: { value: guest } });
+  fireEvent.click(view.getByRole("button", { name: "Done" }));
+  const sweets = view.queryByRole("button", { name: "Sweets" });
+  if (sweets) fireEvent.click(sweets);
+  fireEvent.click(view.getByRole("button", { name: /French Toast/ }));
+  fireEvent.click(view.getByRole("button", { name: /Extra honey/ }));
+  fireEvent.click(view.getByRole("button", { name: "Add to order" }));
+}
+
+test("a second mounted waiter tab cannot overwrite another tab's newer table draft", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const tab1 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStageIn(within(tab1.container), "Omar", "14");
+  const tab2 = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:01:00")} />,
+  );
+  const tab2View = within(tab2.container);
+  fireEvent.click(tab2View.getByRole("button", { name: /Table 14,/ }));
+  fireEvent.click(tab2View.getByRole("button", { name: "Open order" }));
+  fireEvent.click(tab2View.getByRole("button", { name: "Sweets" }));
+  fireEvent.click(tab2.container.querySelector(".pos-product"));
+  fireEvent.click(tab2.container.querySelector(".pos-chip"));
+  fireEvent.click(tab2View.getByRole("button", { name: "Add to order" }));
+  const session14 = tab2View.getByTestId("waiter-pos").getAttribute("data-session");
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[session14]).toHaveLength(2);
+
+  const tab1View = within(tab1.container);
+  fireEvent.click(tab1View.getByRole("button", { name: "Tables" }));
+  seatAndStageIn(tab1View, "Rana", "12");
+
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[session14]).toHaveLength(2);
+
+  fireEvent.click(tab2View.getAllByRole("button", { name: "Remove French Toast" })[0]);
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[session14]).toHaveLength(1);
+  fireEvent.click(tab1View.getByRole("button", { name: "Tables" }));
+  fireEvent.click(tab1View.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(tab1View.getByRole("button", { name: "Open order" }));
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[session14]).toHaveLength(1);
+});
 
 test("unsent drafts stay on their own table and waiter after refresh", () => {
   const storage = memory();
@@ -259,4 +306,27 @@ test("unsent ticket lines survive a refresh instead of falling back to a zero ch
   expect(screen.getByText(/French Toast/)).toBeInTheDocument();
   expect(screen.getByTestId("pos-total")).toHaveTextContent("63.00 SAR");
   expect(screen.getByTestId("pos-total")).not.toHaveTextContent("0.00 SAR");
+});
+
+test("sending a check with a held item keeps the hold wording", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Table 12,/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Start order" }));
+  fireEvent.click(screen.getByRole("button", { name: "2" }));
+  fireEvent.change(screen.getByLabelText("Guest name"), { target: { value: "Rana" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sweets" }));
+  fireEvent.click(document.querySelector(".pos-product"));
+  fireEvent.click(screen.getByRole("button", { name: "Add to order" }));
+  fireEvent.click(document.querySelector(".pos-product"));
+  fireEvent.click(screen.getByRole("button", { name: "Hold" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to order" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send to Kitchen" }));
+  expect(screen.getByText("Held items stay on the check until you remove the hold.")).toBeInTheDocument();
+  expect(screen.queryByText("Some items were not accepted and stayed on the check.")).not.toBeInTheDocument();
+  expect(screen.getByText("Table · Held")).toBeInTheDocument();
 });

@@ -143,6 +143,8 @@ function Backdrop({ label, children, onClose }) {
 export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null, branchId = "khobar", staffId = null }) {
   const catalogueLines = useMemo(() => lines || khobarCatalogueLines(), [lines]);
   const draftSaveFailed = useRef(false);
+  const dirtySessions = useRef(new Set());
+  const skipDraftPersist = useRef(true);
   const sending = useRef(false);
   const revisionRef = useRef(0);
   const [devSession, setDevSession] = useState(null);
@@ -191,7 +193,13 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     setDraftBag((prev) => {
       const current = prev.scope === draftScope ? prev.drafts : {};
       const next = typeof updater === "function" ? updater(current) : updater;
-      return { scope: draftScope, drafts: next && typeof next === "object" ? next : {} };
+      const draftsNext = next && typeof next === "object" ? next : {};
+      new Set([...Object.keys(current), ...Object.keys(draftsNext)]).forEach((sessionId) => {
+        if (JSON.stringify(current[sessionId] || []) !== JSON.stringify(draftsNext[sessionId] || [])) {
+          dirtySessions.current.add(sessionId);
+        }
+      });
+      return { scope: draftScope, drafts: draftsNext };
     });
   };
   const [selectedKey, setSelectedKey] = useState(null);
@@ -248,6 +256,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     }
     setDraftBag((prev) => {
       if (prev.scope !== draftScope) {
+        skipDraftPersist.current = true;
         return {
           scope: draftScope,
           drafts: restoreWaiterDrafts({
@@ -268,24 +277,56 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
           lines,
         };
       });
-      return {
-        scope: draftScope,
-        drafts: restoreWaiterDrafts({
-          state: restaurant.state,
-          branchId: draftBranchId,
-          userId: draftUserId,
-          records,
-        }),
-      };
+      const drafts = restoreWaiterDrafts({
+        state: restaurant.state,
+        branchId: draftBranchId,
+        userId: draftUserId,
+        records,
+      });
+      return { scope: draftScope, drafts };
     });
   }, [localStore, restaurant.state, draftBranchId, draftUserId, draftScope]);
 
   useEffect(() => {
+    if (!draftScope || typeof window === "undefined") return undefined;
+    function onStorage(event) {
+      if (event.key !== "nac-waiter-pos-drafts:v2") return;
+      const restored = restoreWaiterDrafts({
+        state: restaurant.state,
+        branchId: draftBranchId,
+        userId: draftUserId,
+        records: readScopedWaiterDraftRecords(localStore),
+      });
+      setDraftBag((prev) => {
+        const drafts = { ...restored };
+        dirtySessions.current.forEach((sessionId) => {
+          if (prev.drafts[sessionId]?.length) drafts[sessionId] = prev.drafts[sessionId];
+          else delete drafts[sessionId];
+        });
+        return { scope: draftScope, drafts };
+      });
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [localStore, restaurant.state, draftBranchId, draftUserId, draftScope]);
+
+  useEffect(() => {
     if (!draftScope || draftBag.scope !== draftScope) return;
+    if (skipDraftPersist.current) {
+      skipDraftPersist.current = false;
+      return;
+    }
+    const dirty = [...dirtySessions.current];
+    if (!dirty.length) return;
+    const draftsToWrite = {};
+    dirty.forEach((sessionId) => {
+      draftsToWrite[sessionId] = draftBag.drafts[sessionId] || [];
+    });
+    dirtySessions.current = new Set();
     const saved = writeScopedWaiterDrafts(localStore, {
       branchId: draftBranchId,
       userId: draftUserId,
-      drafts: draftBag.drafts,
+      drafts: draftsToWrite,
       sessions: restaurant.state.sessions,
     });
     if (saved?.ok === false && saved.reason === "storage_unavailable") {
@@ -665,12 +706,13 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
         setSelectedKey(null);
       }
       if (!latest?.ok) {
-        setNotice(noticeFor(latest?.reason));
+        setNotice(sentLocal.length
+          ? "Some items were not accepted and stayed on the check."
+          : noticeFor(latest?.reason));
         return;
       }
-      const stillOpen = (staged || []).filter((line) => !sentLocal.includes(line.localId));
-      if (stillOpen.length) {
-        setNotice("Some items were not accepted and stayed on the check.");
+      if (readyToSend.held.length) {
+        setNotice("Held items stay on the check until you remove the hold.");
         return;
       }
       setNotice(unrouted
@@ -697,7 +739,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       return;
     }
     const heldDrinks = (result.held || []).some((line) => line.station === "bar");
-    setNotice(heldDrinks ? "Sent to the kitchen. Drinks stayed on the check." : "Sent to the kitchen.");
+    if (readyToSend.held.length) {
+      setNotice("Held items stay on the check until you remove the hold.");
+    } else {
+      setNotice(heldDrinks ? "Sent to the kitchen. Drinks stayed on the check." : "Sent to the kitchen.");
+    }
     bump();
   }
 
