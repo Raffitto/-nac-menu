@@ -23,6 +23,7 @@ import EnterpriseKpiCard from "../components/enterprise/EnterpriseKpiCard";
 import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
 import "../theme/enterpriseDesignSystem.css";
+import "../styles/finance-center.css";
 
 export default function FinanceCenterView({ branchId = "khobar" }) {
   const rbac = useRbac();
@@ -101,7 +102,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
   }
 
   return (
-    <section className="nac-p1-report" data-testid="finance-center-view" aria-label="Finance Center">
+    <section className="nac-p1-report nac-finance-center" data-testid="finance-center-view" aria-label="Finance Center">
       <header className="nac-p1-header">
         <div>
           <p className="nac-p1-kicker">{branchDashboardName(branchId)} · Finance</p>
@@ -131,7 +132,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
           <div className="nac-ent-kpi-strip" data-testid="finance-metric-strip">
             {financeDraft.connectedRevenuePeriods.map((period) => (
               <EnterpriseKpiCard key={period.key}
-                label={period.label}
+                label={({week:"Week net sales",mtd:"MTD net sales",ytd:"YTD net sales",lyMtd:"Prior-year MTD net"})[period.key] || period.label}
                 value={period.netSalesMinor}
                 displayValue={period.netSalesMinor == null ? null : formatMinorSar(period.netSalesMinor)}
                 available={period.netSalesMinor != null}
@@ -145,7 +146,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             <h3>Revenue evidence · {snapshot.weekStart} to {snapshot.weekEnding}</h3>
             <p className="nac-p1-muted">Completed-order net sales, excluding VAT. These are commercial figures, not posted P&amp;L actuals.</p>
             {financeDraft.connectedRevenuePeriods.filter((period) => period.netSalesMinor == null && period.partialMinor != null).map((period) => (
-              <p key={period.key}><strong>{period.label}:</strong> partial covered sum {formatMinorSar(period.partialMinor)} · {period.partialLabel}</p>
+              <p key={period.key}><strong>{period.label}:</strong> {formatMinorSar(period.partialMinor)} · {period.partialLabel}</p>
             ))}
             <details>
               <summary>Weekly audit breakdown</summary>
@@ -155,20 +156,51 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             </details>
           </article>
 
-          <div className="nac-ent-coverage-grid" data-testid="finance-exceptions">
-            <article className="nac-ent-exception">
-              <strong>Budget schedule</strong>
-              <p className="nac-ent-muted">Finance-approved daily budget is not connected.</p>
-            </article>
-            <article className="nac-ent-exception">
-              <strong>Payroll, rent, OpEx</strong>
-              <p className="nac-ent-muted">Accruals stay Unavailable until finance supplies the official inputs.</p>
-            </article>
-            <article className="nac-ent-exception">
-              <strong>COGS and recipe cost</strong>
-              <p className="nac-ent-muted">Unverified costing is excluded. Missing cost is never shown as zero.</p>
-            </article>
-          </div>
+          <article className="nac-p1-card nac-finance-reconciliation">
+            <h2>Cash-Up vs Foodics reconciliation</h2>
+            <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
+            {recon ? (
+              <>
+                <div className="nac-finance-recon-grid" data-testid="finance-reconciliation-summary">
+                  <div><span>Covered days</span><strong>{recon.coveredDays}/{recon.expectedDays}</strong></div>
+                  <div><span>Signed delta</span><strong>{recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</strong></div>
+                  <div><span>Absolute variance</span><strong>{recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</strong></div>
+                </div>
+                <p className="nac-p1-muted">Status: {recon.status} · Current comparison uses post-discount Ex-VAT. Historical Foodics values are retained.</p>
+              </>
+            ) : null}
+            <details className="nac-finance-threshold">
+              <summary>Reconciliation threshold</summary>
+            <label className="nac-p1-field">
+              Owner threshold % (blank = informational)
+              <input
+                className="nac-p1-input"
+                type="number"
+                value={threshold}
+                onChange={(e) => setThreshold(e.target.value)}
+                placeholder="Leave blank"
+                data-testid="recon-threshold-input"
+              />
+            </label>
+            </details>
+            {(snapshot.reconciliation?.rows || []).some((row) => row.audit_note) ? (
+              <div className="nac-p1-card" data-testid="finance-recon-audit-history">
+                <h3>Audit history</h3>
+                {(snapshot.reconciliation.rows || []).filter((row) => row.audit_note).map((row) => (
+                  <p key={row.business_date}>{row.business_date}: {row.audit_note}</p>
+                ))}
+              </div>
+            ) : null}
+          </article>
+
+          <details className="nac-p1-card nac-finance-disclosure" data-testid="finance-exceptions">
+            <summary>Finance inputs not connected <span>Budget · expenses · costing</span></summary>
+            <ul className="nac-finance-gaps">
+              <li><strong>Budget schedule:</strong> Finance-approved daily budget is not connected.</li>
+              <li><strong>Payroll, rent and OpEx:</strong> official accruals are required.</li>
+              <li><strong>COGS and recipe cost:</strong> unverified cost is excluded, not treated as zero.</li>
+            </ul>
+          </details>
 
           <div className="nac-p1-actions">
             <button type="button" className="nac-pc-btn" onClick={() => setPrintJob({ scopeKey, job: financePnlPrintJob(snapshot, financeDraft, recon) })}>
@@ -177,8 +209,9 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportPnl}>Export Excel (.xlsx)</button>
           </div>
 
-          <article className="nac-p1-card nac-p1-section">
-            <h2>{branchId === "khobar" ? "Official Khobar P&L groups" : "P&L draft · Khobar template"}</h2>
+          <details className="nac-p1-card nac-finance-disclosure" data-testid="finance-pnl-details">
+            <summary>{branchId === "khobar" ? "Official Khobar P&L groups" : "P&L draft · Khobar template"} <span>128 lines · draft, Finance signoff pending</span></summary>
+            <p className="nac-p1-muted">Expand a group to inspect the exact account structure. No unsupported P&L amounts are inferred.</p>
             {groups.map(([group, lines]) => {
               const total = lines.find((l) => l.kind !== "line") || lines[lines.length - 1];
               const open = Boolean(expanded[group]);
@@ -229,43 +262,10 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
                 </div>
               );
             })}
-          </article>
+          </details>
 
-          <article className="nac-p1-card nac-p1-section">
-            <h2>Cash-Up vs Foodics Reconciliation</h2>
-            <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
-            <label className="nac-p1-field">
-              Owner threshold % (blank = informational)
-              <input
-                className="nac-p1-input"
-                type="number"
-                value={threshold}
-                onChange={(e) => setThreshold(e.target.value)}
-                placeholder="Leave blank"
-                data-testid="recon-threshold-input"
-              />
-            </label>
-            {recon ? (
-              <div>
-                <p>Covered days: {recon.coveredDays}/{recon.expectedDays}</p>
-                <p>Signed delta: {recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</p>
-                <p>Abs variance: {recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</p>
-                <p>Status: {recon.status}</p>
-                <p className="nac-p1-muted">Current comparison uses post-discount Ex-VAT. Stored Foodics sales remain the historical audit figure.</p>
-              </div>
-            ) : null}
-            {(snapshot.reconciliation?.rows || []).some((row) => row.audit_note) ? (
-              <div className="nac-p1-card" data-testid="finance-recon-audit-history">
-                <h3>Audit history</h3>
-                {(snapshot.reconciliation.rows || []).filter((row) => row.audit_note).map((row) => (
-                  <p key={row.business_date}>{row.business_date}: {row.audit_note}</p>
-                ))}
-              </div>
-            ) : null}
-          </article>
-
-          <article className="nac-p1-card nac-p1-section">
-            <h2>Historical Income Statement validator</h2>
+          <details className="nac-p1-card nac-finance-disclosure" data-testid="finance-historical-validator">
+            <summary>Historical Income Statement validator <span>Local workbook check</span></summary>
             <p className="nac-p1-muted">Parsed locally in the browser. Nothing is uploaded or stored.</p>
             <label className="nac-file-picker">
               <span className="nac-pc-btn nac-pc-btn--secondary">Choose P&amp;L workbook</span>
@@ -304,7 +304,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
                 </div>
               </div>
             ) : null}
-          </article>
+          </details>
         </>
       ) : null}
 

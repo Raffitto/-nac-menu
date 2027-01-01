@@ -30,6 +30,9 @@ test("finance presents scoped revenue, selects a Saturday, and closes a prior br
   expect(screen.getByTestId("finance-revenue-week")).toHaveTextContent("700");
   expect(screen.getByTestId("finance-revenue-mtd")).toHaveTextContent("2,600");
   expect(screen.getByTestId("finance-revenue-ytd")).toHaveTextContent("Unavailable");
+  expect(screen.getByTestId("finance-pnl-details")).not.toHaveAttribute("open");
+  expect(screen.getByTestId("finance-exceptions")).not.toHaveAttribute("open");
+  expect(screen.getByTestId("finance-reconciliation-summary")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button",{name:"Print / PDF P&L"}));
   expect(screen.getByTestId("finance-print")).toBeInTheDocument();
   rerender(<FinanceCenterView branchId="hettin"/>);

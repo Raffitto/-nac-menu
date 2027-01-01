@@ -1,0 +1,42 @@
+/* Finance-only hierarchy: visible evidence first, lengthy unmapped accounting
+   structure and workbook tools remain available behind clear disclosures. */
+.nac-finance-center {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.nac-finance-center .nac-p1-header { margin-bottom: 0; }
+.nac-finance-center .nac-p1-header .nac-p1-actions { align-items: end; }
+.nac-finance-center .nac-p1-card { min-width: 0; padding: 16px; }
+.nac-finance-center .nac-p1-card h2 { font-size: 1.15rem; margin: 0 0 10px; }
+.nac-finance-center .nac-ent-kpi { cursor: default; min-width: 0; }
+.nac-finance-center .nac-ent-kpi-value { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.nac-finance-center .nac-ent-kpi-meta { gap: 5px; }
+.nac-finance-reconciliation .nac-finance-recon-grid {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 12px 0;
+}
+.nac-finance-recon-grid > div { border: 1px solid var(--p1-border); border-radius: 10px; padding: 12px; display: grid; gap: 7px; }
+.nac-finance-recon-grid span { color: var(--p1-muted); font-size: .76rem; }
+.nac-finance-recon-grid strong { font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.nac-finance-disclosure > summary, .nac-finance-threshold > summary {
+  cursor: pointer; font-size: 1rem; font-weight: 600; color: var(--p1-ink);
+}
+.nac-finance-disclosure > summary > span {
+  display: inline-block; color: var(--p1-muted); font-weight: 400; font-size: .8rem; margin-left: 8px;
+}
+.nac-finance-disclosure[open] > summary { margin-bottom: 14px; }
+.nac-finance-threshold { margin-top: 12px; }
+.nac-finance-threshold[open] > summary { margin-bottom: 10px; }
+.nac-finance-gaps { padding-left: 1.15rem; margin-bottom: 0; }
+.nac-finance-center .nac-p1-group-toggle { margin-top: 7px; overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .nac-finance-center { gap: 12px; }
+  .nac-finance-center .nac-ent-kpi-strip { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .nac-finance-center .nac-ent-kpi { padding: 11px; }
+  .nac-finance-center .nac-ent-kpi-label { font-size: .66rem; }
+  .nac-finance-center .nac-ent-kpi-value { font-size: clamp(.9rem,3.8vw,1.15rem); }
+  .nac-finance-center .nac-ent-kpi-meta { font-size: .68rem; }
+  .nac-finance-reconciliation .nac-finance-recon-grid { grid-template-columns: 1fr; gap: 6px; }
+  .nac-finance-recon-grid > div { display: flex; justify-content: space-between; align-items: baseline; }
+  .nac-finance-disclosure > summary > span { display: block; margin: 5px 0 0 15px; }
+}
