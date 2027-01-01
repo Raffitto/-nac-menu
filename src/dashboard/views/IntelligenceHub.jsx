@@ -17,7 +17,7 @@ import {
 import { MenuBiDashboardProvider, useMenuBiDashboardContext } from "../context/MenuBiDashboardContext";
 import OperationalTrustBadge from "../components/OperationalTrustBadge";
 import { useRbac } from "../context/RbacContext";
-import { PERMISSIONS } from "../config/rbac";
+import { PERMISSIONS, reviewAllowedBranchIds } from "../config/rbac";
 import IntelligenceTabPanels from "../intelligence/IntelligenceTabPanels";
 import IntelligenceCommandPalette from "../intelligence/IntelligenceCommandPalette";
 import IntelligenceMobileShell from "../intelligence/mobile/IntelligenceMobileShell";
@@ -289,9 +289,11 @@ function IntelligenceHubMobile() {
 
 export default function IntelligenceHub() {
   const isMobile = useMobileIntelligenceLayout();
+  const rbac = useRbac();
+  const reviewBranchIds = rbac.profile?.authenticated ? reviewAllowedBranchIds(rbac.profile) : [];
 
   return (
-    <GooglePlacesProvider>
+    <GooglePlacesProvider branchIds={reviewBranchIds}>
       <MenuBiDashboardProvider options={{ source: "IntelligenceHub" }}>
         {isMobile ? <IntelligenceHubMobile /> : <IntelligenceHubDesktop />}
       </MenuBiDashboardProvider>

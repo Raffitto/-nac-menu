@@ -1,6 +1,5 @@
 import React from "react";
 import { branchDisplayName } from "../utils/rangeState";
-import { GOOGLE_PLACE_BRANCHES } from "../config/googleBranchPlaces";
 import { useGooglePlaceMetrics } from "../hooks/useGooglePlaceMetrics";
 import GoogleReputationBadge from "./GoogleReputationBadge";
 
@@ -8,18 +7,19 @@ import GoogleReputationBadge from "./GoogleReputationBadge";
  * Executive row — Google reputation for all branches.
  */
 export default function GoogleReputationStrip({ title = "Google reputation (public)" }) {
-  const { loading, byBranch, error } = useGooglePlaceMetrics(null);
+  const { loading, byBranch, loadingByBranch, scopeIds = [], error } = useGooglePlaceMetrics(null);
+  if (!scopeIds.length) return null;
 
   return (
     <section className="nac-google-rep-strip" aria-label={title}>
       <p className="nac-google-rep-strip-title">{title}</p>
       <div className="nac-google-rep-strip-grid">
-        {GOOGLE_PLACE_BRANCHES.map((branchId) => (
+        {scopeIds.map((branchId) => (
           <div key={branchId} className="nac-google-rep-strip-card">
             <span className="nac-google-rep-strip-branch">{branchDisplayName(branchId)}</span>
             <GoogleReputationBadge
               metrics={byBranch[branchId]}
-              loading={loading}
+              loading={Boolean(loadingByBranch?.[branchId])}
               compact
             />
           </div>

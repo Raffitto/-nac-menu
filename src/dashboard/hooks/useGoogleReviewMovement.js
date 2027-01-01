@@ -1,101 +1,98 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { GOOGLE_PLACE_BRANCHES } from "../config/googleBranchPlaces";
 import {
   buildAllBranchGoogleMovement,
   fetchGoogleReviewSnapshots,
   upsertTodayGoogleReviewSnapshots,
 } from "../utils/googleReviewSnapshotHistory";
-import { fetchBranchGooglePlaceMetrics } from "../services/googlePlacesService";
+import { reputationBranchIds, fetchLiveBranchReputation } from "../services/branchReputationService";
 
-/**
- * Load snapshot history + optional capture from live Places metrics.
- */
+const EMPTY = { key: "", snapshots: [], loading: false, captureNote: null };
+
+function scopedLiveMetrics(byBranch, ids) {
+  return Object.fromEntries(ids.flatMap((id) => {
+    const m = byBranch[id];
+    return m && m.fromSnapshot !== true && !m.unavailable && !m.error && Number.isFinite(m.rating) && Number.isFinite(m.totalReviews)
+      ? [[id, m]] : [];
+  }));
+}
+
+/** Load complete stored history for the explicit authorized branch scope only. */
 export function useGoogleReviewMovement({
   byBranch = {},
+  branchIds = [],
   enabled = true,
   captureOnLoad = false,
   periodRange = "month",
 } = {}) {
-  const [snapshots, setSnapshots] = useState([]);
-  const [loading, setLoading] = useState(Boolean(enabled));
-  const [captureNote, setCaptureNote] = useState(null);
-  const capturedOnceRef = useRef(false);
-
-  const metricsFingerprint = useMemo(
-    () =>
-      GOOGLE_PLACE_BRANCHES.map(
-        (b) => `${b}:${byBranch[b]?.totalReviews ?? "x"}:${byBranch[b]?.rating ?? "x"}`,
-      ).join("|"),
-    [byBranch],
-  );
+  const key = reputationBranchIds(enabled ? branchIds : []).join(",");
+  const ids = useMemo(() => key ? key.split(",") : [], [key]);
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const [state, setState] = useState(EMPTY);
+  const reqId = useRef(0);
+  const capturedRef = useRef(new Set());
 
   const reload = useCallback(async () => {
-    const { data, error } = await fetchGoogleReviewSnapshots();
-    if (!error) setSnapshots(data);
-    return { data, error };
-  }, []);
+    const request = ++reqId.current;
+    if (!key) {
+      setState(EMPTY);
+      return { data: [], error: null };
+    }
+    setState((prev) => ({key, snapshots: prev.key === key ? prev.snapshots : [], captureNote: prev.key === key ? prev.captureNote : null, loading:true}));
+    try {
+      const {data, error} = await fetchGoogleReviewSnapshots(ids);
+      if (keyRef.current === key && request === reqId.current) {
+        setState((prev) => ({key, snapshots:error ? [] : data, captureNote:error ? "Google snapshot history unavailable. Retry." : prev.captureNote, loading:false}));
+      }
+      return {data, error};
+    } catch (error) {
+      if (keyRef.current === key && request === reqId.current) setState({key, snapshots:[], captureNote:"Google snapshot history unavailable. Retry.", loading:false});
+      return {data:[], error};
+    }
+  }, [key, ids]);
 
   useEffect(() => {
-    if (!enabled) {
-      setLoading(false);
-      return undefined;
-    }
+    reload();
+    return () => { reqId.current += 1; };
+  }, [reload]);
 
+  const live = scopedLiveMetrics(byBranch, ids);
+  const fingerprint = Object.entries(live).map(([id, m]) => `${id}:${m.rating}:${m.totalReviews}`).join("|");
+  useEffect(() => {
+    if (!captureOnLoad || !key || !fingerprint || capturedRef.current.has(fingerprint)) return;
+    capturedRef.current.add(fingerprint);
     let cancelled = false;
-
-    (async () => {
-      setLoading(true);
-      try {
-        if (
-          captureOnLoad &&
-          !capturedOnceRef.current &&
-          metricsFingerprint.includes(":") &&
-          !metricsFingerprint.includes(":x:")
-        ) {
-          capturedOnceRef.current = true;
-          const cap = await upsertTodayGoogleReviewSnapshots(byBranch);
-          if (!cancelled && cap.skipped && cap.reason === "auth_required") {
-            setCaptureNote("Sign in to save daily Google snapshots.");
-          } else if (!cancelled && !cap.skipped && !cap.error) {
-            setCaptureNote(null);
-          }
-        }
-        const { data, error } = await fetchGoogleReviewSnapshots();
-        if (!cancelled && !error) setSnapshots(data);
-      } finally {
-        if (!cancelled) setLoading(false);
+    upsertTodayGoogleReviewSnapshots(live).then((result) => {
+      if (cancelled || keyRef.current !== key) return;
+      if (result?.skipped && result.reason === "auth_required") {
+        setState((prev) => prev.key === key ? {...prev, captureNote:"Sign in to save daily Google snapshots."} : prev);
+      } else if (!result?.skipped && !result?.error) {
+        reload();
       }
-    })();
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [captureOnLoad, key, fingerprint, reload]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, captureOnLoad, metricsFingerprint, byBranch]);
-
-  const movementByBranch = useMemo(() => {
-    const reports = buildAllBranchGoogleMovement(snapshots, { periodRange });
-    return Object.fromEntries(reports.map((r) => [r.branch_id, r]));
-  }, [snapshots, periodRange]);
-
-  const movementList = useMemo(
-    () => buildAllBranchGoogleMovement(snapshots, { periodRange }),
-    [snapshots, periodRange],
-  );
+  const current = state.key === key ? state : { ...EMPTY, loading: Boolean(key) };
+  const movementList = useMemo(() => buildAllBranchGoogleMovement(current.snapshots, {periodRange})
+    .filter((row) => ids.includes(row.branch_id)), [current.snapshots, periodRange, ids]);
+  const movementByBranch = useMemo(() => Object.fromEntries(movementList.map((row) => [row.branch_id, row])), [movementList]);
 
   return {
-    loading,
-    snapshots,
+    loading: current.loading,
+    snapshots: current.snapshots,
     movementByBranch,
     movementList,
-    captureNote,
+    captureNote: current.captureNote,
     reload,
     captureToday: async (metricsByBranch) => {
-      const source =
-        Object.keys(metricsByBranch || {}).length > 0
-          ? metricsByBranch
-          : await fetchBranchGooglePlaceMetrics(null);
-      const result = await upsertTodayGoogleReviewSnapshots(source);
-      await reload();
+      if (!key) return {skipped:true, reason:"no_authorized_branches"};
+      const candidate = metricsByBranch && Object.keys(metricsByBranch).length
+        ? metricsByBranch
+        : Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await fetchLiveBranchReputation(id)])));
+      if (keyRef.current !== key) return {skipped:true, reason:"scope_changed"};
+      const result = await upsertTodayGoogleReviewSnapshots(scopedLiveMetrics(candidate, ids));
+      if (keyRef.current === key) await reload();
       return result;
     },
   };

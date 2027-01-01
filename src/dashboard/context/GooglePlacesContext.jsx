@@ -1,123 +1,40 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { fetchBranchGooglePlaceMetrics } from "../services/googlePlacesService";
-import {
-  fetchGoogleReviewSnapshots,
-  upsertTodayGoogleReviewSnapshots,
-} from "../utils/googleReviewSnapshotHistory";
-import { GOOGLE_PLACE_BRANCHES } from "../config/googleBranchPlaces";
-import { branchDisplayName } from "../utils/rangeState";
+import React, { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { upsertTodayGoogleReviewSnapshots } from "../utils/googleReviewSnapshotHistory";
+import { reputationBranchIds } from "../services/branchReputationService";
+import useBranchReputation from "../hooks/useBranchReputation";
 
 const GooglePlacesContext = createContext(null);
 
-function snapshotsToMetrics(rows = [], targets) {
-  const latest = {};
-  for (const row of rows || []) {
-    const id = String(row.branch_id || "").toLowerCase();
-    if (!id) continue;
-    if (targets && !targets.includes(id)) continue;
-    const prev = latest[id];
-    if (!prev || String(row.snapshot_date) > String(prev.snapshot_date)) {
-      latest[id] = row;
-    }
-  }
-  return Object.fromEntries(
-    Object.entries(latest).map(([id, row]) => [
-      id,
-      {
-        placeId: null,
-        rating: row.rating != null ? Number(row.rating) : null,
-        totalReviews: row.review_count != null ? Number(row.review_count) : null,
-        displayName: row.branch_name || branchDisplayName(id),
-        error: row.rating == null && row.review_count == null ? "no_snapshot" : null,
-        lastUpdated: row.snapshot_date || row.captured_at || null,
-        fromSnapshot: true,
-      },
-    ]),
-  );
-}
-
-export function GooglePlacesProvider({ children, enabled = true, branchIds = null }) {
-  const [loading, setLoading] = useState(Boolean(enabled));
-  const [byBranch, setByBranch] = useState({});
-  const [error, setError] = useState(null);
-  const targetKey = Array.isArray(branchIds) && branchIds.length
-    ? branchIds.map((id) => String(id).toLowerCase()).sort().join(",")
-    : "all";
-
+/** Public reputation is explicitly scoped; empty scope never means every branch. */
+export function GooglePlacesProvider({ children, enabled = true, branchIds = [] }) {
+  const scopeIds = reputationBranchIds(enabled && Array.isArray(branchIds) ? branchIds : []);
+  const { key, byBranch, loadingByBranch } = useBranchReputation(scopeIds);
+  const loading = scopeIds.some((id) => loadingByBranch[id]);
+  const error = !loading && scopeIds.length > 0 && scopeIds.every((id) => byBranch[id]?.rating == null)
+    ? scopeIds.every((id) => byBranch[id]?.error === "google_places_unconfigured") ? "google_places_unconfigured" : "unavailable"
+    : null;
+  const lastCapture = useRef("");
+  // Preserve the existing daily capture behavior, but only for valid live
+  // results in the current authorized scope. Never re-save a stored fallback.
   useEffect(() => {
-    if (!enabled) {
-      setLoading(false);
-      return undefined;
-    }
-
-    let cancelled = false;
-    const targets = targetKey === "all" ? null : targetKey.split(",");
-
-    (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const { data: snaps, error: snapErr } = await fetchGoogleReviewSnapshots(
-          targets || GOOGLE_PLACE_BRANCHES,
-        );
-        if (cancelled) return;
-        const fromSnaps = snapshotsToMetrics(snaps || [], targets);
-        if (Object.keys(fromSnaps).length) {
-          setByBranch(fromSnaps);
-          setLoading(false);
-        }
-
-        const live = targets
-          ? Object.assign(
-              {},
-              ...(await Promise.all(targets.map((id) => fetchBranchGooglePlaceMetrics(id)))),
-            )
-          : await fetchBranchGooglePlaceMetrics(null);
-        if (cancelled) return;
-
-        const merged = { ...fromSnaps };
-        for (const [id, metrics] of Object.entries(live || {})) {
-          if (metrics?.rating != null || metrics?.totalReviews != null) {
-            merged[id] = { ...metrics, fromSnapshot: false, lastUpdated: new Date().toISOString() };
-          } else if (!merged[id]) {
-            merged[id] = {
-              ...metrics,
-              error: metrics?.error || (snapErr ? "no_snapshot" : "unavailable"),
-            };
-          }
-        }
-        setByBranch(merged);
-        upsertTodayGoogleReviewSnapshots(live).catch(() => {});
-        const mergedEntries = Object.values(merged);
-        const failed = mergedEntries.every((m) => m?.rating == null);
-        if (failed) {
-          const unconfigured = mergedEntries.some(
-            (m) => m?.error === "google_places_unconfigured",
-          );
-          setError(unconfigured && !Object.keys(fromSnaps).length ? "google_places_unconfigured" : "unavailable");
-        }
-      } catch {
-        if (!cancelled) {
-          setError("fetch_error");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, targetKey]);
+    if (!key || loading) return;
+    const live = Object.fromEntries(scopeIds.flatMap((id) => {
+      const metrics = byBranch[id];
+      return metrics?.fromSnapshot === false && Number.isFinite(metrics.rating) && Number.isFinite(metrics.totalReviews)
+        ? [[id, metrics]] : [];
+    }));
+    const fingerprint = Object.entries(live).map(([id, m]) => `${id}:${m.rating}:${m.totalReviews}`).join("|");
+    if (!fingerprint || fingerprint === lastCapture.current) return;
+    lastCapture.current = fingerprint;
+    upsertTodayGoogleReviewSnapshots(live).catch(() => {});
+  }, [key, loading, byBranch]); // scopeIds are represented by key
 
   const value = useMemo(
-    () => ({ loading, byBranch, error }),
-    [loading, byBranch, error],
+    () => ({ loading, byBranch, loadingByBranch, scopeIds: key ? key.split(",") : [], error }),
+    [key, loading, byBranch, loadingByBranch, error],
   );
 
-  return (
-    <GooglePlacesContext.Provider value={value}>{children}</GooglePlacesContext.Provider>
-  );
+  return <GooglePlacesContext.Provider value={value}>{children}</GooglePlacesContext.Provider>;
 }
 
 export function useGooglePlacesContext() {

@@ -185,11 +185,7 @@ export default function BranchesView() {
                     loading={Boolean(googleLoadingByBranch[id] && googleByBranch[id]?.rating == null)}
                     compact
                   />
-                  {googleByBranch[id]?.fromSnapshot && (
-                    <p className="nac-ent-muted" style={{ margin: "0.25rem 0", fontSize: "0.72rem" }}>
-                      Stored Google snapshot · {googleByBranch[id].lastUpdated}
-                    </p>
-                  )}
+
                 </div>
                 <p style={{ margin: 0, fontSize: "0.8rem", color: "rgba(249,249,247,0.5)" }}>
                   {menuStatus === "success" && menu.sessions != null ? `${menu.sessions} menu sessions · ${menu.events ?? "—"} events` : "—"}
