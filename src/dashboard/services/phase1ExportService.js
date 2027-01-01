@@ -58,7 +58,8 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
     ["Discounts (SAR)", week.discountMinor == null ? UNAVAILABLE_LABEL : week.discountMinor / 100, "distinct from net sales"],
     ["Voids", week.voidCount == null ? UNAVAILABLE_LABEL : week.voidCount, "not double-deducted"],
     ["QR / Review Redirects", snapshot.reviews.redirectCount == null ? UNAVAILABLE_LABEL : snapshot.reviews.redirectCount, "separate from Google rating"],
-    ["Google Rating", UNAVAILABLE_LABEL, "source not connected"],
+    ["Google Rating (published)", snapshot.reviews.googleRating ?? UNAVAILABLE_LABEL, snapshot.reviews.googleSnapshotDate ? "Stored snapshot as of " + snapshot.reviews.googleSnapshotDate : "No verified dated snapshot"],
+    ["Total public Google reviews (not weekly additions)", snapshot.reviews.googleReviewCount ?? UNAVAILABLE_LABEL, snapshot.reviews.googleSnapshotDate ? "Stored snapshot as of " + snapshot.reviews.googleSnapshotDate : "No verified dated snapshot"],
   ];
 
   const data = [
@@ -83,6 +84,7 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
     ["Exceptions", snapshot.exceptions.length],
     ...snapshot.exceptions.map((ex, i) => ["Exception " + (i + 1), JSON.stringify(ex)]),
     ["Provenance commercial", JSON.stringify(snapshot.provenance.commercial)],
+    ["Provenance stock", JSON.stringify(snapshot.provenance.stock)],
   ];
 
   const trend = [
@@ -437,6 +439,11 @@ export function weeklyManagementPrintJob(snapshot) {
         ["Coverage", week.coverage.label],
         ["Budget Variance", UNAVAILABLE_LABEL],
       ]),
+      facts("google-reputation", "Published Google reputation", [
+        ["Rating", snapshot.reviews.googleRating == null ? UNAVAILABLE_LABEL : String(snapshot.reviews.googleRating)],
+        ["Total public reviews", snapshot.reviews.googleReviewCount == null ? UNAVAILABLE_LABEL : String(snapshot.reviews.googleReviewCount)],
+        ["Stored snapshot date", snapshot.reviews.googleSnapshotDate || UNAVAILABLE_LABEL],
+      ], "Point-in-time Google snapshot, not the number of reviews added during this week."),
       {
         id: "exceptions",
         title: "Exceptions Register",

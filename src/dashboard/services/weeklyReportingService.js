@@ -55,6 +55,7 @@ const OBS_SELECT =
 const RECON_SELECT =
   "branch_id,business_date,cash_up_sales,foodics_sales,absolute_difference,percentage_difference";
 const REVIEW_SELECT = "branch_id,review_date,staff_name,review_count";
+const GOOGLE_SNAPSHOT_SELECT = "branch_id,snapshot_date,rating,review_count";
 const FRESHNESS_SELECT = "dataset,branch_id,data_through,last_success_at,status,quality";
 const SYNC_SELECT = "report_type,branch_id,last_success_date,updated_at";
 const MOVEMENT_SELECT =
@@ -737,15 +738,21 @@ export function buildStockPack({ movements, ingredients, recipes, invoices, week
 
   let source = "inventory_movements";
   let v3Exceptions = [];
-  if (v3Wastage?.ok && Array.isArray(v3Wastage.records) && v3Wastage.records.length) {
+  if (v3Wastage?.ok && Array.isArray(v3Wastage.records)) {
     const mapped = mapV3RecordsToJohnSheets(v3Wastage.records, weekDates);
-    for (const key of Object.keys(john)) {
-      if (mapped.sheets[key]?.length) john[key] = mapped.sheets[key];
-    }
+    // John's official V3 workflow is a single source: an empty V3 category
+    // cannot silently pull unrelated inventory movements into the workbook.
+    for (const key of Object.keys(john)) john[key] = mapped.sheets[key] || [];
     v3Exceptions = mapped.exceptions;
     source = "v3_wastage_workbook";
   }
 
+  const mappedEntryDates = [...new Set(Object.values(john).flatMap((rows) =>
+    rows.flatMap((row) => Object.entries(row.days || {})
+      .filter(([date, qty]) => weekSet.has(date) && qty != null)
+      .map(([date]) => date)),
+  ))].sort();
+  const lastMappedEntryDate = source === "v3_wastage_workbook" ? mappedEntryDates.at(-1) || null : null;
   const v3Count = source === "v3_wastage_workbook"
     ? Object.values(john).reduce((sum, rows) => sum + rows.length, 0)
     : 0;
@@ -759,9 +766,13 @@ export function buildStockPack({ movements, ingredients, recipes, invoices, week
     staffFood: packFor(STAFF_FOOD_MOVEMENT_TYPES, "BOH"),
     john,
     source,
+    lastMappedEntryDate,
+    mappedEntryDates,
     classificationExceptions: [...classificationExceptions, ...v3Exceptions],
     coverageLabel: source === "v3_wastage_workbook"
-      ? v3Count + " v3 workbook rows mapped to John's departmental sheets"
+      ? v3Count
+        ? v3Count + " V3 departmental item rows mapped to John's sheets"
+        : "No V3 entries mapped in the selected department range"
       : movements
       ? inWeek.length
         ? inWeek.length + " verified weekly movements"
@@ -855,6 +866,17 @@ export function assertReportAccess({ profile, branchId, navId = "weekly-reports"
   return { ok: true, branchId: effective };
 }
 
+function stockProvenance(stock, branchId) {
+  return provenance({
+    source: stock.source,
+    revisionOrFreshness: stock.mappedEntryDates.at(-1) || null,
+    unit: "source units",
+    scope: branchId,
+    coveredDays: { expected: stock.days.length, available: stock.mappedEntryDates.length, note: "Days with mapped entries; no activity does not prove zero or full coverage." },
+    exceptionStatus: stock.hygiene.flaggedCount || stock.classificationExceptions.length ? "exceptions_present" : "none",
+  });
+}
+
 function freezeSnapshot(snapshot) {
   return Object.freeze(JSON.parse(JSON.stringify(snapshot)));
 }
@@ -875,6 +897,7 @@ export function applyV3WastageToSnapshot(snapshot, parsed, range = {}) {
   });
   const next = JSON.parse(JSON.stringify(snapshot));
   next.stock = stock;
+  next.provenance.stock = stockProvenance(stock, snapshot.branchId);
   next.v3Binding = {
     branchId: snapshot.branchId,
     managementWeekStart: snapshot.weekStart,
@@ -890,6 +913,18 @@ export function applyV3WastageToSnapshot(snapshot, parsed, range = {}) {
   }
   next.departmental = buildDepartmentalPacks(next);
   return freezeSnapshot(next);
+}
+
+/** A public rating is a point-in-time stock, not a weekly review count. */
+export function googleReputationAtWeekEnd(rows, branchId, weekEnd) {
+  const candidates = (Array.isArray(rows) ? rows : []).flatMap((row) => {
+    const date = parseIsoDate(row?.snapshot_date);
+    const rating = toFiniteNumber(row?.rating);
+    const count = toFiniteNumber(row?.review_count);
+    if (row?.branch_id !== branchId || !date || date > weekEnd || rating == null || rating < 1 || rating > 5) return [];
+    return [{ date, rating, count: count != null && Number.isInteger(count) && count >= 0 ? count : null }];
+  }).sort((a, b) => b.date.localeCompare(a.date));
+  return candidates[0] || null;
 }
 
 export function buildWeeklySnapshotFromSources({
@@ -973,9 +1008,12 @@ export function buildWeeklySnapshotFromSources({
   const freshness = Array.isArray(sources.freshness) ? sources.freshness : [];
   const ordersFresh = freshness.find((row) => row.dataset === "orders")?.data_through || null;
 
-  const unmapped = UNMAPPED_EXTERNAL_FEEDS.map((feed) => ({
+  const google = googleReputationAtWeekEnd(sources.googleSnapshots, branchId, windows.week.end);
+  const unmapped = UNMAPPED_EXTERNAL_FEEDS.filter((feed) => feed.id !== "google_rating" || !google).map((feed) => ({
     ...feed,
-    status: UNAVAILABLE_LABEL + " — source not connected",
+    status: feed.id === "google_rating"
+      ? UNAVAILABLE_LABEL + " — no verified stored snapshot on or before the selected week end"
+      : UNAVAILABLE_LABEL + " — source not connected",
   }));
   if (lyYtd.coverage.available === 0) {
     unmapped.find((f) => f.id === "prior_year_foodics_daily").status = UNAVAILABLE_LABEL + " — source not connected";
@@ -1011,7 +1049,9 @@ export function buildWeeklySnapshotFromSources({
     reviews: {
       redirectCount: reviewDates.size ? reviewCount : null,
       coverage: coverageForDates(windows.week.dates, reviewDates),
-      googleRating: null,
+      googleRating: google?.rating ?? null,
+      googleReviewCount: google?.count ?? null,
+      googleSnapshotDate: google?.date ?? null,
     },
     reception: {
       qrScans,
@@ -1032,14 +1072,7 @@ export function buildWeeklySnapshotFromSources({
         coveredDays: week.coverage,
         exceptionStatus: exceptions.length ? "exceptions_present" : "none",
       }),
-      stock: provenance({
-        source: "inventory_movements",
-        revisionOrFreshness: windows.week.end,
-        unit: "canonical",
-        scope: branchId,
-        coveredDays: { expected: 7, available: stock.coverageLabel === UNAVAILABLE_LABEL ? 0 : 7 },
-        exceptionStatus: stock.hygiene.flaggedCount ? "hygiene_flags" : "none",
-      }),
+      stock: stockProvenance(stock, branchId),
     },
   };
 
@@ -1153,7 +1186,9 @@ export function buildDepartmentalPacks(snapshot) {
       qrScans: snapshot.reception.qrScans,
       menuOpens: snapshot.reception.menuOpens,
       reviewRedirects: snapshot.reviews.redirectCount,
-      googleRating: null,
+      googleRating: snapshot.reviews.googleRating ?? null,
+      googleReviewCount: snapshot.reviews.googleReviewCount ?? null,
+      googleSnapshotDate: snapshot.reviews.googleSnapshotDate ?? null,
       reservations: null,
     },
     boh: {
@@ -1219,6 +1254,7 @@ export async function fetchWeeklyReportingSnapshot({
     obsRes,
     reconRes,
     reviewRes,
+    googleSnapshotRes,
     freshnessRes,
     syncRes,
     movementsRes,
@@ -1259,6 +1295,11 @@ export async function fetchWeeklyReportingSnapshot({
     safeQuery("google_review_tracking_entries", () =>
       client.from("google_review_tracking_entries").select(REVIEW_SELECT).eq("branch_id", branch).gte("review_date", windows.week.start).lte("review_date", end).limit(500),
     ),
+    safeQuery("google_review_snapshots", () =>
+      client.from("google_review_snapshots").select(GOOGLE_SNAPSHOT_SELECT)
+        .eq("branch_id", branch).lte("snapshot_date", end)
+        .order("snapshot_date", { ascending: false }).limit(7),
+    ),
     safeQuery("commerce_dataset_freshness", () =>
       client.from("commerce_dataset_freshness").select(FRESHNESS_SELECT).eq("branch_id", branch),
     ),
@@ -1289,7 +1330,7 @@ export async function fetchWeeklyReportingSnapshot({
   }
 
   const orders = weekOrdersRes.ok ? [...(historyOrdersRes.ok ? historyOrdersRes.data || [] : []), ...(weekOrdersRes.data || [])] : null;
-  const sourceErrors = [weekOrdersRes, historyOrdersRes, itemsRes, obsRes, reconRes, reviewRes, freshnessRes, syncRes, movementsRes, invoicesRes, recipesRes, ingredientsRes, rollupRes].filter((res) => !res.ok).map((res) => res.label);
+  const sourceErrors = [weekOrdersRes, historyOrdersRes, itemsRes, obsRes, reconRes, reviewRes, googleSnapshotRes, freshnessRes, syncRes, movementsRes, invoicesRes, recipesRes, ingredientsRes, rollupRes].filter((res) => !res.ok).map((res) => res.label);
   const snapshot = buildWeeklySnapshotFromSources({
     branchId: branch,
     weekEnding: end,
@@ -1301,6 +1342,7 @@ export async function fetchWeeklyReportingSnapshot({
         ? enrichReconciliationRows(reconRes.data || [], orders || [])
         : [],
       reviews: reviewRes.ok ? reviewRes.data || [] : [],
+      googleSnapshots: googleSnapshotRes.ok ? googleSnapshotRes.data || [] : [],
       freshness: freshnessRes.ok ? freshnessRes.data || [] : [],
       syncState: syncRes.ok ? syncRes.data || [] : [],
       movements: movementsRes.ok

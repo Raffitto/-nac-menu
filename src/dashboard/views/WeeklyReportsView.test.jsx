@@ -102,6 +102,7 @@ describe("WeeklyReportsView v3 binding", () => {
     render(<WeeklyReportsView />);
     await waitFor(() => expect(screen.getByTestId("v3-binding-status")).toHaveTextContent("khobar"));
     expect(screen.getByText(/latest synced wastage_v3 dataset/)).toBeInTheDocument();
+    expect(screen.getByText(/Mapped V3 entry date through 2026-12-21/)).toBeInTheDocument();
   });
 
   test("changing branch or departmental range rebinds or clears the loaded workbook", async () => {

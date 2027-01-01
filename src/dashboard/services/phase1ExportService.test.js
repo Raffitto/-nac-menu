@@ -7,9 +7,11 @@ import {
   buildBohWeeklyWorkbook,
   buildFinancePnlWorkbook,
   buildWeeklyManagementWorkbook,
+  weeklyManagementPrintJob,
+  departmentalPrintJob,
 } from "./phase1ExportService";
 
-function snapshot(movements = []) {
+function snapshot(movements = [], googleSnapshots = []) {
   return buildWeeklySnapshotFromSources({
     branchId: "khobar",
     weekEnding: "2026-12-26",
@@ -25,6 +27,7 @@ function snapshot(movements = []) {
         status: "completed",
       })),
       movements,
+      googleSnapshots,
       recipes: [],
       ingredients: [
         { id: "raw-1", canonical_name: "Tomato", human_code: "RM-1", inventory_classification: "food_ingredient", base_inventory_unit: "gram" },
@@ -284,4 +287,18 @@ describe("phase1ExportService", () => {
     expect(labels[127]).toBe("Net Profit/(Loss)");
     expect(pnl.getSheetValues().flat()).toContain("Unavailable");
   });
+});
+
+
+test("management and reception exports show the verified dated public rating without presenting it as weekly additions", async () => {
+  const data = snapshot([], [{ branch_id: "khobar", snapshot_date: "2026-12-24", rating: 4.5, review_count: 4501 }]);
+  const workbook = await reopen(await buildWeeklyManagementWorkbook(data));
+  const rows = workbook.getWorksheet("Dashboard").getSheetValues();
+  expect(rows.some((row) => row[1] === "Google Rating (published)" && row[2] === 4.5 && row[3].includes("2026-12-24"))).toBe(true);
+  expect(rows.some((row) => row[1] === "Total public Google reviews (not weekly additions)" && row[2] === 4501)).toBe(true);
+  const print = weeklyManagementPrintJob(data).sections.find((section) => section.id === "google-reputation");
+  expect(print.rows).toContainEqual(["Stored snapshot date", "2026-12-24"]);
+  const reception = departmentalPrintJob(data, "reception").sections[0].rows;
+  expect(reception).toContainEqual(["googleRating", "4.5"]);
+  expect(reception).toContainEqual(["googleSnapshotDate", "2026-12-24"]);
 });

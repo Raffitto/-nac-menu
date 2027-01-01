@@ -321,6 +321,16 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
           ) : null}
 
           <article className="nac-p1-card nac-p1-section">
+            <h2>Published Google reputation</h2>
+            <p>Rating: {managementSnapshot.reviews.googleRating ?? UNAVAILABLE_LABEL} · Total public reviews: {managementSnapshot.reviews.googleReviewCount ?? UNAVAILABLE_LABEL}</p>
+            <p className="nac-p1-muted">
+              {managementSnapshot.reviews.googleSnapshotDate
+                ? "Stored snapshot as of " + managementSnapshot.reviews.googleSnapshotDate + " (not weekly review additions)."
+                : "No verified stored snapshot on or before the selected week end."}
+            </p>
+          </article>
+
+          <article className="nac-p1-card nac-p1-section">
             <h2>Departmental packs</h2>
             <p className="nac-p1-muted">{departmentalSnapshot.departmental.notice}</p>
             <div className="nac-p1-actions">
@@ -336,6 +346,9 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             <h2>John's Weekly Department Workbooks</h2>
             <p>Department range: {deptStartDate} to {deptEndDate}</p>
             <p>{departmentalSnapshot.stock.coverageLabel}</p>
+            {departmentalSnapshot.stock.lastMappedEntryDate && (
+              <p className="nac-p1-muted">Mapped V3 entry date through {departmentalSnapshot.stock.lastMappedEntryDate}</p>
+            )}
             <p>BOH sheets: 6 · Bar sheets: 5 · Unmapped departments stay in exceptions.</p>
             {v3Snapshot?.v3Binding ? (
               <p data-testid="v3-binding-status">
@@ -344,7 +357,10 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
                 {v3Snapshot.v3Binding.unverifiedBlankStatusCount ? " · " + v3Snapshot.v3Binding.unverifiedBlankStatusCount + " blank status" : ""}
               </p>
             ) : null}
-            <DataStateBadge state={departmentalSnapshot.stock.source === "v3_wastage_workbook" ? "live" : "stale"} lastUpdated="2026-09-30" />
+            <DataStateBadge
+              state={departmentalSnapshot.stock.source === "v3_wastage_workbook" && departmentalSnapshot.stock.lastMappedEntryDate ? "live" : "unavailable"}
+              label={departmentalSnapshot.stock.lastMappedEntryDate ? "V3 entries mapped" : "No mapped V3 entries"}
+            />
             <p className="nac-p1-muted">
               {v3Source === "synced"
                 ? " Weekly Reports loaded the latest synced wastage_v3 dataset for this branch."

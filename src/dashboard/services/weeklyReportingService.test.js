@@ -6,6 +6,8 @@ import {
   detectOrderRevisionConflicts,
   eachIsoDateInclusive,
   fetchWeeklyReportingSnapshot,
+  buildStockPack,
+  googleReputationAtWeekEnd,
   defaultDepartmentWeek,
   latestCompletedWeekEnding,
   wastageV3ParsedFromFacts,
@@ -427,4 +429,46 @@ test("selected week remains complete when historical orders fail (synthetic audi
     vatMinor: 1672357, openOrders: 28, coverage: { available: 7, complete: true },
   });
   expect(result.snapshot.commercial.mtd.netSalesMinor).toBeNull();
+});
+
+
+test("weekly public Google rating uses only valid branch snapshots as of the week end", () => {
+  const rows = [
+    { branch_id: "khobar", snapshot_date: "2026-12-28", rating: 5, review_count: 4600 },
+    { branch_id: "riyadh", snapshot_date: "2026-12-26", rating: 4.9, review_count: 200 },
+    { branch_id: "khobar", snapshot_date: "2026-12-26", rating: null, review_count: 4500 },
+    { branch_id: "khobar", snapshot_date: "2026-12-24", rating: 4.5, review_count: 4501 },
+    { branch_id: "khobar", snapshot_date: "2026-12-22", rating: 4.4, review_count: 4490 },
+  ];
+  expect(googleReputationAtWeekEnd(rows, "khobar", "2026-12-26")).toEqual({ date: "2026-12-24", rating: 4.5, count: 4501 });
+  const snapshot = buildWeeklySnapshotFromSources({ branchId: "khobar", weekEnding: "2026-12-26", sources: { googleSnapshots: rows } });
+  expect(snapshot.reviews).toMatchObject({ googleRating: 4.5, googleReviewCount: 4501, googleSnapshotDate: "2026-12-24" });
+  expect(snapshot.departmental.reception).toMatchObject({ googleRating: 4.5, googleReviewCount: 4501 });
+  expect(snapshot.unmappedFeeds.some((feed) => feed.id === "google_rating")).toBe(false);
+  const missing = buildWeeklySnapshotFromSources({ branchId: "khobar", weekEnding: "2026-12-19", sources: { googleSnapshots: rows } });
+  expect(missing.reviews.googleRating).toBeNull();
+  expect(missing.unmappedFeeds.find((feed) => feed.id === "google_rating").status).toMatch(/no verified stored snapshot/);
+});
+
+test("John's V3 categories do not mix unrelated stock movements and show the actual mapped date", () => {
+  const ingredients = [{ id: "raw-1", canonical_name: "Tomato", human_code: "RM-1", inventory_classification: "food_ingredient", base_inventory_unit: "gram" }];
+  const movements = [{ id:"m1", ingredient_id:"raw-1", movement_type:"disposal", original_quantity:12, original_unit:"gram", business_date:"2026-12-21", metadata:{department:"BOH"} }];
+  const v3Wastage = { ok: true, records: [
+    { date: "2026-12-24", item: "Lime cordial", qty: 1, unit: "litre", department: "BAR", type: "Waste", sheetKey: "bar_production_waste", movementKind: "waste", sku:"BAR-1", estCost: null },
+    { date: "2026-12-26", item: "Unmapped", qty: 5, unit: "gram", department: "BOH", type: "Waste", sheetKey: null, movementKind: "waste" },
+    { date: "2026-12-27", item: "Next week", qty: 1, unit: "litre", department: "BAR", type: "Waste", sheetKey: "bar_production_waste", movementKind: "waste", estCost: null },
+  ] };
+  const pack = buildStockPack({ movements, ingredients, recipes: [], invoices: [], weekDates: WEEK_DATES, branchId: "khobar", v3Wastage });
+  expect(pack.source).toBe("v3_wastage_workbook");
+  expect(pack.john.boh_raw_waste).toEqual([]);
+  expect(pack.john.bar_production_waste).toHaveLength(1);
+  expect(pack.lastMappedEntryDate).toBe("2026-12-24");
+  expect(pack.mappedEntryDates).toEqual(["2026-12-24"]);
+  const snapshot = buildWeeklySnapshotFromSources({ branchId:"khobar", weekEnding:"2026-12-26", sources:{ movements, ingredients, v3Wastage } });
+  expect(snapshot.provenance.stock).toMatchObject({ source:"v3_wastage_workbook", revisionOrFreshness:"2026-12-24", coveredDays:{expected:7, available:1} });
+  const empty = buildStockPack({ movements, ingredients, recipes: [], invoices: [], weekDates: WEEK_DATES, branchId: "khobar", v3Wastage: { ok: true, records: [] } });
+  expect(empty.source).toBe("v3_wastage_workbook");
+  expect(empty.lastMappedEntryDate).toBeNull();
+  expect(empty.john.boh_raw_waste).toEqual([]);
+  expect(empty.coverageLabel).toMatch(/No V3 entries/);
 });
