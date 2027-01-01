@@ -194,8 +194,8 @@ function aggregateCommerceOrders(rows, { windowDays = null, windowStart = null, 
     : canonical;
   if (windowCanonical.status !== "live") return {...aggregateCommerceOrders([]),reason:windowCanonical.reason,openOrders:windowCanonical.openOrders,openCovers:windowCanonical.openCovers};
 
-  const wow = compareWindowTotals(fullSeries, 7, 7);
-  const norm = fourWeekNorm(fullSeries);
+  const wow = compareWindowTotals(fullSeries, 7, 7, windowEnd);
+  const norm = fourWeekNorm(fullSeries, windowEnd);
   const netSalesPct = wow.deltaPct;
   const coversPct =
     wow.prior && wow.prior.covers

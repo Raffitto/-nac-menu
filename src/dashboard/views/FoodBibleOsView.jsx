@@ -60,7 +60,7 @@ export default function FoodBibleOsView() {
         <div>
           <p className="nac-platform-kicker">NAC Hospitality OS</p>
           <h1>{drinks ? "Drink Bible" : "Food Bible"}</h1>
-          <p className="nac-platform-sub">{drinks ? "NAC drink standards, prep recipes and source-review status. Anything unresolved is visibly flagged in red." : "Canonical recipes for the live menu. Preparation truth lives here; selling truth stays on Menu."}</p>
+          <p className="nac-platform-sub">{drinks ? "NAC drink standards, prep recipes and source-review status. Anything unresolved is visibly flagged in red." : "Recipe catalogue for the live menu. Document preparation, quantities and allergens."}</p>
         </div>
         {!drinks ? (
           <label className="nacos-food-bible-branch">
@@ -78,28 +78,25 @@ export default function FoodBibleOsView() {
           </label>
         ) : null}
       </header>
-      <div className="nac-ent-banner" data-testid="food-bible-cost-banner">
-        Unverified or blank recipe cost stays flagged. Missing cost is never shown as zero. Confirmed allergens stay on the recipe card.
-      </div>
-      <div className="nac-ent-drill" style={{ marginBottom: 12 }}>
+      <div className="nacos-bible-controls">
+        <div className="nacos-bible-tabs" role="tablist" aria-label="Recipe bibles">
+          <button type="button" role="tab" aria-selected={!drinks} onClick={() => switchBible("food")}>Food Bible</button>
+          <button type="button" role="tab" aria-selected={drinks} onClick={() => switchBible("drinks")}>Drink Bible</button>
+        </div>
         <button
           type="button"
           className={"nac-ent-btn" + (trainingMode ? "" : " nac-ent-btn--secondary")}
           onClick={() => setTrainingMode((value) => !value)}
           data-testid="food-bible-training-toggle"
         >
-          {trainingMode ? "Exit training mode" : "Staff training mode"}
+          {trainingMode ? "Hide training guidance" : "Staff training & print"}
         </button>
       </div>
       {trainingMode ? (
         <p className="nac-ent-muted" data-testid="food-bible-training-note">
-          Training mode keeps quantities, allergens, and preparation notes visible. Print recipe cards from the catalogue.
+          Open a recipe card for quantities, allergens and preparation notes. Print or download documented recipe cards from the catalogue.
         </p>
       ) : null}
-      <div className="nacos-bible-tabs" role="tablist" aria-label="Recipe bibles">
-        <button type="button" role="tab" aria-selected={!drinks} onClick={() => switchBible("food")}>Food Bible</button>
-        <button type="button" role="tab" aria-selected={drinks} onClick={() => switchBible("drinks")}>Drink Bible</button>
-      </div>
       {drinks ? (
         <DrinkBibleView enablePrint={enablePrint} />
       ) : (

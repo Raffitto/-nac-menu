@@ -506,7 +506,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
       ) : null}
 
       <div className="nac-ent-kpi-strip nac-overview-kpis" data-testid="overview-kpi-strip">
-        <button type="button" className="nac-ent-kpi" onClick={() => openEvidence("orders")}>
+        <button type="button" className="nac-ent-kpi nac-overview-kpi--primary" onClick={() => openEvidence("orders")}>
           <span className="nac-ent-kpi-label">{orders?.windowCoverage?.complete === false && orders?.netSales != null ? "Covered net sales · Ex-VAT" : "Net sales · Ex-VAT"}</span>
           <span className={"nac-ent-kpi-value" + (orders?.netSales == null ? " is-unavailable" : "")}>
             {formatSarMetric(orders?.netSales, { decimals: 2 })}
@@ -517,12 +517,12 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
           </span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => openEvidence("orders")}>
-          <span className="nac-ent-kpi-label">Covers</span>
-          <span className={"nac-ent-kpi-value" + (orders?.covers == null ? " is-unavailable" : "")}>
-            {formatCountMetric(orders?.covers)}
+          <span className="nac-ent-kpi-label">Completed checks</span>
+          <span className={"nac-ent-kpi-value" + (orders?.orderCount == null ? " is-unavailable" : "")}>
+            {formatCountMetric(orders?.orderCount)}
           </span>
           <span className="nac-ent-kpi-meta">
-            {formatCountMetric(orders?.orderCount)} completed checks
+            {formatCountMetric(orders?.covers)} covers
           </span>
         </button>
         <button type="button" className="nac-ent-kpi" onClick={() => openEvidence("orders")}>

@@ -50,11 +50,11 @@ describe("executiveChartData", () => {
       },
     })).toEqual({ boh: 2, bar: 1, source: "v3_wastage_workbook" });
     expect(branchComparisonRows({
-      khobar: { orders: { status: "live", netSales: 100, covers: 20, latestDate: "2026-12-26" } },
+      khobar: { orders: { status: "live", netSales: 100, covers: 20, orderCount: 4, avgTicket: 25, latestDate: "2026-12-26" } },
       jeddah: { orders: { status: "unavailable", netSales: 0, covers: 0 } },
     })).toEqual([
-      { branchId: "khobar", netSales: 100, covers: 20, latestDate: "2026-12-26", status: "live" },
-      { branchId: "jeddah", netSales: null, covers: null, latestDate: null, status: "unavailable" },
+      { branchId: "khobar", netSales: 100, covers: 20, orderCount: 4, avgTicket: 25, latestDate: "2026-12-26", status: "live" },
+      { branchId: "jeddah", netSales: null, covers: null, orderCount: null, avgTicket: null, latestDate: null, status: "unavailable" },
     ]);
   });
 });

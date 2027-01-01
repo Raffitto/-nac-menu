@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { registerSessionBranchCacheReset } from "./branchQueryCache";
 import { buildInvoiceLineFingerprint, normalizeText } from "../inventory/inventoryIntelligence";
 import { mapIngredientRow, trimIngredientName } from "../inventory/ingredientMaster";
 import {
@@ -42,11 +43,14 @@ const FOOD_BIBLE_INGREDIENT_SELECT = "id,canonical_name,active,base_inventory_un
 
 const foodBibleOverviewCache = new Map();
 let staffAccessCache = null;
+let inventoryCacheEpoch = 0;
 
 export function clearFoodBibleCaches() {
+  inventoryCacheEpoch += 1;
   foodBibleOverviewCache.clear();
   staffAccessCache = null;
 }
+registerSessionBranchCacheReset(clearFoodBibleCaches);
 
 function requireClient() {
   if (!supabase) throw new Error("Supabase is not configured");
@@ -868,6 +872,7 @@ export async function fetchRecipeUsageCounts(recipeIds = []) {
 }
 
 export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } = {}) {
+  const capturedEpoch = inventoryCacheEpoch;
   const cacheKey = branchId || "none";
   if (!forceRefresh) {
     const cached = foodBibleOverviewCache.get(cacheKey);
@@ -1118,7 +1123,7 @@ export async function fetchFoodBibleOverview({ branchId, forceRefresh = false } 
       cacheHit: false,
     },
   };
-  foodBibleOverviewCache.set(cacheKey, overview);
+  if (capturedEpoch === inventoryCacheEpoch) foodBibleOverviewCache.set(cacheKey, overview);
   return overview;
 }
 
@@ -1462,18 +1467,20 @@ export async function setRecipeActive(recipeId, active) {
 
 export async function fetchInventoryStaffAccess() {
   if (staffAccessCache) return staffAccessCache;
+  const capturedEpoch = inventoryCacheEpoch;
   const client = requireClient();
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw new Error(`Resolve current user: ${authError.message}`);
   const email = authData?.user?.email?.toLowerCase();
   if (!email) {
-    staffAccessCache = {
+    const access = {
       email: null,
       vaultRole: null,
       primaryBranchId: null,
       branchIds: [],
     };
-    return staffAccessCache;
+    if (capturedEpoch === inventoryCacheEpoch) staffAccessCache = access;
+    return access;
   }
 
   const staff = await unwrap(
@@ -1492,13 +1499,14 @@ export async function fetchInventoryStaffAccess() {
     ),
   ];
 
-  staffAccessCache = {
+  const access = {
     email,
     vaultRole: staff?.vault_role || null,
     primaryBranchId: staff?.primary_branch_id || null,
     branchIds,
   };
-  return staffAccessCache;
+  if (capturedEpoch === inventoryCacheEpoch) staffAccessCache = access;
+  return access;
 }
 
 export function invoiceLineFingerprint(lines) {

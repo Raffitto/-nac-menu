@@ -91,8 +91,9 @@ export async function loadCachedSessionAnalytics(supabase, filters, { invalidate
   if (hit && Date.now() - hit.updatedAt < ttlMs) {
     return { ...hit.data, updatedAt: hit.updatedAt, fromCache: true };
   }
+  const capturedEpoch = sessionAnalyticsQueryCache.captureEpoch();
   const result = await fetchSessionAnalytics(supabase, filters, { ...options, bypassRpcCache: invalidate });
-  const row = sessionAnalyticsQueryCache.put(branchId, name, result);
+  const row = sessionAnalyticsQueryCache.put(branchId, name, result, capturedEpoch);
   return { ...result, updatedAt: row.updatedAt, fromCache: false };
 }
 

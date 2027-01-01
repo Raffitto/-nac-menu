@@ -327,13 +327,37 @@ export function aggregateCanonicalSales(rows) {
   };
 }
 
-export function compareWindowTotals(dailySeries, currentDays, priorDays) {
+/** Select the exact consecutive calendar dates ending at the requested anchor.
+ * A missing date is not a zero or a reason to pull an older trading day into
+ * the window. This keeps week-over-week comparisons aligned with the UI date.
+ */
+function exactTrailingDates(dailySeries, count, endDate) {
   const series = Array.isArray(dailySeries) ? dailySeries : [];
-  if (series.length < currentDays + priorDays) {
-    return { current: null, prior: null, deltaPct: null };
+  const end = endDate || series[series.length - 1]?.date;
+  if (!Number.isInteger(count) || count < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(end || "")) return null;
+  const cursor = new Date(end + "T12:00:00Z");
+  if (!Number.isFinite(cursor.getTime()) || cursor.toISOString().slice(0, 10) !== end) return null;
+  const byDate = new Map();
+  for (const row of series) {
+    if (byDate.has(row?.date)) byDate.set(row.date, null);
+    else byDate.set(row?.date, row);
   }
+  const exact = [];
+  for (let offset = 0; offset < count; offset += 1) {
+    const date = cursor.toISOString().slice(0, 10);
+    const row = byDate.get(date);
+    if (!row || toFiniteNumber(row.exVatNetSales) === null) return null;
+    exact.unshift(row);
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return exact;
+}
+
+export function compareWindowTotals(dailySeries, currentDays, priorDays, endDate) {
+  const series = exactTrailingDates(dailySeries, currentDays + priorDays, endDate);
+  if (!series) return { current: null, prior: null, deltaPct: null };
   const current = series.slice(-currentDays);
-  const prior = series.slice(-(currentDays + priorDays), -currentDays);
+  const prior = series.slice(0, priorDays);
   const sum = (rows, key) => rows.reduce((acc, row) => acc + (toFiniteNumber(row[key]) ?? 0), 0);
   const currentExVat = roundSar(sum(current, "exVatNetSales"));
   const priorExVat = roundSar(sum(prior, "exVatNetSales"));
@@ -353,9 +377,9 @@ export function compareWindowTotals(dailySeries, currentDays, priorDays) {
   };
 }
 
-export function fourWeekNorm(dailySeries) {
-  const series = Array.isArray(dailySeries) ? dailySeries : [];
-  if (series.length < 28) return { currentWeek: null, norm: null, deltaPct: null };
+export function fourWeekNorm(dailySeries, endDate) {
+  const series = exactTrailingDates(dailySeries, 28, endDate);
+  if (!series) return { currentWeek: null, norm: null, deltaPct: null };
   const current = series.slice(-7);
   const prior = series.slice(-28, -7);
   const currentExVat = roundSar(current.reduce((s, r) => s + (toFiniteNumber(r.exVatNetSales) ?? 0), 0));

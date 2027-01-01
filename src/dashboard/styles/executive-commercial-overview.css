@@ -538,3 +538,14 @@
   border-color: var(--nac-teal);
   color: #f9f9f7;
 }
+
+/* Net revenue is the main manager decision; operational evidence stays secondary. */
+.nac-exec-commercial .nac-overview-kpis .nac-overview-kpi--primary {
+  background: linear-gradient(145deg, #30484e, #24393e);
+  border-color: rgba(215, 188, 138, 0.45);
+}
+.admin-shell .nac-exec-commercial .nac-overview-kpi--primary .nac-ent-kpi-label,
+.admin-shell .nac-exec-commercial .nac-overview-kpi--primary .nac-ent-kpi-meta { color: #e0e8e7; }
+.nac-exec-commercial .nac-overview-kpi--primary .nac-ent-kpi-value { color: #f5e8ca; font-weight: 700; }
+.nac-exec-commercial .nac-overview-kpis .nac-ent-kpi-value { font-variant-numeric: tabular-nums; }
+.nac-exec-commercial .nac-overview-kpis .nac-overview-kpi--primary:focus-visible { outline: 3px solid #b7955a; outline-offset: 2px; }

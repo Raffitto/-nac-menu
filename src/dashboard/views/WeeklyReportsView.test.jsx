@@ -110,6 +110,13 @@ describe("WeeklyReportsView v3 binding", () => {
     expect(screen.getByText(/latest synced wastage_v3 dataset/)).toBeInTheDocument();
     expect(screen.getByText(/Mapped V3 entry date through 2026-12-21/)).toBeInTheDocument();
     expect(screen.getByTestId("generate-both-workbooks")).toBeEnabled();
+    fireEvent.change(screen.getByTestId("dept-end-date"), {target:{value:"2026-12-27"}});
+    expect(screen.getByTestId("generate-both-workbooks")).toBeDisabled();
+    expect(screen.getByText(/Choose 1–7 consecutive dates/)).toBeInTheDocument();
+    expect(screen.queryByTestId("v3-binding-status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mapped V3 entry date through/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("dept-end-date"), {target:{value:"2026-12-26"}});
+    expect(screen.getByTestId("generate-both-workbooks")).toBeEnabled();
     fireEvent.change(screen.getByTestId("dept-start-date"), {target:{value:"2026-12-22"}});
     await waitFor(()=>expect(screen.getByTestId("generate-both-workbooks")).toBeDisabled());
   });

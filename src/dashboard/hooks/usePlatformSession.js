@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
-import { readPersistedAuthSession, subscribePlatformSession } from "../../lib/platformAuth";
+import { readPersistedAuthSession, subscribePlatformSession, syncPlatformCacheSession } from "../../lib/platformAuth";
 
 /**
  * Shared Supabase session bootstrap for NAC OS surfaces.
  */
 export function usePlatformSession() {
-  const persisted = readPersistedAuthSession();
-  const [session, setSession] = useState(persisted);
-  const [checked, setChecked] = useState(Boolean(persisted));
+  const [session, setSession] = useState(() => {
+    const persisted = readPersistedAuthSession();
+    // This runs before children can peek a warm cache during the first render.
+    syncPlatformCacheSession(persisted);
+    return persisted;
+  });
+  const [checked, setChecked] = useState(Boolean(session));
   const [issue, setIssue] = useState(null);
 
   useEffect(() => {
