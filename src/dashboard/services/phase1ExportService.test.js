@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { buildWeeklySnapshotFromSources, eachIsoDateInclusive } from "./weeklyReportingService";
+import { applyV3WastageToSnapshot, buildWeeklySnapshotFromSources, eachIsoDateInclusive } from "./weeklyReportingService";
 import {
   BAR_SHEET_NAMES,
   BOH_SHEET_NAMES,
@@ -10,6 +10,9 @@ import {
   weeklyManagementPrintJob,
   departmentalPrintJob,
   financePnlPrintJob,
+  bohWeeklyPrintJob,
+  barWeeklyPrintJob,
+  isJohnReportDateRange,
 } from "./phase1ExportService";
 
 function snapshot(movements = [], googleSnapshots = []) {
@@ -317,4 +320,75 @@ test("non-Khobar finance exports label branch, period and the unapproved Khobar 
   const printed = financePnlPrintJob(report);
   expect(printed.context).toMatch(/2026-12-20 to 2026-12-26/);
   expect(printed.sections[0].rows.find((r) => r[0] === "Month-to-date net sales")[1]).toMatch(/600/);
+});
+
+
+const decemberPartialV3 = {ok:true,records:[
+  {date:"2026-12-27",item:"Tomato",sku:"RM-1",unit:"gram",qty:5,reason:"spoilage",sheetKey:"boh_raw_waste",movementKind:"waste"},
+  {date:"2026-12-30",item:"Tomato",sku:"RM-1",unit:"gram",qty:7,reason:"spoilage",sheetKey:"boh_raw_waste",movementKind:"waste"},
+  {date:"2026-12-31",item:"Tomato",sku:"RM-1",unit:"gram",qty:999,reason:"excluded",sheetKey:"boh_raw_waste",movementKind:"waste"},
+  {date:"2026-12-30",item:"Sprite",sku:"BAR-1",unit:"bottle",qty:3,reason:"breakage",sheetKey:"bar_products_waste",movementKind:"waste"},
+  {date:"2026-12-31",item:"Sprite",sku:"BAR-1",unit:"bottle",qty:999,reason:"excluded",sheetKey:"bar_products_waste",movementKind:"waste"},
+  {date:"2026-12-30",item:"Sauce",sku:"PR-1",unit:"ml",qty:2,transferLocation:"Aseel",sheetKey:"boh_production_transfer",movementKind:"transfer"},
+  {date:"2026-12-30",item:"Mint",sku:"BAR-RM",unit:"gram",qty:9,transferLocation:"Supernova",sheetKey:"bar_raw_transfer",movementKind:"transfer"},
+],exceptions:[]};
+
+test("John Dec 27–30 partial reports preserve exact fixed headers, source unit, blank dates and totals; exclude Dec31", async () => {
+  const snap=applyV3WastageToSnapshot(snapshot(),decemberPartialV3,{deptStartDate:"2026-12-27",deptEndDate:"2026-12-30"});
+  const [boh,bar]=await Promise.all([buildBohWeeklyWorkbook(snap).then(reopen),buildBarWeeklyWorkbook(snap).then(reopen)]);
+  expect(boh.worksheets.map(sheet=>sheet.name)).toEqual([...BOH_SHEET_NAMES]);
+  expect(bar.worksheets.map(sheet=>sheet.name)).toEqual([...BAR_SHEET_NAMES]);
+  const raw=boh.getWorksheet("BOH Raw Materials - Waste");
+  expect(raw.getCell("C3").value).toBe("gram");
+  expect(raw.getCell("E2").value).toBe("2026-12-27");
+  expect(raw.getCell("H2").value).toBe("2026-12-30");
+  expect(raw.getCell("I2").value).toBeNull();
+  expect(raw.getCell("K2").value).toBeNull();
+  expect(raw.getCell("L2").value).toBe("Reason");
+  expect(raw.getCell("L3").value).toBe("spoilage");
+  expect(raw.getCell("E3").value).toBe(5);
+  expect(raw.getCell("H3").value).toBe(7);
+  expect(raw.getCell("I3").value).toBeNull();
+  expect(formulaOf(raw.getCell("D3"))).toBe("SUM(E3:K3)");
+  const product=bar.getWorksheet("BAR Products-waste");
+  expect(product.getCell("D2").value).toBe("2026-12-27");
+  expect(product.getCell("G2").value).toBe("2026-12-30");
+  expect(product.getCell("H2").value).toBeNull();
+  expect(product.getCell("J2").value).toBeNull();
+  expect(product.getCell("K2").value).toBe("Reason");
+  expect(product.getCell("K3").value).toBe("breakage");
+  expect(product.getCell("G3").value).toBe(3);
+  expect(product.getCell("H3").value).toBeNull();
+  expect(formulaOf(product.getCell("C3"))).toBe("SUM(D3:J3)");
+  for(const [workbook,name,qty,dest] of [[boh,"BOH Production - Transfer",2,"Aseel"],[bar,"Raw Materials-Transfer",9,"Supernova"]]) {
+    const transfer=workbook.getWorksheet(name);
+    expect(transfer.getCell("K2").value).toBe("2026-12-30");
+    expect(transfer.getCell("L2").value).toBe("Transfer to");
+    expect(transfer.getCell("M2").value).toBeNull();
+    expect(transfer.getCell("R2").value).toBeNull();
+    expect(transfer.getCell("K3").value).toBe(qty);
+    expect(transfer.getCell("L3").value).toBe(dest);
+    expect(transfer.getCell("M3").value).toBeNull();
+    expect(formulaOf(transfer.getCell("D3"))).toBe("SUM(E3:R3)");
+  }
+  expect(bohWeeklyPrintJob(snap).context).toContain("2026-12-27 to 2026-12-30");
+  expect(barWeeklyPrintJob(snap).context).toContain("2026-12-27 to 2026-12-30");
+  expect(departmentalPrintJob(snap,"boh").context).toBe("2026-12-27 to 2026-12-30");
+});
+
+test("six-day reports retain BOH unit and seven-day layout; eight-day and gapped ranges are rejected",async()=>{
+  const six=applyV3WastageToSnapshot(snapshot(),decemberPartialV3,{deptStartDate:"2026-12-27",deptEndDate:"2027-01-01"});
+  const sixBook=await reopen(await buildBohWeeklyWorkbook(six));
+  expect(sixBook.getWorksheet("BOH Raw Materials - Waste").getCell("C3").value).toBe("gram");
+  expect(sixBook.getWorksheet("BOH Raw Materials - Waste").getCell("K2").value).toBeNull();
+  expect(sixBook.getWorksheet("BOH Raw Materials - Waste").getCell("L2").value).toBe("Reason");
+  expect(isJohnReportDateRange("2026-12-27","2027-01-02")).toBe(true);
+  expect(isJohnReportDateRange("2026-12-27","2027-01-03")).toBe(false);
+  expect(isJohnReportDateRange("2026-02-30","2026-03-01")).toBe(false);
+  const eight=applyV3WastageToSnapshot(snapshot(),decemberPartialV3,{deptStartDate:"2026-12-27",deptEndDate:"2027-01-03"});
+  await expect(buildBohWeeklyWorkbook(eight)).rejects.toThrow("1–7 consecutive dates");
+  await expect(buildBarWeeklyWorkbook(eight)).rejects.toThrow("1–7 consecutive dates");
+  expect(()=>bohWeeklyPrintJob(eight)).toThrow("1–7 consecutive dates");
+  const gapped={...six,stock:{...six.stock,days:["2026-12-27","2027-01-01"]}};
+  await expect(buildBarWeeklyWorkbook(gapped)).rejects.toThrow("1–7 consecutive dates");
 });

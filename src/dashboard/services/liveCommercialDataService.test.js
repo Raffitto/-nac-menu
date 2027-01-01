@@ -351,3 +351,26 @@ test("explicit date revenue arrives before slow freshness and optional source re
   expect(complete.pendingSources).toBeUndefined();
   expect(complete.orders.netSales).toBe(100);
 });
+
+
+test("an explicit new-year date with incomplete order coverage cannot report a stale week-to-week comparison", async () => {
+  const orders = Array.from({length: 31}, (_, index) => ({
+    source_order_id:"fixture-"+index, business_date:"2026-12-"+String(index+1).padStart(2,"0"),
+    net_sales:115, covers:2, status:"completed",
+  }));
+  const client=createMockSupabase({handlers:{commerce_orders:()=>({data:orders,error:null})}});
+  const missing=await fetchLiveCommercialSnapshot({branchId:"khobar",days:7,endDate:"2027-01-01",supabaseClient:client});
+  expect(missing.orders.netSales).toBe(600);
+  expect(missing.orders.windowCoverage).toMatchObject({available:6,expected:7,complete:false});
+  expect(missing.orders.wow).toEqual({current:null,prior:null,deltaPct:null});
+  expect(missing.orders.fourWeekNorm).toEqual({currentWeek:null,norm:null,deltaPct:null});
+  expect(missing.orders.deltas.netSalesPct).toBeNull();
+  expect(missing.insights.find(insight=>insight.id==="sales-momentum")?.detail).not.toContain("vs. prior week");
+  const present=await fetchLiveCommercialSnapshot({branchId:"khobar",days:7,endDate:"2026-12-31",supabaseClient:client});
+  expect(present.orders.netSales).toBe(700);
+  expect(present.orders.windowCoverage.complete).toBe(true);
+  expect(present.orders.wow.current.exVatNetSales).toBe(700);
+  expect(present.orders.wow.prior.exVatNetSales).toBe(700);
+  expect(present.orders.wow.deltaPct).toBe(0);
+  expect(present.orders.fourWeekNorm.norm).toBe(700);
+});

@@ -48,6 +48,7 @@ import {
   selectionError,
   stagedPrice,
   stationLabel,
+  nextWaiterDraftId,
   restoreWaiterDrafts,
   writeScopedWaiterDrafts,
   orderLineSummary,
@@ -141,7 +142,7 @@ function Backdrop({ label, children, onClose }) {
 
 export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null, branchId = "khobar", staffId = null }) {
   const catalogueLines = useMemo(() => lines || khobarCatalogueLines(), [lines]);
-  const draftSeq = useRef(1);
+  const draftSaveFailed = useRef(false);
   const sending = useRef(false);
   const revisionRef = useRef(0);
   const [devSession, setDevSession] = useState(null);
@@ -281,12 +282,18 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
 
   useEffect(() => {
     if (!draftScope || draftBag.scope !== draftScope) return;
-    writeScopedWaiterDrafts(localStore, {
+    const saved = writeScopedWaiterDrafts(localStore, {
       branchId: draftBranchId,
       userId: draftUserId,
       drafts: draftBag.drafts,
       sessions: restaurant.state.sessions,
     });
+    if (saved?.ok === false && saved.reason === "storage_unavailable") {
+      draftSaveFailed.current = true;
+      setNotice("Not saved on this device.");
+    } else if (saved?.ok) {
+      draftSaveFailed.current = false;
+    }
   }, [localStore, draftBag, restaurant.state.sessions, draftBranchId, draftUserId, draftScope]);
 
   useEffect(() => {
@@ -562,7 +569,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     }
     const station = resolveStation(composer.line);
     addStaged({
-      localId: composer.localId || `draft-${draftSeq.current++}`,
+      localId: composer.localId || nextWaiterDraftId({ branchId: draftBranchId, userId: draftUserId, sessionId: session.id }),
       itemId: composer.line.itemId,
       name: composer.line.name,
       quantity: priced.quantity,
@@ -587,7 +594,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     setComposer({
       line: source,
       quantity: line.quantity,
-      modifierIds: line.modifiers.map((modifier) => modifier.id),
+      modifierIds: (line.modifiers || []).map((modifier) => modifier.id),
       instructions: line.instructions,
       course: line.course,
       localId: line.localId,
@@ -647,15 +654,23 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       }
       if (latest?.state) setRestaurant((prev) => ({ ...prev, state: latest.state }));
       if (sentLocal.length) {
-        const sent = new Set(sentLocal);
-        setDrafts((prev) => ({
-          ...prev,
-          [session.id]: (prev[session.id] || []).filter((line) => !sent.has(line.localId)),
-        }));
+        setDrafts((prev) => {
+          const remaining = [...(prev[session.id] || [])];
+          sentLocal.forEach((localId) => {
+            const index = remaining.findIndex((line) => line.localId === localId);
+            if (index >= 0) remaining.splice(index, 1);
+          });
+          return { ...prev, [session.id]: remaining };
+        });
         setSelectedKey(null);
       }
       if (!latest?.ok) {
         setNotice(noticeFor(latest?.reason));
+        return;
+      }
+      const stillOpen = (staged || []).filter((line) => !sentLocal.includes(line.localId));
+      if (stillOpen.length) {
+        setNotice("Some items were not accepted and stayed on the check.");
         return;
       }
       setNotice(unrouted
@@ -724,7 +739,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       setComposer({
         line,
         quantity: current.line.quantity,
-        modifierIds: current.line.modifiers.map((modifier) => modifier.id),
+        modifierIds: (current.line.modifiers || []).map((modifier) => modifier.id),
         instructions: current.line.instructions,
         course: current.line.course,
         localId: current.line.localId,
@@ -862,7 +877,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       return false;
     }
     addStaged({
-      localId: row.clientKey || `draft-${draftSeq.current++}`,
+      localId: nextWaiterDraftId({ branchId: draftBranchId, userId: draftUserId, sessionId: session?.id }),
       itemId: source.itemId,
       name: source.name,
       quantity: priced.quantity,
@@ -1109,7 +1124,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
             return;
           }
           addStaged({
-            localId: `draft-${draftSeq.current++}`,
+            localId: nextWaiterDraftId({ branchId: draftBranchId, userId: draftUserId, sessionId: session?.id }),
             itemId: priceDecision.source.itemId,
             name: priceDecision.source.name,
             quantity: priced.quantity,
@@ -1310,7 +1325,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
                             <span>
                               <b>{line.quantity} × {line.name}</b>
                               <small>{posMoney(unitPriceOf(line))} each</small>
-                              {line.modifiers.map((modifier) => <small key={modifier.id}>+ {modifier.name}</small>)}
+                              {(line.modifiers || []).map((modifier) => <small key={modifier.id}>+ {modifier.name}</small>)}
                               {(line.droppedModifiers || []).map((modifier) => (
                                 <small key={`dropped-${modifier.id}`}>Not copied: {modifier.name}. {modifier.reason === "no_price" ? "It has no price." : "It is no longer on the product."}</small>
                               ))}

@@ -65,7 +65,7 @@ import MenuEditorAuth from "./components/MenuEditorAuth";
 import NacAnalyticsSignIn from "./components/NacAnalyticsSignIn";
 import NacPlatformAccessGate from "./components/NacPlatformAccessGate";
 import { usePlatformSession } from "./hooks/usePlatformSession";
-import { formatSupabaseSetupMessage, validateRbacUsersEnv } from "../lib/platformAuth";
+import { formatSupabaseSetupMessage, platformSessionIdentity, validateRbacUsersEnv } from "../lib/platformAuth";
 import { CATEGORY_NAMES, formatDuration, exportCSV } from "./utils/formatters";
 import { rangeToHours } from "./utils/rangeState";
 import {
@@ -207,7 +207,7 @@ export default function AdminDashboard(props) {
 
   return (
     <>
-    <PlatformFiltersProvider>
+    <PlatformFiltersProvider key={platformSessionIdentity(session) || "signed-out"}>
       <RbacProvider session={session}>
         <AdminDashboardContent
           {...props}

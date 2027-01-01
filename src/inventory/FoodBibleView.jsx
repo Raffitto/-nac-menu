@@ -12,7 +12,6 @@ import {
 import {
   fetchFoodBibleOverview,
   fetchInventoryStaffAccess,
-  fetchCanonicalCostContext,
   fetchRecipeBundle,
 } from "../lib/inventoryApi";
 import {
@@ -24,6 +23,7 @@ import {
   triggerPdfDownload,
 } from "./recipePdfExport";
 import {
+  buildFoodBibleSummary,
   CATALOGUE_SCOPES,
   READINESS,
   READINESS_LABELS,
@@ -34,6 +34,7 @@ import {
   formatRecipeTimestamp,
   friendlyRecipeError,
   guestMenuStatusLabel,
+  isLiveKitchenRow,
   recipeTypeLabel,
 } from "./foodBible";
 import PrintPreview from "../dashboard/print/PrintPreview";
@@ -41,6 +42,7 @@ import {recipePrintJob} from "../dashboard/print/printJobs";
 import FoodBibleCard from "./FoodBibleCard";
 import { formatSar } from "./costTrust";
 import { popCardTarget } from "./foodBibleCardNav";
+import "./foodBibleCatalogue.css";
 
 const READINESS_FILTERS = [
   { id: "all", label: "All" },
@@ -59,7 +61,12 @@ const CATALOGUE_FILTERS = [
   { id: CATALOGUE_SCOPES.ALL, label: "All identities" },
 ];
 
-export default function FoodBibleView({
+// A new branch owns a new catalogue, selection, editor and request lifecycle.
+export default function FoodBibleView(props) {
+  return <FoodBibleCatalogue key={props.branchId || "none"} {...props} />;
+}
+
+function FoodBibleCatalogue({
   branchId,
   onOpenIngredients,
   initialTarget = null,
@@ -70,6 +77,8 @@ export default function FoodBibleView({
   const [access, setAccess] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [catalogueError, setCatalogueError] = useState("");
+  const [showDetails, setShowDetails] = useState(false);
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [readinessFilter, setReadinessFilter] = useState("all");
@@ -77,7 +86,6 @@ export default function FoodBibleView({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [editorStack, setEditorStack] = useState([]);
   const bundleCacheRef = useRef(new Map());
-  const [costAsOf, setCostAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [downloadBusy, setDownloadBusy] = useState("");
   const [printJob,setPrintJob] = useState(null);
@@ -97,39 +105,37 @@ export default function FoodBibleView({
   const canEdit = canEditBranch || canEditNetwork;
 
   const requestId = useRef(0);
+  const mounted = useRef(false);
   const refresh = useCallback(async ({ force = true } = {}) => {
     const id = ++requestId.current;
     setLoading(true);
-    setError("");
+    setCatalogueError("");
     try {
       const [data, staffAccess] = await Promise.all([
-        fetchFoodBibleOverview({ branchId, asOf: costAsOf, forceRefresh: force }),
+        fetchFoodBibleOverview({ branchId, forceRefresh: force }),
         fetchInventoryStaffAccess().catch(() => null),
       ]);
       if (id !== requestId.current) return;
-      setOverview({ ...data, costByCanonicalId: data.costByCanonicalId || {} });
+      if (!data || !Array.isArray(data.rows)) throw new Error("Catalogue source did not return recipe rows.");
+      setOverview(data);
       setAccess(staffAccess);
-      fetchCanonicalCostContext({ branchId, asOf: `${costAsOf}T23:59:59+03:00` })
-        .then((costContext) => {
-          if (id !== requestId.current) return;
-          setOverview((current) => current ? {
-            ...current,
-            costByCanonicalId: costContext.costByCanonicalId || {},
-          } : current);
-        })
-        .catch(() => {});
     } catch (err) {
-      if (id === requestId.current) setError(friendlyRecipeError(err, "Could not load Food Bible."));
+      if (id === requestId.current) setCatalogueError(friendlyRecipeError(err, "Could not load Food Bible."));
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [branchId, costAsOf]);
+  }, [branchId]);
 
   useEffect(() => {
+    mounted.current = true;
     setOverview(null);
     setAccess(null);
     refresh({ force: false });
-    return () => { requestId.current++; };
+    return () => {
+      mounted.current = false;
+      requestId.current++;
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    };
   }, [refresh]);
 
   useEffect(() => {
@@ -182,7 +188,7 @@ export default function FoodBibleView({
   const pageSize = narrow ? 30 : 80;
   const visibleRows = filtered.slice(0, visibleCount);
 
-  const summary = overview?.summary || {
+  const summary = overview?.summary || (overview ? buildFoodBibleSummary(overview.rows) : {
     totalMenuItems: 0,
     liveKitchenItems: 0,
     complete: 0,
@@ -196,14 +202,22 @@ export default function FoodBibleView({
     partiallyCosted: 0,
     uncosted: 0,
     costCoveragePct: null,
-  };
-  const sourceUnavailable = !loading && (Boolean(error) || !overview);
+  });
+  // Action errors (exports, printing) are independent of catalogue health.
+  const sourceUnavailable = !loading && !overview;
+  const liveKitchenRows = (overview?.rows || []).filter(isLiveKitchenRow);
+  const costEvaluated = (row) => row.cost != null || row.costTrustStatus != null || row.costCompletenessPct != null;
+  const evaluatedCostRows = liveKitchenRows.filter(costEvaluated).length;
+  // The catalogue API intentionally omits cost state. A null field is not proof
+  // of a missing price; only show coverage when every kitchen row was assessed.
+  const costAssessmentComplete = liveKitchenRows.length > 0 && evaluatedCostRows === liveKitchenRows.length;
   const liveKitchenTotal = Number(summary.liveKitchenItems ?? summary.totalMenuItems ?? 0);
   const recipeCoverageUnavailable = sourceUnavailable
     || liveKitchenTotal <= 0
     || summary.coveragePct == null
     || !Number.isFinite(Number(summary.coveragePct));
   const costCoverageUnavailable = sourceUnavailable
+    || !costAssessmentComplete
     || liveKitchenTotal <= 0
     || summary.costCoveragePct == null
     || !Number.isFinite(Number(summary.costCoveragePct));
@@ -218,6 +232,8 @@ export default function FoodBibleView({
     : costCoverageUnavailable
       ? "Unavailable"
       : `${summary.costCoveragePct}%`;
+
+  const costCountMetric = (value) => loading && !overview ? "…" : !costAssessmentComplete || sourceUnavailable ? "—" : value;
 
   const editorTarget = editorStack[editorStack.length - 1] || null;
 
@@ -257,7 +273,9 @@ export default function FoodBibleView({
   };
 
   const handleSaved = async () => {
+    if (!mounted.current) return;
     showToast("Recipe saved.");
+    refresh();
   };
 
   const ingredientById = useMemo(
@@ -355,13 +373,16 @@ export default function FoodBibleView({
     setDownloadBusy(busyKey || scope);
     try {
       const snapshots = await snapshotTreeForRoots(roots);
+      if (!mounted.current) return;
       downloadSnapshots(snapshots, recipePdfFilename(roots[0].displayName || "recipes", {
         combined: snapshots.length > 1,
         mode,
       }), { combined: snapshots.length > 1, mode });
       setExportOpen(false);
+    } catch (err) {
+      if (mounted.current) setError(friendlyRecipeError(err, "Could not download recipes."));
     } finally {
-      setDownloadBusy("");
+      if (mounted.current) setDownloadBusy("");
     }
   };
 
@@ -373,9 +394,12 @@ export default function FoodBibleView({
     setDownloadBusy(row.identityKey);
     try {
       const snapshots = await snapshotTreeForRoots([row]);
+      if (!mounted.current) return;
       downloadSnapshots(snapshots, recipePdfFilename(row.displayName, { mode: "recipe_book" }), { mode: "recipe_book" });
+    } catch (err) {
+      if (mounted.current) setError(friendlyRecipeError(err, "Could not download recipe."));
     } finally {
-      setDownloadBusy("");
+      if (mounted.current) setDownloadBusy("");
     }
   };
 
@@ -386,11 +410,11 @@ export default function FoodBibleView({
     setDownloadBusy("print");
     try{
       const snapshots=await snapshotTreeForRoots(roots);
-      if(!printScopeRef.current.enablePrint || printScopeRef.current.branchId!==requested.branchId)return;
+      if(!mounted.current || !printScopeRef.current.enablePrint || printScopeRef.current.branchId!==requested.branchId)return;
       setPrintJob({branchId:requested.branchId,job:recipePrintJob(snapshots,requested.branchId)});
       setExportOpen(false);
-    }catch(err){setError(friendlyRecipeError(err,"Could not prepare recipe print preview."));}
-    finally{setDownloadBusy("");}
+    }catch(err){if(mounted.current)setError(friendlyRecipeError(err,"Could not prepare recipe print preview."));}
+    finally{if(mounted.current)setDownloadBusy("");}
   };
   const handleDownloadSelected = async () => runExport({ mode: exportType, scope: "selected", busyKey: "selected" });
   const handleDownloadFoodBible = async () => runExport({ mode: "food_bible", scope: "book", busyKey: "bible" });
@@ -442,55 +466,81 @@ export default function FoodBibleView({
         </div>
       ) : null}
 
-      <div className="inv-fb-summary">
+      <div className="inv-fb-source" data-testid="food-bible-catalogue-source" role="status">
+        <div>
+          <span className={`inv-fb-source-dot ${sourceUnavailable || catalogueError ? "is-warning" : loading ? "is-loading" : "is-ready"}`} aria-hidden="true" />
+          <strong>{sourceUnavailable ? "Catalogue unavailable" : catalogueError ? "Showing last loaded catalogue" : loading ? "Loading catalogue" : "Catalogue loaded"}</strong>
+          <span>{sourceUnavailable || catalogueError ? "Recipe counts are not refreshed." : loading ? "Reading recipes and menu links…" : "Live kitchen identities, not individual menu placements."}</span>
+        </div>
+        <button type="button" className="inv-button inv-button--secondary" onClick={() => refresh()} disabled={loading}>
+          {loading ? "Loading…" : catalogueError ? "Retry catalogue" : "Refresh catalogue"}
+        </button>
+      </div>
+      <div className="inv-fb-summary inv-fb-primary-summary" aria-label="Kitchen recipe overview">
         <article data-testid="food-bible-metric-total">
           <strong>{countMetric(summary.liveKitchenItems ?? summary.totalMenuItems)}</strong>
           <span>Live kitchen items</span>
         </article>
-        <article data-testid="food-bible-metric-mapped">
-          <strong>{countMetric(summary.mapped)}</strong>
-          <span>Mapped</span>
+        <article data-testid="food-bible-metric-coverage">
+          <strong>{recipeCoverageLabel}</strong>
+          <span>Recipe link coverage</span>
         </article>
         <article data-testid="food-bible-metric-complete">
           <strong>{countMetric(summary.complete)}</strong>
-          <span>Recipe complete</span>
-        </article>
-        <article data-testid="food-bible-metric-progress">
-          <strong>{countMetric(summary.needsAttention ?? summary.incomplete ?? summary.inProgress)}</strong>
-          <span>Needs attention</span>
+          <span>Catalogue complete</span>
         </article>
         <article data-testid="food-bible-metric-missing">
           <strong>{countMetric(summary.missing)}</strong>
           <span>Missing recipe</span>
         </article>
-        <article data-testid="food-bible-metric-review">
-          <strong>{countMetric(summary.needsReview || 0)}</strong>
-          <span>Needs review / link</span>
-        </article>
-        <article data-testid="food-bible-metric-coverage">
-          <strong>{recipeCoverageLabel}</strong>
-          <span>Recipe coverage</span>
-        </article>
       </div>
-
-      <div className="inv-fb-summary" data-testid="food-bible-cost-health">
-        <article data-testid="food-bible-metric-costed">
-          <strong>{countMetric(summary.fullyCosted || 0)}</strong>
-          <span>Fully costed</span>
-        </article>
-        <article>
-          <strong>{countMetric(summary.partiallyCosted || 0)}</strong>
-          <span>Partially costed</span>
-        </article>
-        <article>
-          <strong>{countMetric(summary.uncosted ?? summary.liveKitchenItems ?? 0)}</strong>
-          <span>Uncosted / missing cost</span>
-        </article>
-        <article data-testid="food-bible-metric-cost-coverage">
-          <strong>{costCoverageLabel}</strong>
-          <span>Cost coverage</span>
-        </article>
-      </div>
+      <details className="inv-fb-audit">
+        <summary><strong>Recipe mapping & review</strong><span>Working recipe documentation, not production approval</span></summary>
+        <div className="inv-fb-summary inv-fb-detail-summary">
+          <article data-testid="food-bible-metric-mapped">
+            <strong>{countMetric(summary.mapped ?? "—")}</strong>
+            <span>Mapped</span>
+          </article>
+          <article data-testid="food-bible-metric-progress">
+            <strong>{countMetric(summary.needsAttention ?? "—")}</strong>
+            <span>Needs attention</span>
+          </article>
+          <article>
+            <strong>{countMetric(summary.inProgress ?? "—")}</strong>
+            <span>In progress</span>
+          </article>
+          <article data-testid="food-bible-metric-review">
+            <strong>{countMetric(summary.needsReview ?? "—")}</strong>
+            <span>Needs review / link</span>
+          </article>
+        </div>
+      </details>
+      <details className="inv-fb-audit inv-fb-cost-audit" data-testid="food-bible-cost-health">
+        <summary>
+          <div>
+            <strong>Recipe cost coverage</strong>
+            <span data-testid="food-bible-cost-source">
+              {loading && !overview ? "Loading…" : !costAssessmentComplete ? (evaluatedCostRows > 0 ? "Partial cost evidence; full coverage unavailable" : "Cost evidence not supplied to this catalogue") : "Catalogue cost assessment"}
+            </span>
+          </div>
+          <strong data-testid="food-bible-metric-cost-coverage">{costCoverageLabel}</strong>
+        </summary>
+        {!costAssessmentComplete ? <p className="inv-fb-source-note">Cost fields are not available for every live recipe. Check Inventory Truth for the verified ingredient cost source; this is not a zero-cost finding.</p> : null}
+        <div className="inv-fb-summary inv-fb-detail-summary">
+          <article data-testid="food-bible-metric-costed">
+            <strong>{costCountMetric(summary.fullyCosted ?? "—")}</strong>
+            <span>Fully costed</span>
+          </article>
+          <article>
+            <strong>{costCountMetric(summary.partiallyCosted ?? "—")}</strong>
+            <span>Partially costed</span>
+          </article>
+          <article>
+            <strong>{costCountMetric(summary.uncosted ?? "—")}</strong>
+            <span>Uncosted / missing cost</span>
+          </article>
+        </div>
+      </details>
 
       <div className="inv-ingredients-toolbar">
         <div className="inv-ingredients-search">
@@ -505,16 +555,7 @@ export default function FoodBibleView({
           />
         </div>
         <label className="inv-ingredients-filter">
-          <span>Cost as of</span>
-          <input
-            type="date"
-            value={costAsOf}
-            onChange={(event) => setCostAsOf(event.target.value)}
-            data-testid="food-bible-cost-as-of"
-          />
-        </label>
-        <label className="inv-ingredients-filter">
-          <span>Recipe status</span>
+          <span>Documentation status</span>
           <select
             value={readinessFilter}
             onChange={(event) => setReadinessFilter(event.target.value)}
@@ -601,19 +642,23 @@ export default function FoodBibleView({
       </div>
 
       {enablePrint&&printJob?.branchId===branchId&&<PrintPreview job={printJob.job} onClose={()=>setPrintJob(null)}/>}
-      <p className="inv-ingredients-count" data-testid="food-bible-result-count">
-        {loading ? "Loading Food Bible…" : error && !overview ? "Catalogue read failed — retry" : `${filtered.length} item${filtered.length === 1 ? "" : "s"}`}
-        {!loading && !canEdit ? " · Read-only access" : ""}
-      </p>
+      <div className="inv-fb-list-heading">
+        <p className="inv-ingredients-count" data-testid="food-bible-result-count">
+          {loading && !overview ? "Loading Food Bible…" : sourceUnavailable ? "Catalogue read failed — retry" : `${filtered.length} item${filtered.length === 1 ? "" : "s"}`}
+          {overview && !canEdit ? " · Read-only access" : ""}
+        </p>
+        {overview ? <button type="button" className="inv-button inv-button--secondary" aria-pressed={showDetails} onClick={() => setShowDetails((value) => !value)} data-testid="food-bible-details-toggle">{showDetails ? "Hide recipe details" : "Show recipe details"}</button> : null}
+      </div>
 
       {loading && !overview ? (
         <div className="inv-ingredients-state" data-testid="food-bible-loading-state">
           <Loader2 size={22} className="inv-spin" aria-hidden="true" />
           Loading Food Bible…
         </div>
-      ) : error && !overview ? (
+      ) : sourceUnavailable ? (
         <div className="inv-ingredients-state" role="alert">
           <p>Catalogue could not be loaded. Existing recipes have not been removed.</p>
+          {catalogueError ? <p>{catalogueError}</p> : null}
           <button type="button" className="inv-button" onClick={() => refresh()}>Retry</button>
         </div>
       ) : !loading && filtered.length === 0 && (overview?.rows || []).length === 0 ? (
@@ -647,7 +692,7 @@ export default function FoodBibleView({
         </div>
       ) : (
         <div className="inv-ingredients-table-wrap" ref={listWrapRef}>
-          <table className="inv-ingredients-table inv-fb-table">
+          <table className={`inv-ingredients-table inv-fb-table${showDetails ? " inv-fb-table--expanded" : ""}`} aria-label="Recipe catalogue">
             <thead>
               <tr>
                 <th scope="col">
@@ -664,14 +709,15 @@ export default function FoodBibleView({
                 </th>
                 <th scope="col">Menu item / recipe</th>
                 <th scope="col">Category</th>
-                <th scope="col">Recipe status</th>
-                <th scope="col">Cost status</th>
+                <th scope="col">Documentation status</th>
                 <th scope="col">Cost / portion</th>
-                <th scope="col">Type</th>
-                <th scope="col">Menu status</th>
-                <th scope="col">Yield</th>
-                <th scope="col">Lines</th>
-                <th scope="col">Last updated</th>
+                {showDetails ? <>
+                  <th scope="col">Type</th>
+                  <th scope="col">Menu status</th>
+                  <th scope="col">Yield</th>
+                  <th scope="col">Lines</th>
+                  <th scope="col">Last updated</th>
+                </> : null}
                 <th scope="col"><span className="inv-sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -680,7 +726,7 @@ export default function FoodBibleView({
                 const costCell = foodBibleCostCell(row);
                 return (
                 <tr key={row.identityKey} data-testid={`food-bible-row-${row.identityKey}`}>
-                  <td>
+                  <td className="inv-fb-select-cell">
                     <input
                       type="checkbox"
                       checked={selectedKeys.has(row.identityKey)}
@@ -690,7 +736,7 @@ export default function FoodBibleView({
                       data-testid={`select-recipe-${row.identityKey}`}
                     />
                   </td>
-                  <td>
+                  <td className="inv-fb-name-cell">
                     <strong>{row.displayName}</strong>
                     {row.displayNameAr ? <div className="inv-ingredients-note">{row.displayNameAr}</div> : null}
                     {row.recipeName && row.recipeName !== row.displayName ? (
@@ -704,26 +750,27 @@ export default function FoodBibleView({
                       </div>
                     ) : null}
                   </td>
-                  <td>{row.categoryName}</td>
-                  <td>
+                  <td data-label="Category">{row.categoryName}</td>
+                  <td data-label="Documentation status">
                     <span className={`inv-status-pill inv-status-pill--${row.readiness}`}>
                       {READINESS_LABELS[row.readiness]}
                     </span>
                   </td>
-                  <td>
-                    <span className="inv-status-pill inv-status-pill--missing">
-                      {costCell.trust || costCell.label}
-                    </span>
+                  <td data-label="Cost / portion">
+                    {costEvaluated(row) ? (
+                      <><span className={`inv-status-pill inv-status-pill--${row.costTrustStatus === "TRUSTED" && costCell.portion != null ? "ready" : "missing"}`}>
+                        {costCell.trust || costCell.label}
+                      </span>{costCell.portion != null ? <div>{formatSar(costCell.portion)}</div> : null}</>
+                    ) : <span className="inv-status-pill inv-status-pill--missing">Unavailable</span>}
                   </td>
-                  <td>
-                    {costCell.portion != null ? formatSar(costCell.portion) : "—"}
-                  </td>
-                  <td>{recipeTypeLabel(row.recipeType)}</td>
-                  <td>{row.guestStatus ? guestMenuStatusLabel(row.guestStatus) : "—"}</td>
-                  <td>{row.yieldSummary}</td>
-                  <td>{row.lineCount == null ? "—" : row.lineCount}</td>
-                  <td>{formatRecipeTimestamp(row.updatedAt)}</td>
-                  <td>
+                  {showDetails ? <>
+                    <td data-label="Type">{recipeTypeLabel(row.recipeType)}</td>
+                    <td data-label="Menu status">{row.guestStatus ? guestMenuStatusLabel(row.guestStatus) : "—"}</td>
+                    <td data-label="Yield">{row.yieldSummary}</td>
+                    <td data-label="Lines">{row.lineCount == null ? "—" : row.lineCount}</td>
+                    <td data-label="Last updated">{formatRecipeTimestamp(row.updatedAt)}</td>
+                  </> : null}
+                  <td className="inv-fb-actions-cell">
                     <div className="inv-fb-row-actions">
                       {row.recipeId ? (
                         <button
