@@ -87,8 +87,7 @@
 .nac-branch-performance__relative { height: 5px; background: var(--nac-ent-hairline); overflow: hidden; border-radius: 20px; margin-bottom: 4px; }
 .nac-branch-performance__relative-spacer { height: 5px; margin-bottom: 4px; }
 .nac-branch-performance__relative span { display: block; height: 100%; background: var(--nac-ent-gold-light); border-radius: inherit; }
-[data-theme="light"] .nac-branch-performance__relative-spacer { height: 5px; margin-bottom: 4px; }
-.nac-branch-performance__relative span { background: var(--nac-ent-teal); }
+[data-theme="light"] .nac-branch-performance__relative span { background: var(--nac-ent-teal); }
 .nac-branch-performance__metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border-top: 1px solid var(--nac-ent-hairline); padding-top: 12px; margin: 3px 0 5px; }
 .nac-branch-performance__metrics div { min-width: 0; }
 .nac-branch-performance__metrics dt { color: var(--nac-ent-ink-muted); font-size: 11px; line-height: 1.4; margin-bottom: 5px; }
