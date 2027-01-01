@@ -225,15 +225,23 @@ export function readScopedWaiterDrafts(store, { branchId, userId, now = Date.now
   return drafts;
 }
 
+function strictDraftRecords(raw, now = Date.now()) {
+  if (raw == null || raw === "") return [];
+  const parsed = JSON.parse(raw);
+  if (!parsed || parsed.v !== 2 || !Array.isArray(parsed.records)) throw new Error("malformed_drafts");
+  return parsed.records.filter((row) => (
+    draftText(row?.branchId) && draftText(row?.userId) && draftText(row?.tableId) && draftText(row?.sessionId) && Array.isArray(row?.lines) && draftRecordFresh(row, now)
+  )).map((row) => ({
+    ...row,
+    lines: usableDraftLines(row.lines),
+    tombstones: freshTombstones(row.tombstones, now),
+  }));
+}
+
 export function readScopedWaiterDraftSnapshot(store, now = Date.now()) {
   if (!store || typeof store.getItem !== "function") return { ok: false, records: [] };
   try {
-    const raw = store.getItem(DRAFT_SCOPE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (!parsed || parsed.v !== 2 || !Array.isArray(parsed.records)) return { ok: false, records: [] };
-    }
-    return { ok: true, records: readScopedWaiterDraftRecords(store, now) };
+    return { ok: true, records: strictDraftRecords(store.getItem(DRAFT_SCOPE_KEY), now) };
   } catch {
     return { ok: false, records: [] };
   }
@@ -326,7 +334,8 @@ export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessi
     const baselineMap = baselines && typeof baselines === "object" ? baselines : null;
     const tombstoneMap = tombstones && typeof tombstones === "object" ? tombstones : {};
     const touched = new Set(Object.keys(incoming));
-    const existing = readScopedWaiterDraftRecords(store, now);
+    if (typeof store.getItem !== "function") return { ok: false, reason: "storage_unavailable" };
+    const existing = strictDraftRecords(store.getItem(DRAFT_SCOPE_KEY), now);
     const kept = existing.filter((row) => !(
       draftText(row.branchId) === branch && draftText(row.userId) === user && touched.has(row.sessionId)
     ));
