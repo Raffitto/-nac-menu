@@ -57,6 +57,16 @@
 .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-name-cell { width: 32%; min-width: 144px; }
 .inv-food-bible .inv-fb-table .inv-fb-name-cell strong { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-row-actions { flex-direction: row; flex-wrap: wrap; }
+.admin-shell[data-theme="light"] .inv-food-bible {
+  --inv-panel: #fff;
+  --inv-panel-2: #f3f6f5;
+  --inv-muted: #3d5258;
+  --inv-border: rgba(48, 72, 78, .16);
+}
+.admin-shell[data-theme="light"] .inv-food-bible .inv-ingredients-search,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-ingredients-table-wrap { background: #fff; color: #1a282c; }
+.admin-shell[data-theme="light"] .inv-food-bible .inv-ingredients-search input { background: transparent; color: #1a282c; }
+.admin-shell[data-theme="light"] .inv-food-bible .inv-ingredients-search input::placeholder { color: #53666b; }
 .admin-shell[data-theme="light"] .inv-food-bible .inv-fb-source,
 .admin-shell[data-theme="light"] .inv-food-bible .inv-fb-audit,
 .admin-shell[data-theme="light"] .inv-food-bible .inv-fb-primary-summary article,
@@ -67,6 +77,10 @@
   .inv-food-bible .inv-fb-source > div > span:last-child { flex-basis: 100%; padding-left: 16px; }
   .inv-food-bible .inv-fb-source .inv-button, .inv-food-bible .inv-fb-list-heading .inv-button { min-height: 44px; font-size: 12px; }
   .inv-food-bible .inv-fb-primary-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inv-food-bible .inv-ingredients-toolbar .inv-ingredients-search { flex: 1 0 100%; min-width: 0; }
+  .inv-food-bible .inv-ingredients-toolbar .inv-ingredients-search input { min-width: 0; }
+  .inv-food-bible .inv-ingredients-toolbar .inv-ingredients-filter { flex: 1 0 130px; min-width: 0; }
+  .inv-food-bible .inv-ingredients-toolbar .inv-ingredients-filter select { min-width: 0; width: 100%; min-height: 44px; }
   .inv-food-bible .inv-fb-primary-summary article { padding: 11px 9px; }
   .inv-food-bible .inv-fb-audit summary span { display: block; margin: 4px 0 0; }
   .inv-food-bible .inv-fb-cost-audit summary > strong:last-child { float: none; display: block; margin: 5px 0 0; }
