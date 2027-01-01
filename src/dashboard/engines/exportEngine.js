@@ -261,7 +261,9 @@ export async function exportReviewIntelligenceReport({
   predictivePackage = null,
   commandPackage = null,
   format = "xlsx",
+  canDownload = () => true,
 }) {
+  if (!canDownload()) return;
   const comparison = (comparisonIn ?? branchComparison ?? []).map((row) => ({
     ...row,
     conversion_pct: visitsFromSummary(row).conversion_pct,
@@ -426,7 +428,7 @@ export async function exportReviewIntelligenceReport({
   }
 
   const safeBranch = branch.replace(/\s+/g, "-").toLowerCase();
-  return XLSX.writeFile(wb, `nac-review-intelligence-${safeBranch}-${selectedRange}.xlsx`);
+  return XLSX.writeFile(wb, `nac-review-intelligence-${safeBranch}-${selectedRange}.xlsx`, canDownload);
 }
 
 /** @deprecated use exportReviewIntelligenceReport */

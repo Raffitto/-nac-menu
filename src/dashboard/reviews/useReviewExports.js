@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { useRbacOptional } from "../context/RbacContext";
 import { resolveReviewScope } from "../../lib/unifiedReviewTruth";
@@ -25,7 +25,7 @@ import {
   buildBranchReviewComparison,
   runReviewDataQualityDiagnostics,
 } from "../utils/reviewEventMetrics";
-import { branchDisplayName, rangeExportLabel } from "../utils/rangeState";
+import { branchDisplayName, rangeExportLabel, rangeToSince } from "../utils/rangeState";
 import { resolveExportRange } from "../utils/exportRangeState";
 import { applyPlatformFilters } from "../utils/platformFilterApply";
 import {
@@ -111,7 +111,33 @@ export function useReviewExports(filters) {
     [scope.networkWide, scope.queryBranch],
   );
   const dashboardRangeLabel = rangeExportLabel(selectedRange);
-  const branchLabel = branch ? branchDisplayName(branch) : "All branches";
+  const branchLabel = scope.queryBranch ? branchDisplayName(scope.queryBranch) : "All branches";
+  const authorized = Boolean(profile?.authenticated === true && !profile.assignmentPending && (scope.networkWide || scope.queryBranch));
+  const exportScopeKey = JSON.stringify([
+    rbac?.session?.user?.id || profile?.userId || profile?.email, profile?.email, profile?.role,
+    [...(profile?.permissions || [])].sort(), [...(profile?.branchIds || [])].sort(),
+    scope.mode, scope.queryBranch, selectedRange, rangeToSince(selectedRange),
+    filters?.filterKey, filters?.language, filters?.shift, filters?.role, authorized,
+  ]);
+  const activeExportScope = useRef({key:exportScopeKey,generation:0,mounted:true});
+  if (activeExportScope.current.key !== exportScopeKey) {
+    activeExportScope.current.key = exportScopeKey;
+    activeExportScope.current.generation += 1;
+  }
+  useEffect(() => {
+    activeExportScope.current.mounted = true;
+    return () => { activeExportScope.current.mounted = false; activeExportScope.current.generation += 1; };
+  }, []);
+  useEffect(() => {
+    setPngBusy(false); setAuditBusy(false); setSummaryBusy(false); setExecutiveBusy(false);
+  }, [exportScopeKey]);
+  const beginExport = useCallback(() => {
+    const active = activeExportScope.current;
+    if (!authorized || !active.mounted || active.key !== exportScopeKey) return null;
+    const generation = active.generation;
+    return () => activeExportScope.current.mounted && activeExportScope.current.key === exportScopeKey &&
+      activeExportScope.current.generation === generation;
+  }, [authorized, exportScopeKey]);
 
   const dashboardExportRange = useMemo(
     () => resolveExportRange({ preset: "dashboard", dashboardRange: selectedRange }),
@@ -220,20 +246,23 @@ export function useReviewExports(filters) {
   const exportSnapshotPng = useCallback(
     async (snapshotEl) => {
       if (!snapshotEl || pngBusy) return;
+      const canDownload = beginExport();
+      if (!canDownload) return;
       setPngBusy(true);
       try {
-        const safeBranch = (branch || "network").toString().toLowerCase();
+        const safeBranch = (scope.queryBranch || "network").toString().toLowerCase();
         await exportElementToPng(
           snapshotEl,
           `nac-${safeBranch}-${selectedRange}-snapshot-${Date.now()}.png`,
+          canDownload,
         );
       } catch (err) {
-        reportExportFailure(err, "Snapshot PNG");
+        if (canDownload()) reportExportFailure(err, "Snapshot PNG");
       } finally {
-        setPngBusy(false);
+        if (canDownload()) setPngBusy(false);
       }
     },
-    [pngBusy, branch, selectedRange],
+    [pngBusy, scope.queryBranch, selectedRange, beginExport],
   );
 
   const loadBranchAuditReports = useCallback(
@@ -272,6 +301,8 @@ export function useReviewExports(filters) {
   const exportBranchAuditPdf = useCallback(
     async (exportRange = null) => {
       if (!configured || auditBusy) return;
+      const canDownload = beginExport();
+      if (!canDownload) return;
       const range = exportRange || dashboardExportRange;
       setAuditBusy(true);
       try {
@@ -279,16 +310,20 @@ export function useReviewExports(filters) {
           "../engines/detailedBranchReviewExport"
         );
         const reports = await loadBranchAuditReports(range);
+        if (!canDownload()) return;
         const { data: snapshots } = await fetchGoogleReviewSnapshots(exportBranchIds).catch(() => ({
           data: [],
         }));
+        if (!canDownload()) return;
         const googleMovement = buildAllBranchGoogleMovement(snapshots || [], {
           periodStartDate: range.startDate,
           periodEndDate: range.endDate,
           periodLabel: range.periodLabel,
         }).filter((row) => exportBranchIds.includes(row.branch_id));
         const loaded = await loadEvents(range);
+        if (!canDownload()) return;
         const predictive = await loadPredictivePackage(range, loaded, branch, exportBranchIds);
+        if (!canDownload()) return;
         exportDetailedBranchOperationalReview({
           reports,
           rangeLabel: range.periodLabel,
@@ -298,105 +333,119 @@ export function useReviewExports(filters) {
           predictivePackage: predictive,
         });
       } catch (err) {
-        reportExportFailure(err, "Branch audit PDF");
+        if (canDownload()) reportExportFailure(err, "Branch audit PDF");
       } finally {
-        setAuditBusy(false);
+        if (canDownload()) setAuditBusy(false);
       }
     },
-    [configured, auditBusy, loadBranchAuditReports, dashboardExportRange, loadEvents, branch, exportBranchIds],
+    [configured, auditBusy, loadBranchAuditReports, dashboardExportRange, loadEvents, branch, exportBranchIds, beginExport],
   );
 
   const exportSummaryPdf = useCallback(
     async (exportRange = null) => {
       if (!configured || summaryBusy) return;
+      const canDownload = beginExport();
+      if (!canDownload) return;
       const range = exportRange || dashboardExportRange;
       setSummaryBusy(true);
       try {
         const { exportReviewIntelligenceReport } = await import("../engines/exportEngine");
         const loaded = await loadEvents(range);
+        if (!canDownload()) return;
         const [predictive, commandPackage] = await Promise.all([
           loadPredictivePackage(range, loaded, branch, exportBranchIds),
           loadExecutiveCommandPackage(range, loaded, exportBranchIds),
         ]);
-        exportReviewIntelligenceReport({
+        if (!canDownload()) return;
+        await exportReviewIntelligenceReport({
           ...buildSummaryContext(loaded, range),
           predictivePackage: predictive,
           commandPackage,
-          format: "pdf",
+          format: "pdf", canDownload,
         });
       } catch (err) {
-        reportExportFailure(err, "Summary PDF");
+        if (canDownload()) reportExportFailure(err, "Summary PDF");
       } finally {
-        setSummaryBusy(false);
+        if (canDownload()) setSummaryBusy(false);
       }
     },
-    [configured, summaryBusy, loadEvents, buildSummaryContext, dashboardExportRange, branch, exportBranchIds],
+    [configured, summaryBusy, loadEvents, buildSummaryContext, dashboardExportRange, branch, exportBranchIds, beginExport],
   );
 
   const exportExecutiveSummaryPdf = useCallback(
     async (exportRange = null) => {
       if (!configured || executiveBusy) return;
+      const canDownload = beginExport();
+      if (!canDownload) return;
       const range = exportRange || dashboardExportRange;
       setExecutiveBusy(true);
       try {
         const loaded = await loadEvents(range);
+        if (!canDownload()) return;
         const commandPackage = await loadExecutiveCommandPackage(range, loaded, exportBranchIds);
         const { exportExecutiveCommandCenterPdf } = await import(
           "../engines/executiveCommandCenterPdfExport"
         );
+        if (!canDownload()) return;
         exportExecutiveCommandCenterPdf({
           commandPackage,
           rangeLabel: range.periodLabel,
         });
       } catch (err) {
-        reportExportFailure(err, "Executive Summary PDF");
+        if (canDownload()) reportExportFailure(err, "Executive Summary PDF");
       } finally {
-        setExecutiveBusy(false);
+        if (canDownload()) setExecutiveBusy(false);
       }
     },
-    [configured, executiveBusy, loadEvents, dashboardExportRange, exportBranchIds],
+    [configured, executiveBusy, loadEvents, dashboardExportRange, exportBranchIds, beginExport],
   );
 
   const exportSummaryXlsx = useCallback(
     async (exportRange = null) => {
       if (!configured || summaryBusy) return;
+      const canDownload = beginExport();
+      if (!canDownload) return;
       const range = exportRange || dashboardExportRange;
       setSummaryBusy(true);
       try {
         const { exportReviewIntelligenceReport } = await import("../engines/exportEngine");
         const loaded = await loadEvents(range);
-        exportReviewIntelligenceReport({
+        if (!canDownload()) return;
+        await exportReviewIntelligenceReport({
           ...buildSummaryContext(loaded, range),
-          format: "xlsx",
+          format: "xlsx", canDownload,
         });
       } catch (err) {
-        reportExportFailure(err, "Summary XLSX");
+        if (canDownload()) reportExportFailure(err, "Summary XLSX");
       } finally {
-        setSummaryBusy(false);
+        if (canDownload()) setSummaryBusy(false);
       }
     },
-    [configured, summaryBusy, loadEvents, buildSummaryContext, dashboardExportRange],
+    [configured, summaryBusy, loadEvents, buildSummaryContext, dashboardExportRange, beginExport],
   );
 
   const exportSummaryCsv = useCallback(
     async (exportRange = null) => {
       if (!configured || summaryBusy) return;
+      const canDownload = beginExport();
+      if (!canDownload) return;
       const range = exportRange || dashboardExportRange;
       setSummaryBusy(true);
       try {
         const { exportReviewIntelligenceReport } = await import("../engines/exportEngine");
         const loaded = await loadEvents(range);
-        exportReviewIntelligenceReport({
+        if (!canDownload()) return;
+        await exportReviewIntelligenceReport({
           ...buildSummaryContext(loaded, range),
-          format: "csv",
+          format: "csv", canDownload,
         });
       } catch (err) {
-        reportExportFailure(err, "Summary CSV");
+        if (canDownload()) reportExportFailure(err, "Summary CSV");
       } finally {
-        setSummaryBusy(false);
+        if (canDownload()) setSummaryBusy(false);
       }
     },
-    [configured, summaryBusy, loadEvents, buildSummaryContext, dashboardExportRange],
+    [configured, summaryBusy, loadEvents, buildSummaryContext, dashboardExportRange, beginExport],
   );
 
   return useMemo(

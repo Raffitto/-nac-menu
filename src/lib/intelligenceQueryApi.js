@@ -444,13 +444,38 @@ async function withSoftTimeout(promise, ms, fallback) {
   }
 }
 
+// The review RPC is user-scoped. Never let an account switch attach to an
+// earlier account's in-flight promise just because branch and hours match.
+// Token identity stays in a private WeakMap, never in request keys or logs.
+const reviewSessionGeneration = new WeakMap();
+let nextReviewSessionGeneration = 0;
+
+async function reviewDedupeScope(client) {
+  let identity = null;
+  if (typeof client.auth?.getSession === "function") {
+    try {
+      const resolved = await withSoftTimeout(client.auth.getSession(), 1500, null);
+      const session = resolved?.data?.session;
+      if (resolved?.error || !session?.user?.id || !session?.access_token) return null;
+      identity = session.access_token;
+    } catch { return null; }
+  }
+  const previous = reviewSessionGeneration.get(client);
+  if (previous && previous.identity === identity) return previous.generation;
+  const generation = ++nextReviewSessionGeneration;
+  reviewSessionGeneration.set(client, { identity, generation });
+  return generation;
+}
+
 export async function fetchReviewEventsSummary(supabase, { branch = null, hours = 24 } = {}) {
   if (!supabase) return null;
   const pBranch = normalizeReviewBranchId(branch);
   const pHours = Number(hours) || 24;
-  return dedupeInflight(`review-summary:${pBranch || "all"}:${pHours}`, () =>
-    fetchReviewEventsSummaryOnce(supabase, { pBranch, pHours }),
-  );
+  const scope = await reviewDedupeScope(supabase);
+  const load = () => fetchReviewEventsSummaryOnce(supabase, { pBranch, pHours });
+  // If an authenticated client cannot determine its session, do not share a
+  // previous request. The RPC itself still enforces existing authentication.
+  return scope == null ? load() : dedupeInflight(`review-summary:${scope}:${pBranch || "all"}:${pHours}`, load);
 }
 
 async function fetchReviewEventsSummaryOnce(supabase, { pBranch, pHours }) {
