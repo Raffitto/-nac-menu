@@ -19,6 +19,7 @@ import {
   restoreWaiterDrafts,
   nextWaiterDraftId,
   readScopedWaiterDraftRecords,
+  reconcileWaiterSendLines,
 } from "./posActions";
 
 const menu = [
@@ -364,6 +365,21 @@ test("draft line ids stay unique after restore", () => {
   expect(second).not.toBe(first);
   expect(first.length).toBeLessThanOrEqual(80);
   expect(first).not.toContain("waiter.khobar@nac.test");
+});
+
+test("send reconcile keeps only displayed lines still in storage", () => {
+  const kept = reconcileWaiterSendLines({
+    localLines: [
+      { ...toastDraft[0], localId: "never-sent-fixture" },
+      { ...toastDraft[0], localId: "local-new" },
+    ],
+    storedLines: [],
+    tombstoneIds: ["never-sent-fixture"],
+    storageOk: true,
+    unpersistedIds: ["local-new"],
+  });
+  expect(kept.conflict).toBe(true);
+  expect(kept.lines.map((line) => line.localId)).toEqual(["local-new"]);
 });
 
 test("a stale tab delta cannot resurrect a line another tab removed", () => {

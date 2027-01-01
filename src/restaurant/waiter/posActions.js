@@ -225,6 +225,59 @@ export function readScopedWaiterDrafts(store, { branchId, userId, now = Date.now
   return drafts;
 }
 
+export function readScopedWaiterDraftSnapshot(store, now = Date.now()) {
+  if (!store || typeof store.getItem !== "function") return { ok: false, records: [] };
+  try {
+    store.getItem(DRAFT_SCOPE_KEY);
+    return { ok: true, records: readScopedWaiterDraftRecords(store, now) };
+  } catch {
+    return { ok: false, records: [] };
+  }
+}
+
+export function reconcileWaiterSendLines({
+  localLines,
+  storedLines,
+  tombstoneIds,
+  sentKeys,
+  storageOk,
+  unpersistedIds,
+} = {}) {
+  const displayed = usableDraftLines(localLines);
+  const storedIds = new Set(usableDraftLines(storedLines).map((line) => line.localId));
+  const unpersisted = new Set(
+    [...(unpersistedIds instanceof Set ? unpersistedIds : (unpersistedIds || []))]
+      .map((value) => String(value || "").trim())
+      .filter(Boolean),
+  );
+  const blocked = new Set([
+    ...(Array.isArray(tombstoneIds) ? tombstoneIds : []),
+    ...(sentKeys instanceof Set ? [...sentKeys] : (sentKeys || [])),
+  ].map((value) => String(value || "").trim()).filter(Boolean));
+  const kept = [];
+  let conflict = false;
+  displayed.forEach((line) => {
+    if (blocked.has(line.localId)) {
+      conflict = true;
+      return;
+    }
+    if (unpersisted.has(line.localId)) {
+      kept.push(line);
+      return;
+    }
+    if (!storageOk || !storedIds.has(line.localId)) {
+      conflict = true;
+      return;
+    }
+    kept.push(line);
+  });
+  return { lines: kept, conflict };
+}
+
+export function acceptedWaiterClientKeys(state, sessionId) {
+  return sentClientKeys(state, sessionId);
+}
+
 export function readScopedWaiterDraftRecords(store, now = Date.now()) {
   try {
     const document = readDraftDocument(store);

@@ -40,6 +40,9 @@ import {
   posMoney,
   readMap,
   readScopedWaiterDraftRecords,
+  readScopedWaiterDraftSnapshot,
+  reconcileWaiterSendLines,
+  acceptedWaiterClientKeys,
   rememberCourses,
   rememberSeating,
   seatCaption,
@@ -147,6 +150,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const skipDraftPersist = useRef(true);
   const draftBaseline = useRef({});
   const draftTombstones = useRef({});
+  const unpersistedLines = useRef(new Set());
   const sending = useRef(false);
   const revisionRef = useRef(0);
   const [devSession, setDevSession] = useState(null);
@@ -362,6 +366,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       draftSaveFailed.current = false;
       dirty.forEach((sessionId) => {
         draftBaseline.current[sessionId] = saved.drafts?.[sessionId] || [];
+        (saved.drafts?.[sessionId] || []).forEach((line) => unpersistedLines.current.delete(line.localId));
       });
       const reconciled = { ...draftBag.drafts };
       let changed = false;
@@ -623,6 +628,7 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
 
   function addStaged(next, replaceId) {
     if (!session) return;
+    if (!replaceId) unpersistedLines.current.add(next.localId);
     setDrafts((prev) => {
       const current = prev[session.id] || [];
       const lines = replaceId
@@ -712,7 +718,32 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     sending.current = true;
     setSendBusy(true);
     setNotice("Sending to the kitchen…");
-    const readyToSend = partitionHeld(staged);
+    function currentSendable(lines) {
+      const snapshot = readScopedWaiterDraftSnapshot(localStore);
+      const record = (snapshot.records || []).find((row) => (
+        row.sessionId === session.id && row.branchId === draftBranchId && row.userId === draftUserId
+      ));
+      return reconcileWaiterSendLines({
+        localLines: lines,
+        storedLines: record?.lines || [],
+        tombstoneIds: [
+          ...((record?.tombstones || []).map((row) => row.localId)),
+          ...[...(draftTombstones.current[session.id] || [])],
+        ],
+        sentKeys: acceptedWaiterClientKeys(restaurant.state, session.id),
+        storageOk: snapshot.ok === true,
+        unpersistedIds: unpersistedLines.current,
+      });
+    }
+    const reconciled = currentSendable(staged);
+    if (reconciled.conflict) {
+      setDrafts((prev) => ({ ...prev, [session.id]: reconciled.lines }));
+      sending.current = false;
+      setSendBusy(false);
+      setNotice("The check changed. Review the lines and send again.");
+      return;
+    }
+    const readyToSend = partitionHeld(reconciled.lines);
     if (!readyToSend.send.length) {
       sending.current = false;
       setSendBusy(false);
@@ -725,6 +756,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       const sentLocal = [];
       try {
       for (const line of readyToSend.send) {
+        const again = currentSendable([line]);
+        if (again.conflict || !again.lines.length) {
+          latest = { ok: false, reason: "draft_conflict" };
+          break;
+        }
         latest = await devAct("addItem", [session.id, {
           itemId: line.itemId,
           quantity: line.quantity,
@@ -758,6 +794,12 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
         setSelectedKey(null);
       }
       if (!latest?.ok) {
+        if (latest?.reason === "draft_conflict") {
+          const again = currentSendable(staged);
+          setDrafts((prev) => ({ ...prev, [session.id]: again.lines }));
+          setNotice("The check changed. Review the lines and send again.");
+          return;
+        }
         setNotice(sentLocal.length
           ? "Some items were not accepted and stayed on the check."
           : noticeFor(latest?.reason));
