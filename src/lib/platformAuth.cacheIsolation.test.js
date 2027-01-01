@@ -12,7 +12,7 @@ jest.mock("./supabase", () => ({
 jest.mock("./menuApi", () => ({ fetchMenuCatalogueForBranch: jest.fn() }));
 
 import { supabase } from "./supabase";
-import { AUTH_STORAGE_KEY, subscribePlatformSession, signOutPlatform, syncPlatformCacheSession } from "./platformAuth";
+import { AUTH_STORAGE_KEY, readInitialPlatformSession, subscribePlatformSession, signOutPlatform, syncPlatformCacheSession } from "./platformAuth";
 import {
   cachedDashboardQuery,
   cachedRpcQuery,
@@ -124,6 +124,70 @@ describe("authenticated account cache boundary", () => {
     expect(peekDashboardQueryCache(dashboardKey)).toEqual({ sales: 2 });
     expect(inventoryQueryCache.peek("khobar", "late").data).toEqual(["manager"]);
     expect(peekCachedIntelligence("late-intel")).toBe("manager");
+  });
+
+  test("successful getSession with explicit null rejects old persisted identity across remounts", async () => {
+    const stale = { ...owner, access_token: "stale-explicit-null-fixture" };
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(stale));
+    supabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    const seen = jest.fn();
+    unsubscribe = subscribePlatformSession(seen);
+    expect(seen.mock.calls[0][0].session).toEqual(stale);
+    await cachedDashboardQuery(dashboardKey, async () => ({ sales: 99 }));
+    await settle();
+    expect(seen.mock.calls.at(-1)[0].session).toBeNull();
+    expect(readInitialPlatformSession()).toBeNull();
+    expect(peekDashboardQueryCache(dashboardKey)).toBeUndefined();
+    onAuth("INITIAL_SESSION", null);
+    expect(seen.mock.calls.at(-1)[0].session).toBeNull();
+    expect(readInitialPlatformSession()).toBeNull();
+  });
+
+  test("INITIAL_SESSION null suppresses stale identity and pending verified null never restores it", async () => {
+    const stale = { ...owner, access_token: "stale-initial-null-fixture" };
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(stale));
+    const bootstrap = resolveDeferred();
+    supabase.auth.getSession.mockReturnValue(bootstrap.promise);
+    const seen = jest.fn();
+    unsubscribe = subscribePlatformSession(seen);
+    expect(seen.mock.calls[0][0].session).toEqual(stale);
+    onAuth("INITIAL_SESSION", null);
+    expect(seen.mock.calls.at(-1)[0].session).toBeNull();
+    expect(readInitialPlatformSession()).toBeNull();
+    bootstrap.resolve({ data: { session: null }, error: null });
+    await settle();
+    expect(seen.mock.calls.at(-1)[0].session).toBeNull();
+    expect(readInitialPlatformSession()).toBeNull();
+  });
+
+  test("ambiguous INITIAL_SESSION null permits fallback only after a real getSession error", async () => {
+    const stale = { ...owner, access_token: "stale-network-error-fixture" };
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(stale));
+    const bootstrap = resolveDeferred();
+    supabase.auth.getSession.mockReturnValue(bootstrap.promise);
+    const seen = jest.fn();
+    unsubscribe = subscribePlatformSession(seen);
+    onAuth("INITIAL_SESSION", null);
+    expect(seen.mock.calls.at(-1)[0].session).toBeNull();
+    bootstrap.resolve({ data: { session: null }, error: { message: "Failed to fetch" } });
+    await settle();
+    expect(seen.mock.calls.at(-1)[0]).toMatchObject({ session: stale, issue: "verification_degraded" });
+    onAuth("INITIAL_SESSION", null);
+    expect(seen.mock.calls.at(-1)[0]).toMatchObject({ session: stale, issue: "verification_degraded" });
+  });
+
+  test("SDK missing-session error is not treated as a recoverable network outage", async () => {
+    const stale = { ...owner, access_token: "revoked-session-fixture" };
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(stale));
+    supabase.auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: { name: "AuthSessionMissingError", status: 400, message: "Auth session missing!" },
+    });
+    const seen = jest.fn();
+    unsubscribe = subscribePlatformSession(seen);
+    await settle();
+    expect(seen.mock.calls.at(-1)[0].session).toBeNull();
+    expect(readInitialPlatformSession()).toBeNull();
   });
 
   test("same-account token refresh preserves cache, sign-out clears synchronously", async () => {
