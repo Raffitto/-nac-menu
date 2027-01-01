@@ -7,7 +7,10 @@ export default function AskNacCitationFooter({ response, filters = {} }) {
 
   const sources = response.sources || [];
   const vaultSources = response.vaultSources || [];
-  const provenance = buildAskNacProvenance(response, filters);
+  // The selected default filter is context, not evidence of the branch that
+  // actually answered an explicit or follow-up question.
+  const returnedBranch = response.branchLabel || response.branch || response.dataConfidence?.branch || null;
+  const provenance = buildAskNacProvenance(response, { ...filters, branch: returnedBranch });
   const branch = provenance.branch;
   const period = provenance.dateWindow;
   const freshness = provenance.freshness;

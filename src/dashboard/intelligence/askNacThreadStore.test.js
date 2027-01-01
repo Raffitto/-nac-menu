@@ -11,6 +11,11 @@ describe("Ask NAC conversation history", () => {
     expect(conversationStorageKey("user-a", "khobar")).not.toBe(conversationStorageKey("user-b", "khobar"));
     expect(conversationStorageKey(null, "khobar")).toBeNull();
   });
+  test("isolates authorization scope and avoids legacy v2 history", () => {
+    expect(conversationStorageKey("user-a", "khobar", "network")).not.toBe(conversationStorageKey("user-a", "khobar", "khobar-only"));
+    expect(conversationStorageKey("user-a", "khobar", "network")).toMatch(/^nac:ask-nac:threads:v3:/);
+    expect(conversationStorageKey("user-a", "khobar", null)).toBeNull();
+  });
   test("saves and restores a bounded conversation", () => {
     const storage = makeStorage();
     const key = conversationStorageKey("user", "khobar");

@@ -2,30 +2,24 @@ import { ANSWER_TYPES } from "../../intelligence/askNac/askNacContract";
 
 /** User-facing trust label for mobile answer cards (UI only). */
 export function getMobileTrustSummary(response) {
-  if (!response) {
-    return { label: "Verified Data", tone: "verified" };
-  }
-
-  if (response.answerType === ANSWER_TYPES.ERROR) {
+  if (!response || response.answerType === ANSWER_TYPES.ERROR || response.answerType === ANSWER_TYPES.UNKNOWN) {
     return { label: "Data Unavailable", tone: "error" };
   }
 
+  const coverage = String(response.coverageContract?.coverageStatus || response.dataConfidence?.coverageStatus || "").toUpperCase();
+  if (coverage === "NO_DATA") return { label: "Data Unavailable", tone: "error" };
+  if (coverage === "SOURCE_DELAYED") return { label: "Source delayed", tone: "partial" };
+  if (["PARTIAL", "CURRENT_DAY_NOT_COMPLETE"].includes(coverage)) return { label: "Partial Data", tone: "partial" };
+
   if (response.answerType === ANSWER_TYPES.DOCUMENT_NO_MATCH) {
-    return { label: "Verified Data", tone: "verified" };
+    return { label: "No matching records", tone: "partial" };
   }
 
-  if (response.answerType === ANSWER_TYPES.MISSING_DATA) {
+  if (response.answerType === ANSWER_TYPES.MISSING_DATA || response.localFallback) {
     return { label: "Partial Data", tone: "partial" };
   }
 
-  if (response.isAiGenerated) {
-    return { label: "AI Explained", tone: "ai" };
-  }
-
-  if (response.localFallback) {
-    return { label: "Partial Data", tone: "partial" };
-  }
-
+  if (response.isAiGenerated) return { label: "AI Explained", tone: "ai" };
   return { label: "Verified Data", tone: "verified" };
 }
 
@@ -90,25 +84,24 @@ export function getTechnicalTrustDetails(response) {
 /** Header badge for mobile Ask NAC top bar. */
 export function getMobileConnectionBadge({
   lastResponse = null,
+  lastError = false,
   session = null,
   serverConfigured = false,
 }) {
+  if (lastError) return { label: "Last query failed", shortLabel: "Last query failed", tone: "local" };
   if (lastResponse) {
     const summary = getMobileTrustSummary(lastResponse);
     return {
-      label: summary.label,
-      shortLabel: summary.label,
+      label: `Last answer: ${summary.label}`,
+      shortLabel: `Last: ${summary.label}`,
       tone: summary.tone === "verified" ? "connected" : summary.tone === "ai" ? "ai" : summary.tone === "partial" ? "local" : "local",
     };
   }
 
   if (serverConfigured && session?.access_token) {
-    return { label: "AI Connected", shortLabel: "AI Connected", tone: "connected" };
+    return { label: "AI configured; connection not verified", shortLabel: "AI configured", tone: "local" };
   }
 
-  if (serverConfigured) {
-    return { label: "Partial Data", shortLabel: "Partial Data", tone: "local" };
-  }
-
-  return { label: "Partial Data", shortLabel: "Partial Data", tone: "local" };
+  if (serverConfigured) return { label: "Server not verified", shortLabel: "Not verified", tone: "local" };
+  return { label: "Server not configured", shortLabel: "Not configured", tone: "local" };
 }

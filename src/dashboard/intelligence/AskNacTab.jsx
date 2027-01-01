@@ -4,7 +4,6 @@ import {
   Server,
   ServerOff,
   BarChart3,
-  Users,
   GitBranch,
   HelpCircle,
   TrendingUp,
@@ -15,10 +14,15 @@ import {
   ClipboardList,
   Trash2,
   MessageSquare,
+  ArrowLeft,
+  MapPin,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase";
 import { usePlatformFiltersOptional } from "../context/PlatformFiltersContext";
 import { useRbacOptional } from "../context/RbacContext";
+import { allowedBranchIds, canAccessAllBranches, canAccessIntelligenceTab } from "../config/rbac";
+import { branchDashboardName } from "../config/branchDisplayConfig";
+import { rangeExportLabel } from "../utils/rangeState";
 import { askNac } from "../../intelligence/askNac";
 import {
   createEmptyConversationContext,
@@ -57,12 +61,6 @@ const SUGGESTED_PROMPTS = [
   { text: "Summarize reception performance on 5 June.", icon: TrendingUp },
 ];
 
-const MOBILE_SUGGESTED_PROMPTS = [
-  { text: "What were weekly sales for the last completed Sunday–Saturday week?", icon: TrendingUp },
-  { text: "What is the Cash-Up variance versus Foodics for this week?", icon: ShieldCheck },
-  { text: "Show BOH and Bar wastage for this week.", icon: ClipboardList },
-];
-
 const MOBILE_WELCOME =
   "Ask NAC anything about sales, menu performance, reviews, staff, branches, or uploaded reports.";
 
@@ -73,7 +71,77 @@ const MOBILE_WELCOME_EXAMPLES = [
   "What are the top review themes this month?",
 ];
 
-export default function AskNacTab({
+function historyAuthorizationScope(profile) {
+  if (profile?.authenticated !== true || !canAccessIntelligenceTab(profile, "ask")) return null;
+  // Use the existing RBAC scope; never derive access from the selected branch.
+  return JSON.stringify({
+    role: profile.role || null,
+    all: canAccessAllBranches(profile),
+    branches: [...allowedBranchIds(profile)].sort(),
+    permissions: [...(profile.permissions || [])].sort(),
+  });
+}
+
+function readHistory(key) {
+  try {
+    return loadAskNacThreads(typeof localStorage === "undefined" ? null : localStorage, key);
+  } catch {
+    return [];
+  }
+}
+
+function DefaultScope({ filters }) {
+  const branch = filters.branch && filters.branch !== "all"
+    ? branchDashboardName(filters.branch)
+    : "All permitted branches";
+  return (
+    <div className="nac-ask-nac-default-scope" data-testid="ask-nac-default-scope" title="Default filters for new questions; explicit questions and returned evidence determine the actual answer scope.">
+      <MapPin size={14} aria-hidden="true" />
+      <span>Default filter: <strong>{branch}</strong> · {rangeExportLabel(filters.selectedRange)}</span>
+    </div>
+  );
+}
+
+function ConversationHistory({ threads, activeThreadId, onNew, onOpen, onDelete, loading, persistent, mobile = false, onClose }) {
+  return (
+    <aside id="ask-nac-conversations" className={`nac-ask-nac-threads${mobile ? " nac-ask-nac-threads--mobile" : ""}`} aria-label="Conversation history">
+      <div className="nac-ask-nac-threads__header">
+        {mobile ? <button type="button" onClick={onClose} aria-label="Back to conversation"><ArrowLeft size={18} /></button> : null}
+        <strong>Conversations</strong>
+        <button type="button" onClick={onNew} disabled={loading} aria-label="New conversation"><MessageSquarePlus size={18} /></button>
+      </div>
+      <div className="nac-ask-nac-threads__list">
+        {threads.length === 0 ? <p className="nac-ask-nac-threads__empty">Your conversations for this account and branch will appear here.</p> : null}
+        {threads.map((thread) => (
+          <div key={thread.id} className={`nac-ask-nac-threads__item${activeThreadId === thread.id ? " is-active" : ""}`}>
+            <button type="button" className="nac-ask-nac-threads__open" onClick={() => onOpen(thread)} disabled={loading} title={thread.title} aria-current={activeThreadId === thread.id ? "true" : undefined}>
+              <MessageSquare size={15} aria-hidden /><span>{thread.title}</span>
+            </button>
+            <button type="button" className="nac-ask-nac-threads__delete" onClick={() => onDelete(thread.id)} disabled={loading} aria-label={`Delete ${thread.title}`}><Trash2 size={16} /></button>
+          </div>
+        ))}
+      </div>
+      <p className="nac-ask-nac-threads__privacy">{persistent
+        ? "Stored on this browser for up to 7 days; not synced. Older history without a verified account and branch scope is not imported."
+        : "History is available only in this open chat. Verified browser storage is unavailable."}</p>
+    </aside>
+  );
+}
+
+export default function AskNacTab(props) {
+  const platform = usePlatformFiltersOptional();
+  const rbac = useRbacOptional();
+  const consumedPrefillRef = useRef(null);
+  const userId = rbac?.session?.user?.id;
+  const scope = historyAuthorizationScope(rbac?.profile);
+  const historyKey = conversationStorageKey(userId, platform?.branch, scope);
+  // A branch/account/permission change cannot reuse a mounted chat, pending
+  // assistant response, draft, or persistence effect from the former scope.
+  const lifecycleKey = historyKey || JSON.stringify([userId || rbac?.session?.user?.email || null, platform?.branch || null, scope]);
+  return <AskNacWorkspace key={lifecycleKey} {...props} platform={platform} rbac={rbac} historyKey={historyKey} consumedPrefillRef={consumedPrefillRef} />;
+}
+
+function AskNacWorkspace({
   initialQuestion = "",
   prefillSeed = 0,
   onInitialQuestionConsumed,
@@ -81,40 +149,39 @@ export default function AskNacTab({
   showVaultPanel = false,
   maxSuggestions = 8,
   onMobileNavigate,
+  platform,
+  rbac,
+  historyKey,
+  consumedPrefillRef,
 }) {
-  const platform = usePlatformFiltersOptional();
-  const rbac = useRbacOptional();
+  const [initialThreads] = useState(() => readHistory(historyKey));
   const [draft, setDraft] = useState("");
-  const [messages, setMessages] = useState([]);
-  const [conversationContext, setConversationContext] = useState(() => createEmptyConversationContext());
+  const [messages, setMessages] = useState(() => initialThreads[0]?.messages || []);
+  const [conversationContext, setConversationContext] = useState(() => initialThreads[0]?.context || createEmptyConversationContext());
   const [loading, setLoading] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [threads, setThreads] = useState([]);
-  const [activeThreadId, setActiveThreadId] = useState(null);
+  const [threads, setThreads] = useState(initialThreads);
+  const [activeThreadId, setActiveThreadId] = useState(() => initialThreads[0]?.id || null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyReady, setHistoryReady] = useState(false);
+  const [historySaved, setHistorySaved] = useState(Boolean(historyKey));
   const inputRef = useRef(null);
   const scrollAnchorRef = useRef(null);
   const chatGenerationRef = useRef(0);
 
   const session = rbac?.session;
-  const historyKey = conversationStorageKey(session?.user?.id, platform?.branch);
   const newThreadId = () => `thread-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-  useEffect(() => {
-    setHistoryReady(false);
-    const saved = loadAskNacThreads(typeof localStorage === "undefined" ? null : localStorage, historyKey);
-    setThreads(saved);
-    setActiveThreadId(saved[0]?.id || null);
-    setMessages(saved[0]?.messages || []);
-    setConversationContext(saved[0]?.context || createEmptyConversationContext());
-    setHistoryReady(true);
-  }, [historyKey]);
+  useEffect(() => () => { chatGenerationRef.current += 1; }, []);
 
   useEffect(() => {
-    if (!historyReady || !historyKey) return;
-    saveAskNacThreads(typeof localStorage === "undefined" ? null : localStorage, historyKey, threads);
-  }, [threads, historyKey, historyReady]);
+    if (!historyKey) return;
+    try {
+      setHistorySaved(saveAskNacThreads(typeof localStorage === "undefined" ? null : localStorage, historyKey, threads));
+    } catch {
+      // Browser storage may be blocked; chat still works in this tab.
+      setHistorySaved(false);
+    }
+  }, [threads, historyKey]);
   const statusBadge = useAskNacConnectionStatus({ messages, session });
 
   const filters = useMemo(
@@ -141,6 +208,8 @@ export default function AskNacTab({
     chatGenerationRef.current += 1;
     setActiveThreadId(null);
     setMessages([]);
+    setLoading(false);
+    setHistoryOpen(false);
     setDraft("");
     setConversationContext(resetConversationContext());
     focusInput();
@@ -161,6 +230,7 @@ export default function AskNacTab({
         return [thread, ...prev.filter((item) => item.id !== threadId)];
       });
       setDraft("");
+      if (mobileFirst) setHistoryOpen(false);
       setLoading(true);
 
       const generation = chatGenerationRef.current;
@@ -187,7 +257,7 @@ export default function AskNacTab({
         });
         setThreads((prev) => prev.map((thread) => thread.id === threadId ? {
           ...thread, updatedAt: Date.now(), context: nextContext,
-          messages: [...thread.messages, createAssistantMessage({ question: text, response: result })],
+          messages: [...thread.messages, createAssistantMessage({ question: text, response: result, filters })],
         } : thread));
         setConversationContext((prev) =>
           result.nextContext
@@ -200,7 +270,7 @@ export default function AskNacTab({
         );
         setMessages((prev) => [
           ...prev,
-          createAssistantMessage({ question: text, response: result }),
+          createAssistantMessage({ question: text, response: result, filters }),
         ]);
       } catch (err) {
         if (generation !== chatGenerationRef.current) return;
@@ -223,15 +293,16 @@ export default function AskNacTab({
         }
       }
     },
-    [draft, loading, session, rbac?.profile, filters, conversationContext, focusInput, activeThreadId],
+    [draft, loading, session, rbac?.profile, filters, conversationContext, focusInput, activeThreadId, mobileFirst],
   );
 
   useEffect(() => {
     const prefill = String(initialQuestion || "").trim();
-    if (!prefill || !prefillSeed) return;
+    if (!prefill || !prefillSeed || loading || consumedPrefillRef.current === prefillSeed) return;
+    consumedPrefillRef.current = prefillSeed;
     submitQuestion(prefill);
     onInitialQuestionConsumed?.();
-  }, [initialQuestion, prefillSeed, onInitialQuestionConsumed, submitQuestion]);
+  }, [initialQuestion, prefillSeed, onInitialQuestionConsumed, submitQuestion, loading, consumedPrefillRef]);
 
   const openThread = useCallback((thread) => {
     if (loading) return;
@@ -240,7 +311,8 @@ export default function AskNacTab({
     setMessages(thread.messages || []);
     setConversationContext(thread.context || createEmptyConversationContext());
     setDraft("");
-  }, [loading]);
+    if (mobileFirst) setHistoryOpen(false);
+  }, [loading, mobileFirst]);
 
   const deleteThread = useCallback((id) => {
     if (loading) return;
@@ -255,7 +327,7 @@ export default function AskNacTab({
         maxSuggestions,
         messageCount: messages.length,
         allPrompts: SUGGESTED_PROMPTS,
-        mobilePrompts: MOBILE_SUGGESTED_PROMPTS,
+        mobilePrompts: [], // The mobile welcome already presents these prompts once.
       }),
     [mobileFirst, maxSuggestions, messages.length],
   );
@@ -290,7 +362,15 @@ export default function AskNacTab({
           </button>
         </header>
 
+        <div className="nac-ask-nac-mobile__scope-bar">
+          <DefaultScope filters={filters} />
+          <button type="button" className="nac-ask-nac-new-chat" aria-expanded={historyOpen} aria-controls={historyOpen ? "ask-nac-conversations" : undefined} onClick={() => setHistoryOpen((open) => !open)}>
+            <MessageSquare size={16} aria-hidden />
+            <span>Conversations{threads.length ? ` (${threads.length})` : ""}</span>
+          </button>
+        </div>
         <main className="nac-ask-nac-mobile__body">
+          {historyOpen ? <ConversationHistory mobile threads={threads} activeThreadId={activeThreadId} onNew={clearChat} onOpen={openThread} onDelete={deleteThread} loading={loading} persistent={historySaved} onClose={() => setHistoryOpen(false)} /> : <>
           {messages.length === 0 && !loading ? (
             <div className="nac-ask-nac-mobile__empty">
               <p className="nac-ask-nac-mobile__welcome">{MOBILE_WELCOME}</p>
@@ -312,6 +392,7 @@ export default function AskNacTab({
             scrollAnchorRef={scrollAnchorRef}
             compact={true}
           />
+          </>}
         </main>
 
         <footer className="nac-ask-nac-mobile__footer">
@@ -331,7 +412,7 @@ export default function AskNacTab({
           open={moreOpen}
           onClose={() => setMoreOpen(false)}
           onSelect={onMobileNavigate}
-          showNewChat={messages.length > 0}
+          showNewChat={messages.length > 0 && !loading}
           onNewChat={clearChat}
         />
       </div>
@@ -343,26 +424,7 @@ export default function AskNacTab({
 
   return (
     <div className={`nac-ask-nac-tab nac-ask-nac-workspace${historyOpen ? "" : " is-history-collapsed"}`} data-testid="ask-nac-workspace">
-      {historyOpen ? (
-      <aside className="nac-ask-nac-threads" aria-label="Conversation history">
-        <div className="nac-ask-nac-threads__header">
-          <strong>Conversations</strong>
-          <button type="button" onClick={clearChat} disabled={loading} aria-label="New conversation"><MessageSquarePlus size={18} /></button>
-        </div>
-        <div className="nac-ask-nac-threads__list">
-          {threads.length === 0 ? <p className="nac-ask-nac-threads__empty">Your conversations will appear here.</p> : null}
-          {threads.map((thread) => (
-            <div key={thread.id} className={`nac-ask-nac-threads__item${activeThreadId === thread.id ? " is-active" : ""}`}>
-              <button type="button" className="nac-ask-nac-threads__open" onClick={() => openThread(thread)} disabled={loading} title={thread.title}>
-                <MessageSquare size={15} aria-hidden /><span>{thread.title}</span>
-              </button>
-              <button type="button" className="nac-ask-nac-threads__delete" onClick={() => deleteThread(thread.id)} disabled={loading} aria-label={`Delete ${thread.title}`}><Trash2 size={14} /></button>
-            </div>
-          ))}
-        </div>
-        <p className="nac-ask-nac-threads__privacy">Stored on this browser for up to 7 days. Not synced across devices.</p>
-      </aside>
-      ) : null}
+      {historyOpen ? <ConversationHistory threads={threads} activeThreadId={activeThreadId} onNew={clearChat} onOpen={openThread} onDelete={deleteThread} loading={loading} persistent={historySaved} /> : null}
       <div className="nac-ask-nac-workspace__column">
         <header
           className={`nac-glass-panel nac-ask-nac-hero${inConversation ? " nac-ask-nac-hero--compact" : ""}`.trim()}
@@ -371,6 +433,7 @@ export default function AskNacTab({
             <div>
               <p className="nac-ask-nac-eyebrow">NAC / INTELLIGENCE WORKSPACE</p>
               <h2>Ask NAC</h2>
+              <DefaultScope filters={filters} />
               {!inConversation ? (
                 <p className="nac-ask-nac-subtitle">
                   Explore operations, guest feedback, staff performance and commercial results with source-backed answers.
@@ -382,6 +445,7 @@ export default function AskNacTab({
                 type="button"
                 className="nac-ask-nac-new-chat"
                 aria-expanded={historyOpen}
+                aria-controls={historyOpen ? "ask-nac-conversations" : undefined}
                 onClick={() => setHistoryOpen((open) => !open)}
               >
                 <MessageSquare size={16} aria-hidden />

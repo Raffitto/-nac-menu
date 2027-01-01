@@ -2,14 +2,16 @@
  * Browser-local Ask NAC conversations. This is not server sync.
  * Scope to authenticated user and branch; expire old transcripts and bound storage.
  */
-const PREFIX = "nac:ask-nac:threads:v2";
+// v2 history could be cross-copied when branch/account changed while the
+// component was mounted. Leave it untouched, but do not import unproven scope.
+const PREFIX = "nac:ask-nac:threads:v3";
 const MAX_THREADS = 20;
 const MAX_MESSAGES = 60;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function conversationStorageKey(userId, branch) {
-  if (!userId) return null;
-  return `${PREFIX}:${encodeURIComponent(userId)}:${encodeURIComponent(branch || "all")}`;
+export function conversationStorageKey(userId, branch, authorizationScope = "unspecified") {
+  if (!userId || !authorizationScope) return null;
+  return `${PREFIX}:${encodeURIComponent(userId)}:${encodeURIComponent(branch || "all")}:${encodeURIComponent(authorizationScope)}`;
 }
 
 export function loadAskNacThreads(storage, key, now = Date.now()) {
