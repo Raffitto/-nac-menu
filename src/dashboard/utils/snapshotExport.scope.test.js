@@ -1,0 +1,21 @@
+import { exportElementToPng } from "./snapshotExport";
+import html2canvas from "html2canvas";
+jest.mock("html2canvas",()=>jest.fn());
+test("PNG download checks generation after asynchronous canvas capture",async()=>{
+  let resolve;
+  html2canvas.mockReturnValueOnce(new Promise(r=>{resolve=r;}));
+  let current=true;
+  const click=jest.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(()=>{});
+  const capture=exportElementToPng(document.createElement("div"),"fixture.png",()=>current);
+  for(let i=0;i<8;i++) await Promise.resolve();
+  expect(html2canvas).toHaveBeenCalled();
+  current=false;
+  const canvas={toDataURL:jest.fn(()=>"data:image/png;base64,AA==")};
+  resolve(canvas);
+  await capture;
+  expect(click).not.toHaveBeenCalled();
+  html2canvas.mockResolvedValueOnce(canvas);
+  await exportElementToPng(document.createElement("div"),"fixture.png");
+  expect(click).toHaveBeenCalledTimes(1);
+  click.mockRestore();
+});

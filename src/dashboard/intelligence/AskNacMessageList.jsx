@@ -67,7 +67,7 @@ export default function AskNacMessageList({
                 <AskNacAnswerCard
                   response={message.response}
                   question={message.question}
-                  filters={filters}
+                  filters={message.filters || filters}
                   variant={compact ? "mobile" : "desktop"}
                 />
               ) : null}

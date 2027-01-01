@@ -60,4 +60,16 @@ describe("askNacTrustLabels", () => {
     });
     expect(rows.some((row) => row.label === "Resolved as")).toBe(true);
   });
+  test("explicit no-data, delayed and partial coverage precede narration", () => {
+    expect(getMobileTrustSummary({ answerType: ANSWER_TYPES.METRIC, coverageContract: { coverageStatus: "NO_DATA" } }).label).toBe("Data Unavailable");
+    expect(getMobileTrustSummary({ answerType: ANSWER_TYPES.METRIC, coverageContract: { coverageStatus: "SOURCE_DELAYED" } }).label).toBe("Source delayed");
+    expect(getMobileTrustSummary({ answerType: ANSWER_TYPES.METRIC, isAiGenerated: true, coverageContract: { coverageStatus: "PARTIAL" } }).label).toBe("Partial Data");
+  });
+  test("does not imply a live connection or current freshness from configuration or past answers", () => {
+    expect(getMobileConnectionBadge({ session: { access_token: "test" }, serverConfigured: true }).label).toBe("AI configured; connection not verified");
+    expect(getMobileConnectionBadge({}).label).toBe("Server not configured");
+    expect(getMobileConnectionBadge({ lastResponse: { answerType: ANSWER_TYPES.METRIC, serverConnected: true } }).label).toBe("Last answer: Verified Data");
+    expect(getMobileConnectionBadge({ lastError: true }).label).toBe("Last query failed");
+  });
+
 });

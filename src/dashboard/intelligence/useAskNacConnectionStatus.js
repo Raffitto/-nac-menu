@@ -4,10 +4,10 @@ import { getMobileConnectionBadge } from "./askNacTrustLabels";
 
 /** Connection / narration badge for Ask NAC header (UI only). */
 export function useAskNacConnectionStatus({ messages = [], session = null }) {
-  const lastResponse = useMemo(() => {
+  const lastAnswer = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const msg = messages[i];
-      if (msg.role === "assistant" && msg.response) return msg.response;
+      if (msg.role === "assistant" && (msg.response || msg.error)) return msg;
     }
     return null;
   }, [messages]);
@@ -17,10 +17,11 @@ export function useAskNacConnectionStatus({ messages = [], session = null }) {
   return useMemo(
     () =>
       getMobileConnectionBadge({
-        lastResponse,
+        lastResponse: lastAnswer?.response || null,
+        lastError: Boolean(lastAnswer?.error),
         session,
         serverConfigured,
       }),
-    [lastResponse, session, serverConfigured],
+    [lastAnswer, session, serverConfigured],
   );
 }

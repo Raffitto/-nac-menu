@@ -15,13 +15,14 @@ export function createUserMessage(content) {
   };
 }
 
-export function createAssistantMessage({ question, response = null, error = null }) {
+export function createAssistantMessage({ question, response = null, error = null, filters = null }) {
   return {
     id: nextMessageId(),
     role: "assistant",
     question: String(question || "").trim(),
     response,
     error: error ? String(error) : null,
+    ...(filters ? { filters: { ...filters } } : {}),
   };
 }
 

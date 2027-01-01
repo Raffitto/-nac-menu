@@ -45,6 +45,7 @@ import PredictiveIntelligencePanel from "./components/PredictiveIntelligencePane
 import ReviewNetworkIntegrityBanner from "./components/ReviewNetworkIntegrityBanner";
 import "./styles/review-intelligence.css";
 import "./styles/predictive-intelligence.css";
+import "./styles/reviews-hub-polish.css";
 
 import { REVIEW_BRANCH_OPTIONS as BRANCH_OPTIONS, reviewBranchDisplayName as branchDisplayName } from "../review/reviewBranchIdentity";
 const CHART_TOOLTIP = {
@@ -70,23 +71,35 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
   const setBranch = embedded && platform ? () => {} : setBranchLocal;
   const setSelectedRange = embedded && platform ? () => {} : setRangeLocal;
 
-  const [kpis, setKpis] = useState(null);
-  const [staffMerged, setStaffMerged] = useState([]);
-  const [dailyTrend, setDailyTrend] = useState([]);
-  const [branchScans, setBranchScans] = useState([]);
-  const [branchComparison, setBranchComparison] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [localKpis, setKpis] = useState(null);
+  const [localStaffMerged, setStaffMerged] = useState([]);
+  const [localDailyTrend, setDailyTrend] = useState([]);
+  const [localBranchScans, setBranchScans] = useState([]);
+  const [localBranchComparison, setBranchComparison] = useState([]);
+  const [localLoading, setLoading] = useState(true);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [integrity, setIntegrity] = useState(null);
+  const [localError, setError] = useState("");
+  const [localIntegrity, setIntegrity] = useState(null);
+  const [showDetail, setShowDetail] = useState(false);
+  // Render the prefetched result immediately; do not paint an earlier local copy
+  // for a frame when the shared summary has settled.
+  const kpis = prefetched ? prefetched.kpis : localKpis;
+  const staffMerged = prefetched ? prefetched.staffMerged || [] : localStaffMerged;
+  const dailyTrend = prefetched ? prefetched.dailyTrend || [] : localDailyTrend;
+  const branchScans = prefetched ? prefetched.branchScans || [] : localBranchScans;
+  const branchComparison = prefetched ? prefetched.branchComparison || [] : localBranchComparison;
+  const loading = prefetched ? Boolean(prefetched.loading) : localLoading;
+  const error = prefetched ? prefetched.error || "" : localError;
+  const integrity = prefetched ? prefetched.integrity : localIntegrity;
+
   const configured = isSupabaseConfigured();
   const branchLabel = reviewScope.networkWide
     ? reviewScope.label
     : branchDisplayName(branch);
   const rangeLabel = rangeExportLabel(selectedRange);
-  const { loading: googleLoading, forBranch: googleMetrics, byBranch: googleByBranch, scopeIds: googleScopeIds = [] } =
+  const { loading: googleLoading, forBranch: googleMetrics, byBranch: googleByBranch, loadingByBranch: googleLoadingByBranch = {}, scopeIds: googleScopeIds = [] } =
     useGooglePlaceMetrics(branch);
-  const googleBadgeLoading = googleLoading && !(prefetched && prefetched.loading === false);
+  const googleBadgeLoading = googleLoading;
   const { movementByBranch } = useGoogleReviewMovement({
     byBranch: googleByBranch,
     branchIds: googleScopeIds,
@@ -145,6 +158,7 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
     setDailyTrend(data.dailyTrend || []);
     setBranchScans(data.branchScans || []);
     setBranchComparison(data.branchComparison || []);
+    setIntegrity(data.integrity || null);
     setLoading(Boolean(data.loading));
     setError(data.error || "");
     return true;
@@ -214,6 +228,8 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
   );
 
   const topStaff = staffMerged[0];
+  const pendingReview = prefetched ? Boolean(prefetched.loading) : loading;
+  const unavailableReview = !pendingReview && (prefetched ? Boolean(prefetched.partial || !prefetched.kpis) : Boolean(!kpis || error));
 
   const leaderboardData = useMemo(
     () =>
@@ -257,7 +273,7 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
 
   return (
     <motion.div className={`rev-intel-wrap ${embedded ? "rev-intel-wrap--embedded" : ""}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <OperationalTrustBadge trust={operationalTrust} />
+      {!pendingReview && !unavailableReview && kpis?.qr_scans != null && <OperationalTrustBadge trust={operationalTrust} />}
       {!embedded && (
       <header className="rev-intel-header">
         <motion.div className="rev-intel-header-top">
@@ -323,76 +339,126 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
       )}
 
       {error && (
-        <motion.div className="rev-intel-alert">
+        <motion.div className="rev-intel-alert" role="alert">
           <AlertCircle size={16} /> {error}
         </motion.div>
       )}
 
-      {embedded && !reviewScope.networkWide && (
-        <div className="rev-google-rep-row" style={{ marginBottom: "0.75rem" }}>
-          <GoogleReputationWithMovement
-            metrics={googleMetrics}
-            movement={branchGoogleMovement}
-            loading={googleBadgeLoading}
-            compact
-          />
+      {embedded && (
+        <div className="rev-summary-heading">
+          <div>
+            <p className="rev-summary-kicker">Review performance</p>
+            <h2>{branchLabel}</h2>
+            <p>{rangeLabel}{selectedRange === "today" ? " · Riyadh business day" : ""}</p>
+          </div>
+          {!reviewScope.networkWide && (
+            <div className="rev-summary-rating">
+              <span>Google rating · Latest available</span>
+              <GoogleReputationWithMovement
+                metrics={googleMetrics}
+                movement={branchGoogleMovement}
+                loading={googleBadgeLoading}
+                compact
+              />
+            </div>
+          )}
         </div>
       )}
-      {embedded && reviewScope.networkWide && (
-        <p className="rev-intel-muted" style={{ margin: "0 0 0.75rem" }}>
-          Google ratings are per branch — see the comparison table. A network-wide Google rating is not a single Place.
-        </p>
-      )}
 
-      {loading ? (
-        <p className="rev-intel-muted">Loading…</p>
+      {embedded && reviewScope.networkWide && (pendingReview || unavailableReview || branchComparison.length === 0) && googleScopeIds.length > 0 && (
+        <section className="rev-summary-reputation" aria-label="Google ratings by permitted branch">
+          <p className="rev-summary-note">Google ratings · Latest available, independent of activity totals</p>
+          <div className="rev-summary-reputation-grid">
+            {googleScopeIds.map((id) => <article key={id}>
+              <strong>{branchDisplayName(id)}</strong>
+              <GoogleReputationWithMovement metrics={googleByBranch[id]} movement={movementByBranch[id]} loading={Boolean(googleLoadingByBranch[id])} compact />
+            </article>)}
+          </div>
+        </section>
+      )}
+      {pendingReview ? (
+        <p className="rev-summary-status" role="status">Loading review performance…</p>
+      ) : unavailableReview ? (
+        <p className="rev-summary-status" role="status">Review totals unavailable for the selected period. This does not mean zero activity.{reviewScope.networkWide ? " Google ratings remain branch-specific." : ""}</p>
       ) : (
         <>
-          <p className="rev-intel-muted">
-            QR visits are identifiable card-entry sessions, not unique people. Conversion counts each visit once after it reaches Google; it does not confirm a published review.
-            {kpis && ` Raw scan events: ${kpis.raw_qr_scans ?? 0}; raw redirects: ${kpis.raw_google_redirects ?? 0}; unmatched redirects: ${kpis.unmatched_redirects ?? 0}; scans without reliable tracking: ${kpis.unidentifiable_scans ?? 0}.`}
-          </p>
-          <motion.div className="rev-kpi-grid" layout>
-            <motion.div className="rev-kpi-card" whileHover={{ y: -2 }}>
+          <motion.div className="rev-kpi-grid rev-summary-kpis" layout>
+            <motion.div className="rev-kpi-card rev-summary-primary" whileHover={{ y: -2 }}>
               <span>{REVIEW_METRIC.cardTaps}</span>
-              <strong>{kpis ? kpis.qr_scans : "—"}</strong>
+              <strong>{kpis?.qr_scans ?? "Unavailable"}</strong>
               <small className="rev-kpi-insight">QR/NFC · {rangeLabel}</small>
             </motion.div>
             <motion.div className="rev-kpi-card" whileHover={{ y: -2 }}>
-              <span>{REVIEW_METRIC.reviewInteractions}</span>
-              <strong>{kpis ? kpis.reviews_generated : "—"}</strong>
-              <small className="rev-kpi-insight">Generated pages, not Google posts</small>
-            </motion.div>
-            <motion.div className="rev-kpi-card" whileHover={{ y: -2 }}>
               <span>{REVIEW_METRIC.googleRedirects}</span>
-              <strong>{kpis ? kpis.google_redirects : "—"}</strong>
+              <strong>{kpis?.google_redirects ?? "Unavailable"}</strong>
+              <small className="rev-kpi-insight">Reached Google step</small>
             </motion.div>
             <motion.div className="rev-kpi-card" whileHover={{ y: -2 }}>
               <span>{REVIEW_METRIC.tapToGooglePct}</span>
-              <strong>{kpis ? formatVisitPct(kpis.conversion_pct) : "—"}</strong>
+              <strong>{formatVisitPct(kpis?.conversion_pct)}</strong>
+              <small className="rev-kpi-insight">Per tracked QR visit</small>
             </motion.div>
             <motion.div className="rev-kpi-card" whileHover={{ y: -2 }}>
-              <span>Review page opens</span>
-              <strong>{kpis ? kpis.review_page_opens : "—"}</strong>
+              <span>{REVIEW_METRIC.reviewInteractions}</span>
+              <strong>{kpis?.reviews_generated ?? "Unavailable"}</strong>
+              <small className="rev-kpi-insight">Generated pages</small>
             </motion.div>
-            <motion.div className="rev-kpi-card" whileHover={{ y: -2 }}>
-              <span>Review session IDs (diagnostic)</span>
-              <strong>{kpis ? kpis.unique_review_visitors : "—"}</strong>
-            </motion.div>
-            {topStaff && (
-              <motion.div className="rev-kpi-card rev-kpi-card--highlight" whileHover={{ y: -2 }}>
-                <span>
-                  <Trophy size={14} /> Top staff
-                </span>
-                <strong>{topStaff.name}</strong>
-                <small className="rev-kpi-insight">
-                  {topStaff.scans} QR visits · {topStaff.conversion_pct}% to Google
-                </small>
-              </motion.div>
-            )}
           </motion.div>
+          <p className="rev-summary-note">QR visits are card-entry sessions, not unique guests. Reaching Google does not confirm a published review.</p>
 
           <ReviewNetworkIntegrityBanner integrity={integrity} />
+
+          {branchComparison.length > 0 && (
+          <section className="rev-section rev-summary-branches">
+            <h2>
+              <GitBranch size={18} /> Branch comparison
+            </h2>
+            <p className="rev-summary-note">Google ratings are per branch, using the latest available rating or stored snapshot.</p>
+            <div className="rev-branch-table rev-summary-branch-table">
+              <motion.div className="rev-branch-row head">
+                <span>Branch</span>
+                <span>Google rating</span>
+                <span>QR visits</span>
+                <span>Interactions</span>
+                <span>Converted visits</span>
+                <span>Visit conversion %</span>
+              </motion.div>
+              {branchComparison.map((row) => (
+                <div
+                  key={row.branch_id}
+                  className={`rev-branch-row ${row.branch_id === branch ? "rev-branch-highlight" : ""}`}
+                >
+                  <span className="rev-summary-branch-name">{branchDisplayName(row.branch_id)}</span>
+                  <span className="rev-branch-google-cell"><small className="rev-mobile-field-label">Google rating · Latest</small>
+                    <GoogleReputationWithMovement
+                      metrics={googleByBranch[row.branch_id]}
+                      movement={movementByBranch[row.branch_id]}
+                      loading={Boolean(googleLoadingByBranch[row.branch_id])}
+                      compact
+                    />
+                  </span>
+                  <span><small className="rev-mobile-field-label">QR visits</small>{row.qr_scans ?? "Unavailable"}</span>
+                  <span><small className="rev-mobile-field-label">Interactions</small>{row.reviews_generated ?? "Unavailable"}</span>
+                  <span><small className="rev-mobile-field-label">Converted visits</small>{row.google_redirects ?? "Unavailable"}</span>
+                  <span><small className="rev-mobile-field-label">Conversion</small>{formatVisitPct(row.conversion_pct)}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+          )}
+
+          <details className="rev-summary-details" open={showDetail} onToggle={(event) => setShowDetail(event.currentTarget.open)}>
+            <summary>Staff performance, trends &amp; tracking diagnostics</summary>
+            {showDetail && <>
+              <div className="rev-summary-diagnostics">
+                <p>Review page opens: <strong>{kpis?.review_page_opens ?? "Unavailable"}</strong></p>
+                <p>Tracked session IDs: <strong>{kpis?.unique_review_visitors ?? "Unavailable"}</strong></p>
+                <p>Raw scan events: <strong>{kpis?.raw_qr_scans ?? "Unavailable"}</strong></p>
+                <p>Raw redirects: <strong>{kpis?.raw_google_redirects ?? "Unavailable"}</strong></p>
+                <p>Unmatched redirects: <strong>{kpis?.unmatched_redirects ?? "Unavailable"}</strong></p>
+                <p>Scans without reliable tracking: <strong>{kpis?.unidentifiable_scans ?? "Unavailable"}</strong></p>
+                {topStaff && <p><Trophy size={14} /> Top staff: <strong>{topStaff.name}</strong> · {topStaff.scans ?? "Unavailable"} QR visits · {formatVisitPct(topStaff.conversion_pct)} to Google</p>}
+              </div>
 
           <PredictiveIntelligencePanel
             reviewData={reviewDataForPredictive}
@@ -474,9 +540,9 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
                 <div className="rev-chart-box">
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={leaderboardData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                      <XAxis dataKey="name" tick={{ fill: "rgba(249,249,247,0.65)", fontSize: 10 }} />
-                      <YAxis tick={{ fill: "rgba(249,249,247,0.5)", fontSize: 10 }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--nac-ent-hairline, rgba(255,255,255,0.06))" />
+                      <XAxis dataKey="name" tick={{ fill: "var(--nac-ent-ink-muted, #c5d0d2)", fontSize: 10 }} />
+                      <YAxis tick={{ fill: "var(--nac-ent-ink-muted, #c5d0d2)", fontSize: 10 }} />
                       <Tooltip contentStyle={CHART_TOOLTIP} />
                       <Bar dataKey="scans" name="QR visits" fill="#4ecdc4" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="google" name="Converted visits" fill="#d7bc8a" radius={[4, 4, 0, 0]} />
@@ -494,9 +560,9 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
                 <motion.div className="rev-chart-box">
                   <ResponsiveContainer width="100%" height={200}>
                     <LineChart data={dailyTrend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                      <XAxis dataKey="date" tick={{ fill: "rgba(249,249,247,0.55)", fontSize: 9 }} />
-                      <YAxis tick={{ fill: "rgba(249,249,247,0.5)", fontSize: 10 }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--nac-ent-hairline, rgba(255,255,255,0.06))" />
+                      <XAxis dataKey="date" tick={{ fill: "var(--nac-ent-ink-muted, #c5d0d2)", fontSize: 9 }} />
+                      <YAxis tick={{ fill: "var(--nac-ent-ink-muted, #c5d0d2)", fontSize: 10 }} />
                       <Tooltip contentStyle={CHART_TOOLTIP} />
                       <Line type="monotone" dataKey="scans" stroke="#4ecdc4" strokeWidth={2} dot={false} />
                     </LineChart>
@@ -513,9 +579,9 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
                 <div className="rev-chart-box">
                   <ResponsiveContainer width="100%" height={200}>
                     <BarChart data={reviewsByStaffData} layout="vertical" margin={{ top: 4, right: 12, left: 4, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                      <XAxis type="number" tick={{ fill: "rgba(249,249,247,0.5)", fontSize: 10 }} />
-                      <YAxis type="category" dataKey="name" width={72} tick={{ fill: "rgba(249,249,247,0.65)", fontSize: 10 }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--nac-ent-hairline, rgba(255,255,255,0.06))" />
+                      <XAxis type="number" tick={{ fill: "var(--nac-ent-ink-muted, #c5d0d2)", fontSize: 10 }} />
+                      <YAxis type="category" dataKey="name" width={72} tick={{ fill: "var(--nac-ent-ink-muted, #c5d0d2)", fontSize: 10 }} />
                       <Tooltip contentStyle={CHART_TOOLTIP} />
                       <Bar dataKey="reviews" name="Interactions" fill="#d7bc8a" radius={[0, 4, 4, 0]} />
                     </BarChart>
@@ -557,41 +623,8 @@ export default function ReviewIntelligence({ embedded = false, prefetched = null
             </div>
           </section>
 
-          <section className="rev-section">
-            <h2>
-              <GitBranch size={18} /> Branch comparison
-            </h2>
-            <div className="rev-branch-table">
-              <motion.div className="rev-branch-row head">
-                <span>Branch</span>
-                <span>Google rating</span>
-                <span>QR visits</span>
-                <span>Interactions</span>
-                <span>Converted visits</span>
-                <span>Visit conversion %</span>
-              </motion.div>
-              {branchComparison.map((row) => (
-                <div
-                  key={row.branch_id}
-                  className={`rev-branch-row ${row.branch_id === branch ? "rev-branch-highlight" : ""}`}
-                >
-                  <span>{branchDisplayName(row.branch_id)}</span>
-                  <span className="rev-branch-google-cell">
-                    <GoogleReputationWithMovement
-                      metrics={googleByBranch[row.branch_id]}
-                      movement={movementByBranch[row.branch_id]}
-                      loading={googleBadgeLoading}
-                      compact
-                    />
-                  </span>
-                  <span>{row.qr_scans}</span>
-                  <span>{row.reviews_generated}</span>
-                  <span>{row.google_redirects}</span>
-                  <span>{formatVisitPct(row.conversion_pct)}</span>
-                </div>
-              ))}
-            </div>
-          </section>
+            </>}
+          </details>
         </>
       )}
     </motion.div>

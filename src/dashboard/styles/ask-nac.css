@@ -1554,3 +1554,58 @@
   }
   .nac-ask-nac-threads { min-height: 0; }
 }
+
+/* Ask NAC scope and browser history: compact, legible on both admin themes. */
+.nac-ask-nac-default-scope {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  min-width: 0;
+  color: #b9c9c7;
+  font-size: .75rem;
+  line-height: 1.4;
+  margin: .35rem 0;
+}
+.nac-ask-nac-default-scope svg { flex: 0 0 14px; color: #d7b77c; }
+.nac-ask-nac-default-scope strong { font-weight: 700; color: #f5f1e9; }
+.nac-ask-nac-mobile__scope-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .3rem .75rem;
+  border-bottom: 1px solid rgba(255,255,255,.09);
+}
+.nac-ask-nac-mobile__scope-bar .nac-ask-nac-default-scope { flex: 1 1 auto; font-size: .72rem; margin: 0; }
+.nac-ask-nac-mobile__scope-bar .nac-ask-nac-new-chat { flex: 0 0 auto; min-height: 44px; padding: .35rem .55rem; white-space: nowrap; }
+.nac-ask-nac-mobile .nac-ask-nac-threads--mobile { min-height: 0; max-height: none; height: auto; padding: .5rem; }
+.nac-ask-nac-mobile .nac-ask-nac-threads--mobile .nac-ask-nac-threads__header { gap: .5rem; padding: .25rem .35rem .5rem; }
+.nac-ask-nac-mobile .nac-ask-nac-threads--mobile .nac-ask-nac-threads__header strong { flex: 1; }
+.nac-ask-nac-mobile .nac-ask-nac-threads--mobile .nac-ask-nac-threads__list { overflow: visible; }
+.nac-ask-nac-mobile .nac-ask-nac-threads--mobile .nac-ask-nac-threads__privacy { display: block; }
+.nac-ask-nac-threads__open { min-height: 44px; }
+.nac-ask-nac-threads__header button, .nac-ask-nac-threads__delete { min-width: 44px; min-height: 44px; }
+.nac-ask-nac-mobile__examples li button { min-height: 44px; }
+.admin-shell[data-theme="light"] .nac-ask-nac-default-scope { color: #40575a; }
+.admin-shell[data-theme="light"] .nac-ask-nac-default-scope strong { color: #1a282c; }
+.admin-shell[data-theme="light"] .nac-ask-nac-default-scope svg { color: #6f5b38; }
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile__scope-bar { border-color: rgba(48,72,78,.15); background: #fff; }
+.admin-shell[data-theme="light"] .nac-ask-nac-threads { background: #fff; color: #1a282c; border-color: rgba(48,72,78,.18); }
+.admin-shell[data-theme="light"] .nac-ask-nac-threads__header button,
+.admin-shell[data-theme="light"] .nac-ask-nac-threads__delete { color: #40575a; }
+.admin-shell[data-theme="light"] .nac-ask-nac-threads__privacy,
+.admin-shell[data-theme="light"] .nac-ask-nac-threads__empty { color: #40575a; border-color: rgba(48,72,78,.16); }
+.admin-shell[data-theme="light"] .nac-ask-nac-threads__item.is-active { background: #eaf2ef; }
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile__welcome { color: #1a282c; }
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile__examples li button { background: #fff; border-color: rgba(48,72,78,.18); color: #1a282c; }
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile__examples li button::before { color: #6f5b38; }
+/* The mobile intelligence shell and desktop hero keep different backgrounds.
+   Match each scope label to its actual surface, not just the global theme. */
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile__body { background: #f5f7f6; color: #1a282c; }
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile__footer { background: #fff; border-color: rgba(48,72,78,.15); }
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile .nac-ask-nac-message--assistant .nac-ask-nac-response { background: #fff; border-color: rgba(48,72,78,.18); }
+.admin-shell[data-theme="light"] .nac-ask-nac-mobile .nac-ask-nac-loading--compact { color: #40575a; }
+.admin-shell[data-theme="light"] .nac-ask-nac-hero .nac-ask-nac-default-scope { color: #b9c9c7; }
+.admin-shell[data-theme="light"] .nac-ask-nac-hero .nac-ask-nac-default-scope strong { color: #f5f1e9; }
+.admin-shell[data-theme="light"] .nac-ask-nac-hero .nac-ask-nac-default-scope svg { color: #d7b77c; }
