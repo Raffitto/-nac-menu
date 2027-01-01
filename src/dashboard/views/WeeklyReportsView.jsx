@@ -8,7 +8,6 @@ import { UNAVAILABLE_LABEL } from "../services/liveCommercialDataService";
 import {
   applyV3WastageToSnapshot,
   assertReportAccess,
-  parseIsoDate,
   saturdayWeekEnding,
   formatMinorSar,
   defaultDepartmentWeek,
@@ -31,6 +30,7 @@ import {
   buildWeeklyManagementWorkbook,
   departmentalPrintJob,
   downloadPhase1Workbook,
+  isJohnReportDateRange,
   weeklyManagementPrintJob,
 } from "../services/phase1ExportService";
 import "../styles/print-center.css";
@@ -70,7 +70,7 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
   const branchScopeKey = [branch,rbac?.profile?.email || "",authorized].join("|");
   const branchScopeRef = useRef(branchScopeKey);
   branchScopeRef.current = branchScopeKey;
-  const validDepartmentRange = Boolean(parseIsoDate(deptStartDate) && parseIsoDate(deptEndDate) && deptStartDate <= deptEndDate);
+  const validDepartmentRange = isJohnReportDateRange(deptStartDate, deptEndDate);
   useEffect(() => {
     setBranch((current) => branches.includes(branchId) ? branchId : branches.includes(current) ? current : branches[0] || "");
   }, [branchId,permittedKey]);
@@ -343,10 +343,10 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
             />
           </label>
             </div>
-            {!canExportJohn && <p role="status" className="nac-p1-muted">{!validDepartmentRange ? "Choose a valid start and end date." : "Official John exports require mapped V3 entries for the selected range. Load the synced or manual V3 workbook first; inventory movements are not substituted."}</p>}
-            <p>{departmentalSnapshot.stock.coverageLabel}</p>
-            {departmentalSnapshot.stock.lastMappedEntryDate && (
-              <p className="nac-p1-muted">Mapped V3 entry date through {departmentalSnapshot.stock.lastMappedEntryDate}</p>
+            {!canExportJohn && <p role="status" className="nac-p1-muted">{!validDepartmentRange ? "Choose 1–7 consecutive dates for John’s fixed weekly template." : "Official John exports require mapped V3 entries for the selected range. Load the synced or manual V3 workbook first; inventory movements are not substituted."}</p>}
+            {validDepartmentRange && v3Snapshot && <p>{v3Snapshot.stock.coverageLabel}</p>}
+            {validDepartmentRange && v3Snapshot?.stock?.lastMappedEntryDate && (
+              <p className="nac-p1-muted">Mapped V3 entry date through {v3Snapshot.stock.lastMappedEntryDate}</p>
             )}
             {v3Snapshot?.v3Binding ? (
               <p data-testid="v3-binding-status">
@@ -356,8 +356,8 @@ export default function WeeklyReportsView({ branchId = "khobar" }) {
               </p>
             ) : null}
             <DataStateBadge
-              state={departmentalSnapshot.stock.source === "v3_wastage_workbook" && departmentalSnapshot.stock.lastMappedEntryDate ? "live" : "unavailable"}
-              label={departmentalSnapshot.stock.lastMappedEntryDate ? "V3 entries mapped" : "No mapped V3 entries"}
+              state={v3Snapshot?.stock?.source === "v3_wastage_workbook" && v3Snapshot.stock.lastMappedEntryDate ? "live" : "unavailable"}
+              label={v3Snapshot?.stock?.lastMappedEntryDate ? "V3 entries mapped" : "No mapped V3 entries"}
             />
             <p className="nac-p1-muted">
               {v3Source === "synced"

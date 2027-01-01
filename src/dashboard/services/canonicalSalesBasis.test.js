@@ -4,6 +4,7 @@ import {
   exVatFromSubtotalAndDiscount,
   exVatNetSales,
   fourWeekNorm,
+  compareWindowTotals,
   isCompletedOrder,
   isOpenOrder,
   trueVatAmount,
@@ -116,6 +117,27 @@ describe("canonicalSalesBasis", () => {
     expect(empty.exVatNetSales).toBeNull();
     expect(empty.completedOrders).toBeNull();
     expect(empty.covers).toBeNull();
+  });
+
+  test("only compares the exact contiguous calendar ranges through the requested anchor", () => {
+    const rows = Array.from({ length: 31 }, (_, i) => ({
+      date: "2026-12-" + String(i + 1).padStart(2, "0"),
+      exVatNetSales: 100, covers: 10, orders: 5,
+    }));
+    const absent = { current: null, prior: null, deltaPct: null };
+    const absentNorm = { currentWeek: null, norm: null, deltaPct: null };
+    expect(compareWindowTotals(rows, 7, 7, "2027-01-01")).toEqual(absent);
+    expect(fourWeekNorm(rows, "2027-01-01")).toEqual(absentNorm);
+    const gap = rows.filter(row => row.date !== "2026-12-25");
+    expect(compareWindowTotals(gap, 7, 7, "2026-12-31")).toEqual(absent);
+    expect(fourWeekNorm(gap, "2026-12-31")).toEqual(absentNorm);
+    const newYear = [...rows, {date:"2027-01-01", exVatNetSales:200, covers:20, orders:10}];
+    expect(compareWindowTotals(newYear, 7, 7, "2027-01-01")).toEqual({
+      current: {exVatNetSales:800,covers:80,orders:40},
+      prior: {exVatNetSales:700,covers:70,orders:35},
+      deltaPct: 14.29,
+    });
+    expect(fourWeekNorm(newYear, "2027-01-01")).toEqual({currentWeek:800,norm:700,deltaPct:14.29});
   });
 
   test("computes week-over-week and 4-week norm from daily Ex-VAT series", () => {
