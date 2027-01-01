@@ -57,7 +57,9 @@ export async function buildWeeklyManagementWorkbook(snapshot) {
     ["Budget Variance", UNAVAILABLE_LABEL, "Finance-approved daily budget schedule not connected"],
     ["Discounts (SAR)", week.discountMinor == null ? UNAVAILABLE_LABEL : week.discountMinor / 100, "distinct from net sales"],
     ["Voids", week.voidCount == null ? UNAVAILABLE_LABEL : week.voidCount, "not double-deducted"],
-    ["QR / Review Redirects", snapshot.reviews.redirectCount == null ? UNAVAILABLE_LABEL : snapshot.reviews.redirectCount, "separate from Google rating"],
+    ["Staff-tracked review count (not QR redirects)", snapshot.reviews.trackedStaffReviewCount ?? UNAVAILABLE_LABEL, snapshot.reviews.coverage?.label || UNAVAILABLE_LABEL],
+    ["Menu QR sessions (calendar-date rollup)", snapshot.reception.qrScans ?? UNAVAILABLE_LABEL, snapshot.reception.coverage?.label || UNAVAILABLE_LABEL],
+    ["Menu item funnel sessions (calendar-date rollup)", snapshot.reception.menuOpens ?? UNAVAILABLE_LABEL, snapshot.reception.basis || UNAVAILABLE_LABEL],
     ["Google Rating (published)", snapshot.reviews.googleRating ?? UNAVAILABLE_LABEL, snapshot.reviews.googleSnapshotDate ? "Stored snapshot as of " + snapshot.reviews.googleSnapshotDate : "No verified dated snapshot"],
     ["Total public Google reviews (not weekly additions)", snapshot.reviews.googleReviewCount ?? UNAVAILABLE_LABEL, snapshot.reviews.googleSnapshotDate ? "Stored snapshot as of " + snapshot.reviews.googleSnapshotDate : "No verified dated snapshot"],
   ];
@@ -436,6 +438,12 @@ export function weeklyManagementPrintJob(snapshot) {
         ["Coverage", week.coverage.label],
         ["Budget Variance", UNAVAILABLE_LABEL],
       ]),
+      facts("reception-activity", "Reception activity · selected dates", [
+        ["Menu QR sessions", snapshot.reception.qrScans ?? UNAVAILABLE_LABEL],
+        ["Menu item funnel sessions", snapshot.reception.menuOpens ?? UNAVAILABLE_LABEL],
+        ["Calendar-date coverage", snapshot.reception.coverage?.label || UNAVAILABLE_LABEL],
+        ["Staff-tracked review count (not redirects)", snapshot.reviews.trackedStaffReviewCount ?? UNAVAILABLE_LABEL],
+      ], snapshot.reception.basis),
       facts("google-reputation", "Published Google reputation", [
         ["Rating", snapshot.reviews.googleRating == null ? UNAVAILABLE_LABEL : String(snapshot.reviews.googleRating)],
         ["Total public reviews", snapshot.reviews.googleReviewCount == null ? UNAVAILABLE_LABEL : String(snapshot.reviews.googleReviewCount)],

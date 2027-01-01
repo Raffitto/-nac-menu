@@ -8,6 +8,8 @@ import {
   fetchWeeklyReportingSnapshot,
   buildStockPack,
   googleReputationAtWeekEnd,
+  planWeeklyOrderReads,
+  weeklyMenuActivity,
   defaultDepartmentWeek,
   latestCompletedWeekEnding,
   wastageV3ParsedFromFacts,
@@ -471,4 +473,60 @@ test("John's V3 categories do not mix unrelated stock movements and show the act
   expect(empty.lastMappedEntryDate).toBeNull();
   expect(empty.john.boh_raw_waste).toEqual([]);
   expect(empty.coverageLabel).toMatch(/No V3 entries/);
+});
+
+
+test("order read windows partition requested periods without double-counting and preserve MTD on archive failure", async () => {
+  const windows = buildWeeklySnapshotFromSources({ branchId:"khobar", weekEnding:"2026-12-26" }).windows;
+  const plan = planWeeklyOrderReads(windows);
+  const plannedDays = plan.flatMap(p=>eachIsoDateInclusive(p.start,p.end));
+  const expectedDays = [...new Set(Object.values(windows).flatMap(w=>w?.dates || []))].sort();
+  expect(plannedDays.slice().sort()).toEqual(expectedDays);
+  expect(new Set(plannedDays).size).toBe(plannedDays.length);
+  const rows = eachIsoDateInclusive("2026-12-01","2026-12-26").map(date=>order(date,{net_sales:115}));
+  const priorRows = eachIsoDateInclusive("2025-12-01","2025-12-26").map(date=>order(date,{net_sales:115}));
+  const client = {
+    from(table) {
+      let start,end;
+      const chain = {
+        select(){return chain},eq(){return chain},is(){return chain},
+        gte(col,value){if(col==="business_date")start=value;return chain},
+        lte(col,value){if(col==="business_date")end=value;return chain},
+        order(){return chain},limit(){return Promise.resolve({data:[],error:null})},
+        range(a,b) {
+          if (table!=="commerce_orders")return Promise.resolve({data:[],error:null});
+          if (start!=="2026-12-01" && start!=="2026-12-20" && start!=="2025-12-01")return Promise.resolve({error:{message:"archive delayed"}});
+          return Promise.resolve({data:[...rows,...priorRows].filter(r=>r.business_date>=start && r.business_date<=end).slice(a,b+1),error:null});
+        },
+        then(resolve){return Promise.resolve({data:[],error:null}).then(resolve)},
+      };return chain;
+    },rpc(){return Promise.resolve({data:null,error:null})}
+  };
+  const result=await fetchWeeklyReportingSnapshot({branchId:"khobar",weekEnding:"2026-12-26",profile:gmProfile,client});
+  expect(result.snapshot.commercial.week.netSalesMinor).toBe(70000);
+  expect(result.snapshot.commercial.mtd.netSalesMinor).toBe(260000);
+  expect(result.snapshot.commercial.lyMtd.netSalesMinor).toBe(260000);
+  expect(result.snapshot.commercial.ytd.netSalesMinor).toBeNull();
+  expect(result.sourceErrors).toContain("commerce_orders_history");
+});
+
+test("weekly menu activity reads only selected branch and calendar dates and never calls missing days zero", () => {
+  const rows = WEEK_DATES.flatMap(day_key => [
+    {branch_id:"khobar",day_key,event_type:"qr_session_start",session_ids:10},
+    {branch_id:"khobar",day_key,event_type:"category_open",session_ids:8},
+    {branch_id:"khobar",day_key,event_type:"item_open",session_ids:4},
+  ]);
+  rows.push({branch_id:"riyadh",day_key:WEEK_DATES[0],event_type:"qr_session_start",session_ids:10000});
+  rows.push({branch_id:"khobar",day_key:"2026-12-27",event_type:"qr_session_start",session_ids:10000});
+  const complete = weeklyMenuActivity(rows,"khobar",WEEK_DATES);
+  expect(complete.qrScans).toBe(70);
+  expect(complete.menuOpens).toBe(28);
+  expect(complete.basis).toMatch(/calendar date/);
+  const partial = weeklyMenuActivity(rows.filter(row=>row.day_key!==WEEK_DATES[1]),"khobar",WEEK_DATES);
+  expect(partial.qrScans).toBeNull();
+  expect(partial.partial.qrScans).toBe(60);
+  const snapshot=buildWeeklySnapshotFromSources({branchId:"khobar",weekEnding:"2026-12-26",sources:{menuRollupRows:rows,reviews:[{branch_id:"khobar",review_date:"2026-12-21",review_count:6}]}});
+  expect(snapshot.departmental.reception.qrScans).toBe(70);
+  expect(snapshot.departmental.reception.trackedStaffReviewCount).toBe(6);
+  expect(snapshot.reviews.redirectCount).toBeNull();
 });

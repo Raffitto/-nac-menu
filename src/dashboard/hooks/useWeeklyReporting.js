@@ -60,7 +60,9 @@ export function useWeeklyReporting({
         return;
       }
       if (result.sourceErrors?.includes("commerce_orders")) {
-        setError("Selected week could not be read. Retry; missing data is not an empty week.");
+        setError("Selected week could not be refreshed. Verified cached week or other available sources are shown; retry.");
+        setSnapshot((prior) => prior?.branchId === requestedBranch && prior?.weekEnding === requestedWeek && prior.commercial?.week?.coverage?.complete
+          ? prior : result.snapshot);
         return;
       }
       if (result.sourceErrors?.length) setError("Some sources failed to load. Verified weekly data is shown; retry for missing sources.");
