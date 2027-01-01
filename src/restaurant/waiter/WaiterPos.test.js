@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createRestaurant, saveServiceSnapshot } from "../model";
 import { menuFromLines } from "./catalogueView";
-import { openTableOrder, writeScopedWaiterDrafts } from "./posActions";
+import { openTableOrder, readScopedWaiterDrafts, writeScopedWaiterDrafts } from "./posActions";
 import WaiterPos from "./WaiterPos";
 
 const lines = [{
@@ -145,6 +145,33 @@ test("unsent drafts stay on their own table and waiter after refresh", () => {
   fireEvent.click(screen.getByRole("button", { name: "Open order" }));
   expect(screen.getByText("Omar")).toBeInTheDocument();
   expect(screen.getAllByText(/French Toast/).length).toBeGreaterThan(0);
+});
+
+test("rerendering the same waiter terminal with a new staffId does not leak or wipe drafts", () => {
+  const storage = memory();
+  const clockStorage = memory();
+  const view = render(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="waiter.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+  seatAndStage("Rana", "12");
+  const firstSession = screen.getByTestId("waiter-pos").getAttribute("data-session");
+  writeScopedWaiterDrafts(storage, {
+    branchId: "khobar",
+    userId: "floor.khobar@nac.test",
+    drafts: { [firstSession]: [{ localId: "floor-draft", itemId: "toast", name: "French Toast", quantity: 2, price: 118, modifiers: [] }] },
+    sessions: [{ id: firstSession, tableId: "khobar:12", branchId: "khobar", status: "open" }],
+  });
+
+  view.rerender(
+    <WaiterPos lines={lines} storage={storage} clockStorage={clockStorage} staffId="floor.khobar@nac.test" now={Date.parse("2026-11-08T10:00:00")} />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("1 not sent");
+  expect(screen.getByRole("button", { name: /Table 12/ })).toHaveTextContent("118.00 SAR");
+  expect(screen.getByRole("button", { name: /Table 12/ })).not.toHaveTextContent("63.00 SAR");
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "waiter.khobar@nac.test" })[firstSession]).toHaveLength(1);
+  expect(readScopedWaiterDrafts(storage, { branchId: "khobar", userId: "floor.khobar@nac.test" })[firstSession][0].quantity).toBe(2);
 });
 
 test("another waiter on the same device does not see the first waiter's unsent lines", () => {

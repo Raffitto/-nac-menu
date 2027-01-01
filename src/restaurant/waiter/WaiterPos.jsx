@@ -168,13 +168,31 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [pickedId, setPickedId] = useState(null);
   const [activeTableId, setActiveTableId] = useState(null);
   const [keypad, setKeypad] = useState(null);
-  const draftUserId = staffId || "waiter-terminal";
-  const [drafts, setDrafts] = useState(() => restoreWaiterDrafts({
-    state: restaurant.state,
-    branchId: restaurant.state.branchId || branchId,
-    userId: draftUserId,
-    records: readScopedWaiterDraftRecords(resolveStorage(storage, "local")),
-  }));
+  const draftUserId = staffId || devSession?.email || ((databaseMode && hostedAuth) ? "" : "waiter-terminal");
+  const draftBranchId = restaurant.state.branchId || branchId;
+  const draftScope = draftUserId ? `${draftBranchId}|${draftUserId}` : "";
+  const [draftBag, setDraftBag] = useState(() => {
+    const userId = staffId || ((databaseMode && usesHostedRestaurantAuth()) ? "" : "waiter-terminal");
+    const scope = userId ? `${restaurant.state.branchId || branchId}|${userId}` : "";
+    if (!scope) return { scope: "", drafts: {} };
+    return {
+      scope,
+      drafts: restoreWaiterDrafts({
+        state: restaurant.state,
+        branchId: restaurant.state.branchId || branchId,
+        userId,
+        records: readScopedWaiterDraftRecords(resolveStorage(storage, "local")),
+      }),
+    };
+  });
+  const drafts = draftBag.scope === draftScope ? draftBag.drafts : {};
+  const setDrafts = (updater) => {
+    setDraftBag((prev) => {
+      const current = prev.scope === draftScope ? prev.drafts : {};
+      const next = typeof updater === "function" ? updater(current) : updater;
+      return { scope: draftScope, drafts: next && typeof next === "object" ? next : {} };
+    });
+  };
   const [selectedKey, setSelectedKey] = useState(null);
   const [activeCourse, setActiveCourse] = useState(COURSES[0]);
   const [showCourses, setShowCourses] = useState(false);
@@ -223,23 +241,53 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   }, [databaseMode, localStore, restaurant, frame]);
 
   useEffect(() => {
-    writeScopedWaiterDrafts(localStore, {
-      branchId: restaurant.state.branchId || branchId,
-      userId: staffId || devSession?.email || draftUserId,
-      drafts,
-      sessions: restaurant.state.sessions,
+    if (!draftScope) {
+      setDraftBag({ scope: "", drafts: {} });
+      return;
+    }
+    setDraftBag((prev) => {
+      if (prev.scope !== draftScope) {
+        return {
+          scope: draftScope,
+          drafts: restoreWaiterDrafts({
+            state: restaurant.state,
+            branchId: draftBranchId,
+            userId: draftUserId,
+            records: readScopedWaiterDraftRecords(localStore),
+          }),
+        };
+      }
+      const records = Object.entries(prev.drafts).map(([sessionId, lines]) => {
+        const session = (restaurant.state.sessions || []).find((row) => row.id === sessionId);
+        return {
+          branchId: draftBranchId,
+          userId: draftUserId,
+          tableId: session?.tableId || "",
+          sessionId,
+          lines,
+        };
+      });
+      return {
+        scope: draftScope,
+        drafts: restoreWaiterDrafts({
+          state: restaurant.state,
+          branchId: draftBranchId,
+          userId: draftUserId,
+          records,
+        }),
+      };
     });
-  }, [localStore, drafts, restaurant.state.branchId, restaurant.state.sessions, branchId, staffId, devSession, draftUserId]);
+  }, [localStore, restaurant.state, draftBranchId, draftUserId, draftScope]);
 
   useEffect(() => {
-    const userId = staffId || devSession?.email || draftUserId;
-    setDrafts(restoreWaiterDrafts({
-      state: restaurant.state,
-      branchId: restaurant.state.branchId || branchId,
-      userId,
-      records: readScopedWaiterDraftRecords(localStore),
-    }));
-  }, [localStore, restaurant.state, branchId, staffId, devSession, draftUserId]);
+    if (!draftScope || draftBag.scope !== draftScope) return;
+    writeScopedWaiterDrafts(localStore, {
+      branchId: draftBranchId,
+      userId: draftUserId,
+      drafts: draftBag.drafts,
+      sessions: restaurant.state.sessions,
+    });
+  }, [localStore, draftBag, restaurant.state.sessions, draftBranchId, draftUserId, draftScope]);
 
   useEffect(() => {
     if (!databaseMode || (!hostedAuth && !devToken())) return undefined;
