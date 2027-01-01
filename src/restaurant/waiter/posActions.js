@@ -228,7 +228,11 @@ export function readScopedWaiterDrafts(store, { branchId, userId, now = Date.now
 export function readScopedWaiterDraftSnapshot(store, now = Date.now()) {
   if (!store || typeof store.getItem !== "function") return { ok: false, records: [] };
   try {
-    store.getItem(DRAFT_SCOPE_KEY);
+    const raw = store.getItem(DRAFT_SCOPE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.v !== 2 || !Array.isArray(parsed.records)) return { ok: false, records: [] };
+    }
     return { ok: true, records: readScopedWaiterDraftRecords(store, now) };
   } catch {
     return { ok: false, records: [] };
@@ -244,7 +248,7 @@ export function reconcileWaiterSendLines({
   unpersistedIds,
 } = {}) {
   const displayed = usableDraftLines(localLines);
-  const storedIds = new Set(usableDraftLines(storedLines).map((line) => line.localId));
+  const storedById = new Map(usableDraftLines(storedLines).map((line) => [line.localId, line]));
   const unpersisted = new Set(
     [...(unpersistedIds instanceof Set ? unpersistedIds : (unpersistedIds || []))]
       .map((value) => String(value || "").trim())
@@ -254,6 +258,9 @@ export function reconcileWaiterSendLines({
     ...(Array.isArray(tombstoneIds) ? tombstoneIds : []),
     ...(sentKeys instanceof Set ? [...sentKeys] : (sentKeys || [])),
   ].map((value) => String(value || "").trim()).filter(Boolean));
+  if (!storageOk) {
+    return { lines: displayed, conflict: true, readError: true };
+  }
   const kept = [];
   let conflict = false;
   displayed.forEach((line) => {
@@ -265,13 +272,19 @@ export function reconcileWaiterSendLines({
       kept.push(line);
       return;
     }
-    if (!storageOk || !storedIds.has(line.localId)) {
+    const stored = storedById.get(line.localId);
+    if (!stored) {
       conflict = true;
+      return;
+    }
+    if (lineSignature(stored) !== lineSignature(line)) {
+      conflict = true;
+      kept.push(stored);
       return;
     }
     kept.push(line);
   });
-  return { lines: kept, conflict };
+  return { lines: kept, conflict, readError: false };
 }
 
 export function acceptedWaiterClientKeys(state, sessionId) {

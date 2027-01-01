@@ -736,6 +736,12 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       });
     }
     const reconciled = currentSendable(staged);
+    if (reconciled.readError) {
+      sending.current = false;
+      setSendBusy(false);
+      setNotice("Could not read the saved check. Try send again.");
+      return;
+    }
     if (reconciled.conflict) {
       setDrafts((prev) => ({ ...prev, [session.id]: reconciled.lines }));
       sending.current = false;
@@ -757,17 +763,31 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
       try {
       for (const line of readyToSend.send) {
         const again = currentSendable([line]);
+        if (again.readError) {
+          latest = { ok: false, reason: "draft_read_error" };
+          break;
+        }
         if (again.conflict || !again.lines.length) {
           latest = { ok: false, reason: "draft_conflict" };
           break;
         }
+        const current = again.lines[0];
+        if (
+          current.quantity !== line.quantity
+          || current.course !== line.course
+          || current.instructions !== line.instructions
+          || JSON.stringify(current.modifiers || []) !== JSON.stringify(line.modifiers || [])
+        ) {
+          latest = { ok: false, reason: "draft_conflict" };
+          break;
+        }
         latest = await devAct("addItem", [session.id, {
-          itemId: line.itemId,
-          quantity: line.quantity,
-          modifierIds: (line.modifiers || []).map((modifier) => modifier.id),
-          instructions: line.instructions || "",
-          course: line.course,
-          clientKey: line.localId,
+          itemId: current.itemId,
+          quantity: current.quantity,
+          modifierIds: (current.modifiers || []).map((modifier) => modifier.id),
+          instructions: current.instructions || "",
+          course: current.course,
+          clientKey: current.localId,
         }], revisionRef.current);
         if (!latest?.ok) break;
         revisionRef.current = latest.revision ?? revisionRef.current;
@@ -794,10 +814,16 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
         setSelectedKey(null);
       }
       if (!latest?.ok) {
+        if (latest?.reason === "draft_read_error") {
+          setNotice("Could not read the saved check. Try send again.");
+          return;
+        }
         if (latest?.reason === "draft_conflict") {
           const again = currentSendable(staged);
-          setDrafts((prev) => ({ ...prev, [session.id]: again.lines }));
-          setNotice("The check changed. Review the lines and send again.");
+          if (!again.readError) setDrafts((prev) => ({ ...prev, [session.id]: again.lines }));
+          setNotice(again.readError
+            ? "Could not read the saved check. Try send again."
+            : "The check changed. Review the lines and send again.");
           return;
         }
         setNotice(sentLocal.length
