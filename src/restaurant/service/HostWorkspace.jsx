@@ -992,6 +992,7 @@ export default function HostWorkspace({
       <div className="desk-phone-switch" role="tablist" aria-label="Reception panes" ref={tabSwitchRef}>
         <span className="desk-tab-ink" aria-hidden="true" />
         <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "floor"} onClick={() => { setPhonePane("floor"); setFloorView("floor"); }}>Floor plan</button>
+        <button type="button" role="tab" aria-selected={phonePane === "tables"} onClick={() => setPhonePane("tables")}>Tables</button>
         <button type="button" role="tab" aria-selected={phonePane === "list"} onClick={() => setPhonePane("list")}>Booking list</button>
         <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "timeline"} onClick={() => { setPhonePane("floor"); setFloorView("timeline"); }}>Timeline</button>
         <button type="button" role="tab" aria-selected={phonePane === "floor" && floorView === "pacing"} onClick={() => { setPhonePane("floor"); setFloorView("pacing"); }}>Pacing</button>
@@ -1138,6 +1139,27 @@ export default function HostWorkspace({
             window.addEventListener("pointerup", up);
           }}
         />
+        {phonePane === "tables" && (
+          <section className="desk-table-list" aria-label="Table list">
+            {(state.tables || []).filter((row) => row.active !== false && !row.removed).map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                className="desk-table-choice"
+                aria-label={`Table ${row.label} ${row.status === "open" ? "Free" : row.status === "occupied" || row.status === "combined" ? "Occupied" : row.status === "assigned" ? "Assigned" : row.status === "cleaning" ? "Cleaning" : "Status not recorded"}`}
+                aria-pressed={selectedTableId === row.id}
+                onClick={() => {
+                  chooseTable(row.label);
+                  setPhonePane("floor");
+                  setFloorView("floor");
+                }}
+              >
+                <strong>Table {row.label}</strong>
+                <span>{row.status === "open" ? "Free" : row.status === "occupied" || row.status === "combined" ? "Occupied" : row.status === "assigned" ? "Assigned" : row.status === "cleaning" ? "Cleaning" : "Status not recorded"}</span>
+              </button>
+            ))}
+          </section>
+        )}
         <section className="desk-floor" aria-label="Restaurant floor">
           <div className="desk-overview" aria-label="Reception overview">
             <span>Seated {state.reservations.filter((row) => row.status === "seated").length}</span>

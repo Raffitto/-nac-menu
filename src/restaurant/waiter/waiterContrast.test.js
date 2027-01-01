@@ -61,3 +61,17 @@ test("status borders clear the non-text contrast minimum", () => {
   expect(contrast(token("--pos-dining-border"), token("--pos-card"))).toBeGreaterThanOrEqual(3);
   expect(contrast(token("--pos-seated-border"), cream)).toBeGreaterThanOrEqual(3);
 });
+
+test("light table cards and ticket fields keep dark ink on pale surfaces", () => {
+  expect(css).toMatch(/\.pos-table strong \{[^}]*color:\s*#1b2428/);
+  expect(css).toMatch(/\.pos-table small \{[^}]*color:\s*#3d5258/);
+  expect(css).toMatch(/\.pos-tone \{[^}]*color:\s*#1f6f54/);
+  expect(contrast("#1b2428", "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  expect(contrast("#3d5258", "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  expect(contrast("#1f6f54", "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  expect(css).toMatch(/\.pos input,\s*\.pos textarea \{[^}]*background:\s*var\(--pos-card\)/);
+  expect(css).toMatch(/\.pos-name textarea,[\s\S]*?display:\s*block;[\s\S]*?width:\s*100%/);
+  expect(css).toMatch(/\.pos \.pos-line \{[\s\S]*?background:\s*var\(--pos-card\)/);
+  expect(css).toMatch(/\.pos \.pos-line-edit button \{[^}]*min-height:\s*44px/);
+  expect(css).toMatch(/@media \(max-width: 860px\) \{[\s\S]*?\.pos-floor \{[\s\S]*?padding:\s*8px 8px 72px/);
+});
