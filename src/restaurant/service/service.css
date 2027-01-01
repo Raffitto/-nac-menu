@@ -1116,6 +1116,7 @@
   min-height: 44px;
   text-align: left;
 }
+.desk-table-list { display: none; }
 .desk-phone-switch {
   display: flex;
   align-items: center;
@@ -3477,8 +3478,29 @@
   }
   .desk-body[data-phone-pane="floor"] .desk-list,
   .desk-body[data-phone-pane="list"] .desk-floor,
-  .desk-body[data-phone-pane="list"] .desk-resize {
+  .desk-body[data-phone-pane="list"] .desk-resize,
+  .desk-body[data-phone-pane="tables"] .desk-list,
+  .desk-body[data-phone-pane="tables"] .desk-floor,
+  .desk-body[data-phone-pane="tables"] .desk-resize,
+  .desk-body[data-phone-pane="floor"] .desk-table-list,
+  .desk-body[data-phone-pane="list"] .desk-table-list {
     display: none;
+  }
+  .desk-table-list { display: none; }
+  .desk-body[data-phone-pane="tables"] .desk-table-list {
+    display: grid;
+    gap: 8px;
+    padding: 8px;
+    overflow: auto;
+  }
+  .desk-table-choice {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    text-align: left;
   }
   .desk-body[data-phone-pane="floor"] .floor-summary,
   .desk-body[data-phone-pane="floor"] .kh-legend,
@@ -4086,19 +4108,19 @@
 }
 @media (max-width: 700px) {
   .desk > .desk-phone-switch {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) 44px;
+    display: flex;
     gap: 4px;
     width: 100%;
     max-width: 100%;
     padding: 6px;
-    overflow: hidden;
+    overflow-x: auto;
     box-sizing: border-box;
   }
   .desk > .desk-phone-switch button {
-    min-width: 0;
-    width: 100%;
-    padding: 6px 2px;
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 8px;
     font-size: 12px;
     white-space: nowrap;
   }

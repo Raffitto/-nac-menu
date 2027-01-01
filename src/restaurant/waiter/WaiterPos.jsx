@@ -39,7 +39,7 @@ import {
   placeTables,
   posMoney,
   readMap,
-  readWaiterDrafts,
+  readScopedWaiterDraftRecords,
   rememberCourses,
   rememberSeating,
   seatCaption,
@@ -48,7 +48,8 @@ import {
   selectionError,
   stagedPrice,
   stationLabel,
-  writeWaiterDrafts,
+  restoreWaiterDrafts,
+  writeScopedWaiterDrafts,
   orderLineSummary,
   unitPriceOf,
   tableTone,
@@ -138,7 +139,7 @@ function Backdrop({ label, children, onClose }) {
   );
 }
 
-export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null }) {
+export default function WaiterPos({ lines = null, storage = null, clockStorage = null, now = null, databaseMode = false, favoriteIds = null, branchId = "khobar", staffId = null }) {
   const catalogueLines = useMemo(() => lines || khobarCatalogueLines(), [lines]);
   const draftSeq = useRef(1);
   const sending = useRef(false);
@@ -153,11 +154,11 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
     const active = resolveStorage(storage, "local");
     let loaded = null;
     try {
-      loaded = active ? loadServiceSnapshot(active, "khobar", { menu }) : null;
+      loaded = active ? loadServiceSnapshot(active, branchId, { menu }) : null;
     } catch {
       loaded = null;
     }
-    return loaded?.ok ? loaded.restaurant : openSimulatedService("khobar", { menu }).restaurant;
+    return loaded?.ok ? loaded.restaurant : openSimulatedService(branchId, { menu }).restaurant;
   });
   const [frame, setFrame] = useState(0);
   const [view, setView] = useState("tables");
@@ -167,7 +168,13 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   const [pickedId, setPickedId] = useState(null);
   const [activeTableId, setActiveTableId] = useState(null);
   const [keypad, setKeypad] = useState(null);
-  const [drafts, setDrafts] = useState(() => readWaiterDrafts(resolveStorage(storage, "local")));
+  const draftUserId = staffId || "waiter-terminal";
+  const [drafts, setDrafts] = useState(() => restoreWaiterDrafts({
+    state: restaurant.state,
+    branchId: restaurant.state.branchId || branchId,
+    userId: draftUserId,
+    records: readScopedWaiterDraftRecords(resolveStorage(storage, "local")),
+  }));
   const [selectedKey, setSelectedKey] = useState(null);
   const [activeCourse, setActiveCourse] = useState(COURSES[0]);
   const [showCourses, setShowCourses] = useState(false);
@@ -216,8 +223,23 @@ export default function WaiterPos({ lines = null, storage = null, clockStorage =
   }, [databaseMode, localStore, restaurant, frame]);
 
   useEffect(() => {
-    writeWaiterDrafts(localStore, drafts);
-  }, [localStore, drafts]);
+    writeScopedWaiterDrafts(localStore, {
+      branchId: restaurant.state.branchId || branchId,
+      userId: staffId || devSession?.email || draftUserId,
+      drafts,
+      sessions: restaurant.state.sessions,
+    });
+  }, [localStore, drafts, restaurant.state.branchId, restaurant.state.sessions, branchId, staffId, devSession, draftUserId]);
+
+  useEffect(() => {
+    const userId = staffId || devSession?.email || draftUserId;
+    setDrafts(restoreWaiterDrafts({
+      state: restaurant.state,
+      branchId: restaurant.state.branchId || branchId,
+      userId,
+      records: readScopedWaiterDraftRecords(localStore),
+    }));
+  }, [localStore, restaurant.state, branchId, staffId, devSession, draftUserId]);
 
   useEffect(() => {
     if (!databaseMode || (!hostedAuth && !devToken())) return undefined;

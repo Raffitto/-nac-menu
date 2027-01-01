@@ -15,6 +15,11 @@ const holdSql = fs.readFileSync(path.resolve("scripts/local-restaurant/tableHold
 
 afterEach(() => localStorage.clear());
 
+test("mobile reception table list keeps 44px targets", () => {
+  expect(css).toMatch(/\.desk-table-choice \{[^}]*min-height:\s*44px/);
+  expect(css).toMatch(/\.desk > \.desk-phone-switch \{[\s\S]*?overflow-x:\s*auto/);
+});
+
 test("phone staff chrome keeps 44px workspace and PIN controls", () => {
   expect(css).toMatch(/@media \(max-width: 700px\) \{[\s\S]*?\.svc\.svc-live \.nac-staff-workspaces select \{[^}]*min-height:\s*44px/);
   expect(css).toMatch(/\.nac-pin-switch \{[^}]*min-height:\s*44px/);

@@ -8,6 +8,22 @@ import { planDiscount } from "../platformContract";
 export const CLOCK_KEY = "nac-waiter-pos-clock:v1";
 export const COURSE_KEY = "nac-waiter-pos-course:v1";
 export const DRAFT_KEY = "nac-waiter-pos-drafts:v1";
+export const DRAFT_SCOPE_KEY = "nac-waiter-pos-drafts:v2";
+
+function draftText(value) {
+  return String(value || "").trim();
+}
+
+function readDraftDocument(store) {
+  if (!store || typeof store.getItem !== "function") return { records: [] };
+  try {
+    const parsed = JSON.parse(store.getItem(DRAFT_SCOPE_KEY) || "null");
+    if (parsed && parsed.v === 2 && Array.isArray(parsed.records)) return parsed;
+  } catch {
+    return { records: [] };
+  }
+  return { records: [] };
+}
 
 export function readWaiterDrafts(store) {
   if (!store || typeof store.getItem !== "function") return {};
@@ -22,6 +38,77 @@ export function readWaiterDrafts(store) {
 export function writeWaiterDrafts(store, drafts) {
   if (!store || typeof store.setItem !== "function") return;
   store.setItem(DRAFT_KEY, JSON.stringify(drafts && typeof drafts === "object" ? drafts : {}));
+}
+
+export function readScopedWaiterDrafts(store, { branchId, userId } = {}) {
+  const branch = draftText(branchId);
+  const user = draftText(userId);
+  if (!branch || !user) return {};
+  const drafts = {};
+  readDraftDocument(store).records.forEach((row) => {
+    if (draftText(row?.branchId) !== branch || draftText(row?.userId) !== user) return;
+    if (!draftText(row?.sessionId) || !Array.isArray(row?.lines)) return;
+    drafts[row.sessionId] = row.lines;
+  });
+  return drafts;
+}
+
+export function readScopedWaiterDraftRecords(store) {
+  return readDraftDocument(store).records.filter((row) => (
+    draftText(row?.branchId) && draftText(row?.userId) && draftText(row?.tableId) && draftText(row?.sessionId) && Array.isArray(row?.lines)
+  ));
+}
+
+export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessions } = {}) {
+  if (!store || typeof store.setItem !== "function") return;
+  const branch = draftText(branchId);
+  const user = draftText(userId);
+  if (!branch || !user) return;
+  const sessionById = new Map((sessions || []).map((row) => [row.id, row]));
+  const kept = readScopedWaiterDraftRecords(store).filter((row) => !(draftText(row.branchId) === branch && draftText(row.userId) === user));
+  Object.entries(drafts && typeof drafts === "object" ? drafts : {}).forEach(([sessionId, lines]) => {
+    if (!Array.isArray(lines) || !lines.length) return;
+    const session = sessionById.get(sessionId);
+    if (!session || draftText(session.branchId || branch) !== branch || !draftText(session.tableId)) return;
+    kept.push({
+      branchId: branch,
+      userId: user,
+      tableId: session.tableId,
+      sessionId,
+      lines,
+    });
+  });
+  store.setItem(DRAFT_SCOPE_KEY, JSON.stringify({ v: 2, records: kept }));
+}
+
+function orderIsLocked(state, session) {
+  if (!session || session.status !== "open") return true;
+  const order = (state.orders || []).find((row) => row.sessionId === session.id);
+  const ticket = (state.tickets || []).find((row) => row.orderId === order?.id);
+  const bill = (state.bills || []).find((row) => row.sessionId === session.id);
+  if (!order || order.status === "closed" || order.status === "paid") return true;
+  if (bill?.status === "paid") return true;
+  if (ticket?.status === "served") return true;
+  if ((order.items || []).some((item) => item.status === "served")) return true;
+  return false;
+}
+
+export function restoreWaiterDrafts({ state, branchId, userId, records } = {}) {
+  const branch = draftText(branchId);
+  const user = draftText(userId);
+  const restored = {};
+  if (!state || !branch || !user) return restored;
+  (records || []).forEach((row) => {
+    if (draftText(row?.branchId) !== branch || draftText(row?.userId) !== user) return;
+    if (!Array.isArray(row?.lines) || !row.lines.length) return;
+    const session = (state.sessions || []).find((item) => item.id === row.sessionId);
+    if (!session || session.status !== "open") return;
+    if (draftText(session.branchId || state.branchId) !== branch) return;
+    if (draftText(session.tableId) !== draftText(row.tableId)) return;
+    if (orderIsLocked(state, session)) return;
+    restored[session.id] = row.lines;
+  });
+  return restored;
 }
 
 export const COURSES = Object.freeze(["Table", "Starter", "Main", "Dessert"]);
