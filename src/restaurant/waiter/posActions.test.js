@@ -18,6 +18,7 @@ import {
   writeScopedWaiterDrafts,
   restoreWaiterDrafts,
   nextWaiterDraftId,
+  readScopedWaiterDraftRecords,
 } from "./posActions";
 
 const menu = [
@@ -316,12 +317,104 @@ test("a storage quota error does not throw and leaves the caller able to keep th
   })).toEqual({ ok: false, reason: "storage_unavailable" });
 });
 
+test("legacy drafts without savedAt are stamped once and unchanged rewrites keep that stamp", () => {
+  const store = memory();
+  store.setItem("nac-waiter-pos-drafts:v2", JSON.stringify({
+    v: 2,
+    records: [{
+      branchId: "khobar",
+      userId: "waiter.khobar@nac.test",
+      tableId: "khobar:12",
+      sessionId: "session-1",
+      lines: toastDraft,
+    }],
+  }));
+  const first = readScopedWaiterDraftRecords(store, 1_000);
+  expect(first[0].savedAt).toBe(1_000);
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": toastDraft },
+    sessions: [{ id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" }],
+    now: 2_000,
+  });
+  const second = readScopedWaiterDraftRecords(store, 2_000);
+  expect(second[0].savedAt).toBe(1_000);
+  expect(readScopedWaiterDraftRecords(store, 1_000 + (24 * 60 * 60 * 1000) + 1)).toEqual([]);
+});
+
 test("draft line ids stay unique after restore", () => {
+  const originalCrypto = global.crypto;
+  global.crypto = { randomUUID: () => { throw new Error("no uuid"); } };
   const first = nextWaiterDraftId({ branchId: "khobar", userId: "waiter.khobar@nac.test", sessionId: "session-1" });
   const second = nextWaiterDraftId({ branchId: "khobar", userId: "waiter.khobar@nac.test", sessionId: "session-1" });
+  global.crypto = originalCrypto;
   expect(first).not.toBe("draft-1");
   expect(second).not.toBe(first);
-  expect(first).not.toBe("draft-1");
+  expect(first.length).toBeLessThanOrEqual(80);
+  expect(first).not.toContain("waiter.khobar@nac.test");
+});
+
+test("malformed modifiers are dropped instead of restored as bad values", () => {
+  const store = memory();
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: {
+      "session-1": [{
+        localId: "draft-1",
+        itemId: "toast",
+        name: "French Toast",
+        quantity: 1,
+        price: 59,
+        modifiers: ["honey", null, { name: "no id" }, { id: "honey", name: "Extra honey", price: 4 }],
+      }],
+    },
+    sessions: [{ id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" }],
+  });
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" })["session-1"][0].modifiers).toEqual([
+    { id: "honey", name: "Extra honey", price: 4 },
+  ]);
+});
+
+test("split bills restore drafts only while the session and at least one bill stay open", () => {
+  const lines = toastDraft;
+  const base = {
+    branchId: "khobar",
+    sessions: [{ id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" }],
+    orders: [{ id: "order-1", sessionId: "session-1", status: "open", items: [] }],
+    tickets: [{ id: "ticket:order-1", orderId: "order-1", status: "queued" }],
+  };
+  const records = [{
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    tableId: "khobar:12",
+    sessionId: "session-1",
+    lines,
+  }];
+  const restore = (bills, sessionStatus = "open") => restoreWaiterDrafts({
+    state: { ...base, sessions: [{ ...base.sessions[0], status: sessionStatus }], bills },
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    records,
+  });
+  expect(restore([
+    { sessionId: "session-1", status: "open" },
+    { sessionId: "session-1", status: "paid" },
+  ])["session-1"]).toEqual(lines);
+  expect(restore([
+    { sessionId: "session-1", status: "paid" },
+    { sessionId: "session-1", status: "open" },
+  ])["session-1"]).toEqual(lines);
+  expect(restore([
+    { sessionId: "session-1", status: "paid" },
+    { sessionId: "session-1", status: "paid" },
+  ])).toEqual({});
+  expect(restore([
+    { sessionId: "session-1", status: "closed" },
+    { sessionId: "session-1", status: "closed" },
+  ])).toEqual({});
+  expect(restore([{ sessionId: "session-1", status: "open" }], "closed")).toEqual({});
 });
 
 test("restoring drafts never recreates or changes a served, closed, or paid order", () => {

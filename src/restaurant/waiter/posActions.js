@@ -27,15 +27,38 @@ function readDraftDocument(store) {
   return { records: [] };
 }
 
+function usableModifiers(modifiers) {
+  if (!Array.isArray(modifiers)) return [];
+  return modifiers.filter((modifier) => modifier && typeof modifier === "object" && draftText(modifier.id));
+}
+
 function usableDraftLines(lines) {
   if (!Array.isArray(lines)) return [];
-  return lines.filter((line) => line && typeof line === "object" && draftText(line.localId) && draftText(line.name));
+  return lines
+    .filter((line) => line && typeof line === "object" && draftText(line.localId) && draftText(line.name))
+    .map((line) => (Object.prototype.hasOwnProperty.call(line, "modifiers")
+      ? { ...line, modifiers: usableModifiers(line.modifiers) }
+      : line));
+}
+
+function opaqueScopeId(value) {
+  const text = draftText(value) || "scope";
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 function draftRecordFresh(row, now = Date.now()) {
   const savedAt = Number(row?.savedAt);
-  if (!Number.isFinite(savedAt)) return true;
+  if (!Number.isFinite(savedAt)) return false;
   return now - savedAt <= DRAFT_MAX_AGE_MS;
+}
+
+function sameDraftLines(left, right) {
+  return JSON.stringify(usableDraftLines(left)) === JSON.stringify(usableDraftLines(right));
 }
 
 export function nextWaiterDraftId({ branchId, userId, sessionId } = {}) {
@@ -46,14 +69,15 @@ export function nextWaiterDraftId({ branchId, userId, sessionId } = {}) {
       // Fall through to the scoped fallback.
     }
   }
-  return [
+  const suffix = `${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+  const prefix = [
     "draft",
-    draftText(branchId) || "branch",
-    draftText(userId) || "waiter",
-    draftText(sessionId) || "session",
-    Date.now().toString(36),
-    Math.random().toString(36).slice(2, 10),
+    opaqueScopeId(branchId || "branch"),
+    opaqueScopeId(userId || "waiter"),
+    opaqueScopeId(sessionId || "session"),
   ].join(":");
+  const budget = Math.max(8, 80 - suffix.length - 1);
+  return `${prefix.slice(0, budget)}:${suffix}`.slice(0, 80);
 }
 
 export function readWaiterDrafts(store) {
@@ -71,12 +95,12 @@ export function writeWaiterDrafts(store, drafts) {
   store.setItem(DRAFT_KEY, JSON.stringify(drafts && typeof drafts === "object" ? drafts : {}));
 }
 
-export function readScopedWaiterDrafts(store, { branchId, userId } = {}) {
+export function readScopedWaiterDrafts(store, { branchId, userId, now = Date.now() } = {}) {
   const branch = draftText(branchId);
   const user = draftText(userId);
   if (!branch || !user) return {};
   const drafts = {};
-  readDraftDocument(store).records.forEach((row) => {
+  readScopedWaiterDraftRecords(store, now).forEach((row) => {
     if (draftText(row?.branchId) !== branch || draftText(row?.userId) !== user) return;
     if (!draftText(row?.sessionId) || !Array.isArray(row?.lines)) return;
     drafts[row.sessionId] = row.lines;
@@ -86,7 +110,17 @@ export function readScopedWaiterDrafts(store, { branchId, userId } = {}) {
 
 export function readScopedWaiterDraftRecords(store, now = Date.now()) {
   try {
-    return readDraftDocument(store).records.filter((row) => (
+    const document = readDraftDocument(store);
+    let stamped = false;
+    const records = document.records.map((row) => {
+      if (Number.isFinite(Number(row?.savedAt))) return row;
+      stamped = true;
+      return { ...row, savedAt: now };
+    });
+    if (stamped && store && typeof store.setItem === "function") {
+      store.setItem(DRAFT_SCOPE_KEY, JSON.stringify({ v: 2, records }));
+    }
+    return records.filter((row) => (
       draftText(row?.branchId) && draftText(row?.userId) && draftText(row?.tableId) && draftText(row?.sessionId) && Array.isArray(row?.lines) && draftRecordFresh(row, now)
     )).map((row) => ({ ...row, lines: usableDraftLines(row.lines) }));
   } catch {
@@ -103,7 +137,8 @@ export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessi
     const sessionById = new Map((sessions || []).map((row) => [row.id, row]));
     const incoming = drafts && typeof drafts === "object" ? drafts : {};
     const touched = new Set(Object.keys(incoming));
-    const kept = readScopedWaiterDraftRecords(store, now).filter((row) => !(
+    const existing = readScopedWaiterDraftRecords(store, now);
+    const kept = existing.filter((row) => !(
       draftText(row.branchId) === branch && draftText(row.userId) === user && touched.has(row.sessionId)
     ));
     Object.entries(incoming).forEach(([sessionId, lines]) => {
@@ -111,13 +146,18 @@ export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessi
       if (!clean.length) return;
       const session = sessionById.get(sessionId);
       if (!session || draftText(session.branchId || branch) !== branch || !draftText(session.tableId)) return;
+      const previous = existing.find((row) => (
+        draftText(row.branchId) === branch && draftText(row.userId) === user && row.sessionId === sessionId
+      ));
       kept.push({
         branchId: branch,
         userId: user,
         tableId: session.tableId,
         sessionId,
         lines: clean,
-        savedAt: now,
+        savedAt: previous && sameDraftLines(previous.lines, clean) && Number.isFinite(Number(previous.savedAt))
+          ? Number(previous.savedAt)
+          : now,
       });
     });
     store.setItem(DRAFT_SCOPE_KEY, JSON.stringify({ v: 2, records: kept }));
@@ -130,12 +170,10 @@ export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessi
 function orderIsLocked(state, session) {
   if (!session || session.status !== "open") return true;
   const order = (state.orders || []).find((row) => row.sessionId === session.id);
-  const ticket = (state.tickets || []).find((row) => row.orderId === order?.id);
-  const bill = (state.bills || []).find((row) => row.sessionId === session.id);
+  const bills = (state.bills || []).filter((row) => row.sessionId === session.id);
   if (!order || order.status === "closed" || order.status === "paid") return true;
-  if (bill?.status === "paid") return true;
-  if (ticket?.status === "served" && bill?.status === "paid") return true;
-  return false;
+  if (!bills.length) return false;
+  return !bills.some((bill) => bill.status !== "paid" && bill.status !== "closed");
 }
 
 export function restoreWaiterDrafts({ state, branchId, userId, records } = {}) {
