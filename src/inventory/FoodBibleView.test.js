@@ -242,4 +242,75 @@ describe("FoodBibleView", () => {
     expect(screen.getByTestId("food-bible-metric-coverage")).not.toHaveTextContent("0%");
     expect(screen.getByTestId("food-bible-metric-cost-coverage")).not.toHaveTextContent("0%");
   });
+  test("does not report zero cost coverage when catalogue cost state is absent", async () => {
+    render(<FoodBibleView branchId="khobar" />);
+    const row = await screen.findByTestId("food-bible-row-menu-1");
+    expect(row).toHaveTextContent("Unavailable");
+    expect(row).not.toHaveTextContent("Not costed");
+    expect(screen.getByTestId("food-bible-cost-source")).toHaveTextContent("Cost evidence not supplied");
+    expect(screen.getByTestId("food-bible-metric-cost-coverage")).toHaveTextContent("Unavailable");
+    expect(screen.getByTestId("food-bible-metric-costed")).toHaveTextContent("—");
+    expect(screen.queryByTestId("food-bible-cost-as-of")).not.toBeInTheDocument();
+    expect(fetchCanonicalCostContext).not.toHaveBeenCalled();
+  });
+
+  test("retains actual zero cost coverage when live recipe cost state was assessed", async () => {
+    fetchFoodBibleOverview.mockResolvedValue({ ...overview, rows: [{ ...overview.rows[0], costTrustStatus: "UNRELIABLE" }] });
+    render(<FoodBibleView branchId="khobar" />);
+    await screen.findByText("Burrata");
+    expect(screen.getByTestId("food-bible-metric-cost-coverage")).toHaveTextContent("0%");
+    expect(screen.getByTestId("food-bible-cost-source")).toHaveTextContent("Catalogue cost assessment");
+    expect(screen.getByTestId("food-bible-row-menu-1")).toHaveTextContent("Not costed");
+  });
+
+  test("keeps optional recipe metadata expandable without hiding primary actions", async () => {
+    render(<FoodBibleView branchId="khobar" />);
+    await screen.findByText("Burrata");
+    expect(screen.queryByRole("columnheader", { name: "Last updated" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("open-recipe-editor-menu-1")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("food-bible-details-toggle"));
+    expect(screen.getByRole("columnheader", { name: "Last updated" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("food-bible-details-toggle"));
+    expect(screen.queryByRole("columnheader", { name: "Last updated" })).not.toBeInTheDocument();
+  });
+
+  test("does not change source health when an export action fails", async () => {
+    render(<FoodBibleView branchId="khobar" />);
+    await screen.findByText("Burrata");
+    fireEvent.click(screen.getByTestId("food-bible-export-button"));
+    fireEvent.click(screen.getByTestId("download-selected-recipes-button"));
+    expect(screen.getByText("Select at least one recipe.")).toBeInTheDocument();
+    expect(screen.getByTestId("food-bible-metric-total")).toHaveTextContent("1");
+    expect(screen.getByTestId("food-bible-catalogue-source")).toHaveTextContent("Catalogue loaded");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss message" }));
+    expect(screen.getByTestId("food-bible-metric-coverage")).toHaveTextContent("0%");
+  });
+
+  test("retains same-branch data and exposes retry when a refresh fails", async () => {
+    render(<FoodBibleView branchId="khobar" />);
+    await screen.findByText("Burrata");
+    fetchFoodBibleOverview.mockRejectedValueOnce(new Error("Timeout"));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh catalogue" }));
+    await screen.findByText("Showing last loaded catalogue");
+    expect(screen.getByTestId("food-bible-metric-total")).toHaveTextContent("1");
+    expect(screen.getByText("Burrata")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry catalogue" }));
+    await screen.findByText("Catalogue loaded");
+  });
+
+  test("clears the former branch catalogue and selected recipe immediately when branch switches", async () => {
+    fetchFoodBibleOverview.mockResolvedValueOnce({ ...overview, rows: [{ ...overview.rows[0], recipeId: "recipe-1" }] });
+    const { rerender } = render(<FoodBibleView branchId="khobar" />);
+    await screen.findByText("Burrata");
+    fireEvent.click(screen.getByTestId("select-recipe-menu-1"));
+    let resolveRiyadh;
+    fetchFoodBibleOverview.mockImplementationOnce(() => new Promise((resolve) => { resolveRiyadh = resolve; }));
+    rerender(<FoodBibleView branchId="riyadh" />);
+    expect(screen.queryByText("Burrata")).not.toBeInTheDocument();
+    expect(screen.getByTestId("food-bible-loading-state")).toBeInTheDocument();
+    resolveRiyadh({ ...overview, rows: [{ ...overview.rows[0], displayName: "Riyadh recipe", recipeId: "riyadh-recipe" }] });
+    await screen.findByText("Riyadh recipe");
+    expect(screen.getByTestId("select-recipe-menu-1")).not.toBeChecked();
+  });
+
 });

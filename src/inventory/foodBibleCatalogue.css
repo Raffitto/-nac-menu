@@ -1,0 +1,90 @@
+/* Catalogue-only presentation: preserve the existing recipe editor and shared inventory styles. */
+.inv-food-bible .inv-fb-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--inv-border);
+  border-radius: 11px;
+  background: var(--inv-panel-2);
+}
+.inv-food-bible .inv-fb-source > div {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+.inv-food-bible .inv-fb-source strong { font-size: 13px; }
+.inv-food-bible .inv-fb-source > div > span:last-child,
+.inv-food-bible .inv-fb-audit summary span,
+.inv-food-bible .inv-fb-source-note { color: var(--inv-muted); font-size: 12px; }
+.inv-food-bible .inv-fb-source-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--inv-muted); flex: 0 0 8px; }
+.inv-food-bible .inv-fb-source-dot.is-ready { background: var(--inv-green); }
+.inv-food-bible .inv-fb-source-dot.is-warning { background: var(--inv-amber); }
+.inv-food-bible .inv-fb-source .inv-button { white-space: nowrap; min-height: 38px; }
+.inv-food-bible .inv-fb-primary-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.inv-food-bible .inv-fb-primary-summary article { min-width: 0; padding: 15px 14px; }
+.inv-food-bible .inv-fb-primary-summary strong { font-size: clamp(20px, 2.3vw, 29px); line-height: 1.18; overflow-wrap: anywhere; }
+.inv-food-bible .inv-fb-audit {
+  border: 1px solid var(--inv-border);
+  border-radius: 11px;
+  margin: 8px 0;
+  background: var(--inv-panel);
+}
+.inv-food-bible .inv-fb-audit summary { padding: 12px 14px; cursor: pointer; min-height: 45px; }
+.inv-food-bible .inv-fb-audit summary strong { font-size: 13px; }
+.inv-food-bible .inv-fb-audit summary span { display: inline-block; margin-left: 9px; }
+.inv-food-bible .inv-fb-cost-audit summary { display: list-item; }
+.inv-food-bible .inv-fb-cost-audit summary > div { display: inline; }
+.inv-food-bible .inv-fb-cost-audit summary > strong:last-child { float: right; margin-left: 12px; }
+.inv-food-bible .inv-fb-source-note { margin: 0; padding: 0 14px 8px; line-height: 1.5; }
+.inv-food-bible .inv-fb-detail-summary { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; padding: 8px 12px 12px; margin-bottom: 0; }
+.inv-food-bible .inv-fb-detail-summary article { padding: 10px; background: var(--inv-panel-2); }
+.inv-food-bible .inv-fb-detail-summary strong { font-size: 19px; }
+.inv-food-bible .inv-ingredients-toolbar { margin-top: 14px; }
+.inv-food-bible .inv-fb-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 10px 0; }
+.inv-food-bible .inv-fb-list-heading .inv-ingredients-count { margin: 0; }
+.inv-food-bible .inv-fb-list-heading .inv-button { min-height: 38px; }
+.inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) { min-width: 660px; }
+.inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-name-cell { width: 32%; min-width: 144px; }
+.inv-food-bible .inv-fb-table .inv-fb-name-cell strong { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-row-actions { flex-direction: row; flex-wrap: wrap; }
+.admin-shell[data-theme="light"] .inv-food-bible .inv-fb-source,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-fb-audit,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-fb-primary-summary article,
+.admin-shell[data-theme="light"] .inv-food-bible .inv-fb-detail-summary article { color: #1a282c; background: #fff; border-color: rgba(48, 72, 78, .16); }
+.admin-shell[data-theme="light"] .inv-food-bible .inv-fb-detail-summary article { background: #f3f6f5; }
+@media (max-width: 760px) {
+  .inv-food-bible .inv-fb-source { align-items: flex-start; }
+  .inv-food-bible .inv-fb-source > div > span:last-child { flex-basis: 100%; padding-left: 16px; }
+  .inv-food-bible .inv-fb-source .inv-button, .inv-food-bible .inv-fb-list-heading .inv-button { min-height: 44px; font-size: 12px; }
+  .inv-food-bible .inv-fb-primary-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inv-food-bible .inv-fb-primary-summary article { padding: 11px 9px; }
+  .inv-food-bible .inv-fb-audit summary span { display: block; margin: 4px 0 0; }
+  .inv-food-bible .inv-fb-cost-audit summary > strong:last-child { float: none; display: block; margin: 5px 0 0; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) { display: block; min-width: 0; width: 100%; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) thead,
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) tbody { display: block; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) thead tr { display: block; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) thead th { display: none; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) thead th:first-child { display: block; padding: 8px 12px; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) tbody tr { display: grid; grid-template-columns: 22px repeat(2, minmax(0, 1fr)); gap: 8px 10px; padding: 12px; border-bottom: 1px solid var(--inv-border); }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) td { display: block; border: 0; padding: 0; min-width: 0; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-select-cell { grid-column: 1; align-self: start; padding-top: 3px; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-name-cell { grid-column: 2 / -1; width: auto; min-width: 0; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) td[data-label="Category"] { grid-column: 2 / -1; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) td[data-label="Documentation status"] { grid-column: 2; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) td[data-label="Cost / portion"] { grid-column: 3; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) td[data-label]::before { content: attr(data-label); color: var(--inv-muted); display: block; font-size: 11px; margin-bottom: 3px; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-actions-cell { grid-column: 2 / -1; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-row-actions { justify-content: flex-start; }
+  .inv-food-bible .inv-fb-table:not(.inv-fb-table--expanded) .inv-fb-row-actions button { min-height: 44px; }
+}
