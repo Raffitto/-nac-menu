@@ -18,14 +18,14 @@ describe("branchComparisonService", () => {
     fetchLiveCommercialSnapshot.mockImplementation(({ branchId }) => {
       if (branchId === "riyadh") return Promise.reject(new Error("timeout"));
       if (branchId === "jeddah") return Promise.resolve({ orders: { status: "unavailable" } });
-      return Promise.resolve({ orders: { status: "live", netSales: 1234.56, covers: 45, latestDate: "2027-01-01" } });
+      return Promise.resolve({ orders: { status: "live", netSales: 1234.56, covers: 45, orderCount: 12, avgTicket: 102.88, latestDate: "2027-01-01" } });
     });
     const result = await fetchBranchCommercialComparison({ profile: { authenticated: true, allBranches: true } });
     expect(result.status).toBe("partial");
     expect(result.rows).toEqual([
-      { branchId: "khobar", netSales: 1234.56, covers: 45, latestDate: "2027-01-01", status: "live" },
-      { branchId: "riyadh", netSales: null, covers: null, latestDate: null, status: "unavailable" },
-      { branchId: "jeddah", netSales: null, covers: null, latestDate: null, status: "unavailable" },
+      { branchId: "khobar", netSales: 1234.56, covers: 45, orderCount: 12, avgTicket: 102.88, latestDate: "2027-01-01", status: "live" },
+      { branchId: "riyadh", netSales: null, covers: null, orderCount: null, avgTicket: null, latestDate: null, status: "unavailable" },
+      { branchId: "jeddah", netSales: null, covers: null, orderCount: null, avgTicket: null, latestDate: null, status: "unavailable" },
     ]);
     expect(fetchLiveCommercialSnapshot.mock.calls.map(([args]) => args.branchId)).toEqual(["khobar", "riyadh", "jeddah"]);
   });

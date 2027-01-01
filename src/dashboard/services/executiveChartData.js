@@ -94,6 +94,8 @@ export function branchComparisonRows(snapshotsByBranch) {
       branchId,
       netSales: live ? finiteOrNull(orders.netSales) : null,
       covers: live ? finiteOrNull(orders.covers) : null,
+      orderCount: live ? finiteOrNull(orders.orderCount) : null,
+      avgTicket: live ? finiteOrNull(orders.avgTicket) : null,
       latestDate: orders?.latestDate || null,
       status: live ? orders.windowCoverage?.complete === false ? "partial" : "live" : "unavailable",
       ...(orders?.windowCoverage ? {coverage: orders.windowCoverage} : {}),
