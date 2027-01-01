@@ -130,3 +130,14 @@
   .rev-summary-rating { flex: 1 1 100%; }
   .rev-summary-heading h2 { font-size: 21px; }
 }
+
+/* Lazy-loaded review stylesheet must not override summary theme/spacing. */
+.nac-reviews-hub .rev-intel-wrap .rev-summary-branches { margin: 20px 0 16px; }
+.nac-reviews-hub .rev-intel-wrap .rev-summary-branches h2 { color: var(--nac-ent-ink); font-size: 18px; margin: 0 0 6px; }
+.nac-reviews-hub .rev-intel-wrap .rev-summary-branch-table { border-color: var(--nac-ent-hairline); }
+.nac-reviews-hub .rev-intel-wrap .nac-operational-trust--compact { background: var(--nac-ent-surface); color: var(--nac-ent-ink); }
+.nac-reviews-hub .rev-intel-wrap .nac-operational-trust--compact .nac-trust-sync { color: var(--nac-ent-ink-muted); opacity: 1; }
+@media (max-width: 540px) {
+  .admin-shell .nac-reviews-hub .nac-hub-tabs { flex-wrap: wrap; overflow: visible; max-width: 100%; }
+  .admin-shell .nac-reviews-hub .nac-hub-tab { flex: 0 0 auto; max-width: 100%; white-space: nowrap; }
+}
