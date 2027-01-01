@@ -608,7 +608,9 @@
 }
 .pos-name { display: block; margin-top: 10px; font-size: 13px; font-weight: 700; color: var(--pos-ink); }
 .pos-name input,
+.pos-name textarea,
 .pos-composer textarea {
+  display: block;
   width: 100%;
   margin-top: 4px;
   border-radius: 12px;

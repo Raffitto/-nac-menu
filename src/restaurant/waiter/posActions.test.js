@@ -19,6 +19,7 @@ import {
   restoreWaiterDrafts,
   nextWaiterDraftId,
   readScopedWaiterDraftRecords,
+  reconcileWaiterSendLines,
 } from "./posActions";
 
 const menu = [
@@ -212,7 +213,18 @@ function memory() {
   };
 }
 
-const toastDraft = [{ localId: "draft-1", itemId: "toast", name: "French Toast", quantity: 1, price: 59 }];
+const toastDraft = [{
+  localId: "draft-1",
+  itemId: "toast",
+  name: "French Toast",
+  quantity: 1,
+  price: 59,
+  modifiers: [],
+  droppedModifiers: [],
+  instructions: "",
+  course: "Table",
+  held: false,
+}];
 
 test("unsent drafts stay on their table, branch, and waiter", () => {
   const store = memory();
@@ -353,6 +365,71 @@ test("draft line ids stay unique after restore", () => {
   expect(second).not.toBe(first);
   expect(first.length).toBeLessThanOrEqual(80);
   expect(first).not.toContain("waiter.khobar@nac.test");
+});
+
+test("send reconcile keeps only displayed lines still in storage", () => {
+  const kept = reconcileWaiterSendLines({
+    localLines: [
+      { ...toastDraft[0], localId: "never-sent-fixture" },
+      { ...toastDraft[0], localId: "local-new" },
+    ],
+    storedLines: [],
+    tombstoneIds: ["never-sent-fixture"],
+    storageOk: true,
+    unpersistedIds: ["local-new"],
+  });
+  expect(kept.conflict).toBe(true);
+  expect(kept.lines.map((line) => line.localId)).toEqual(["local-new"]);
+});
+
+test("a stale tab delta cannot resurrect a line another tab removed", () => {
+  const store = memory();
+  const sessions = [{ id: "session-1", tableId: "khobar:12", branchId: "khobar", status: "open" }];
+  const lineA = toastDraft;
+  const lineB = [{ ...toastDraft[0], localId: "draft-2" }];
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": lineA },
+    sessions,
+    baselines: { "session-1": [] },
+  });
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": [] },
+    sessions,
+    baselines: { "session-1": lineA },
+    tombstones: { "session-1": ["draft-1"] },
+  });
+  writeScopedWaiterDrafts(store, {
+    branchId: "khobar",
+    userId: "waiter.khobar@nac.test",
+    drafts: { "session-1": [...lineA, ...lineB] },
+    sessions,
+    baselines: { "session-1": lineA },
+  });
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" })["session-1"]).toEqual(lineB);
+});
+
+test("malformed stored lines are dropped instead of restored", () => {
+  const store = memory();
+  store.setItem("nac-waiter-pos-drafts:v2", JSON.stringify({
+    v: 2,
+    records: [{
+      branchId: "khobar",
+      userId: "waiter.khobar@nac.test",
+      tableId: "khobar:12",
+      sessionId: "session-1",
+      savedAt: Date.now(),
+      lines: [
+        { localId: "bad-1", itemId: "toast", name: { invalid: true }, quantity: 1, price: 59 },
+        { localId: "bad-2", itemId: "toast", name: "French Toast", quantity: 1, price: 59, course: { bad: true }, instructions: { bad: true }, droppedModifiers: "nope" },
+        toastDraft[0],
+      ],
+    }],
+  }));
+  expect(readScopedWaiterDrafts(store, { branchId: "khobar", userId: "waiter.khobar@nac.test" })["session-1"]).toEqual(toastDraft);
 });
 
 test("malformed modifiers are dropped instead of restored as bad values", () => {
