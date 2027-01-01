@@ -7,6 +7,411 @@ import { planDiscount } from "../platformContract";
 
 export const CLOCK_KEY = "nac-waiter-pos-clock:v1";
 export const COURSE_KEY = "nac-waiter-pos-course:v1";
+export const DRAFT_KEY = "nac-waiter-pos-drafts:v1";
+export const DRAFT_SCOPE_KEY = "nac-waiter-pos-drafts:v2";
+
+function draftText(value) {
+  return String(value || "").trim();
+}
+
+const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function readDraftDocument(store) {
+  if (!store || typeof store.getItem !== "function") return { records: [] };
+  try {
+    const parsed = JSON.parse(store.getItem(DRAFT_SCOPE_KEY) || "null");
+    if (parsed && parsed.v === 2 && Array.isArray(parsed.records)) return parsed;
+  } catch {
+    return { records: [] };
+  }
+  return { records: [] };
+}
+
+function boundedString(value, max) {
+  if (typeof value !== "string") return "";
+  return value.trim().slice(0, max);
+}
+
+function finiteNumber(value) {
+  const number = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function usableModifier(modifier) {
+  if (!modifier || typeof modifier !== "object" || Array.isArray(modifier)) return null;
+  const id = boundedString(modifier.id, 80);
+  if (!id) return null;
+  const cleaned = {
+    id,
+    name: boundedString(modifier.name, 120),
+  };
+  const price = finiteNumber(modifier.price);
+  if (price != null) cleaned.price = price;
+  if (typeof modifier.reason === "string") cleaned.reason = boundedString(modifier.reason, 40);
+  if (modifier.required === true) cleaned.required = true;
+  if (typeof modifier.groupId === "string" && boundedString(modifier.groupId, 80)) {
+    cleaned.groupId = boundedString(modifier.groupId, 80);
+  }
+  return cleaned;
+}
+
+function usableModifiers(modifiers) {
+  if (!Array.isArray(modifiers)) return [];
+  return modifiers.map(usableModifier).filter(Boolean);
+}
+
+function usableDraftLine(line) {
+  if (!line || typeof line !== "object" || Array.isArray(line)) return null;
+  if (typeof line.localId !== "string" || typeof line.itemId !== "string" || typeof line.name !== "string") return null;
+  if (line.course != null && typeof line.course !== "string") return null;
+  if (line.instructions != null && typeof line.instructions !== "string") return null;
+  if (line.modifiers != null && !Array.isArray(line.modifiers)) return null;
+  if (line.droppedModifiers != null && !Array.isArray(line.droppedModifiers)) return null;
+  const localId = boundedString(line.localId, 80);
+  const itemId = boundedString(line.itemId, 80);
+  const name = boundedString(line.name, 120);
+  const quantity = Number(line.quantity);
+  const price = finiteNumber(line.price);
+  if (!localId || !itemId || !name || !Number.isInteger(quantity) || quantity < 1 || price == null) return null;
+  const cleaned = {
+    localId,
+    itemId,
+    name,
+    quantity,
+    price,
+    modifiers: usableModifiers(line.modifiers),
+    droppedModifiers: usableModifiers(line.droppedModifiers),
+    instructions: typeof line.instructions === "string" ? line.instructions.slice(0, 140) : "",
+    course: boundedString(line.course, 40) || "Table",
+    held: line.held === true,
+  };
+  if (line.seat === "table" || (Number.isInteger(line.seat) && line.seat > 0)) cleaned.seat = line.seat;
+  if (typeof line.station === "string" && boundedString(line.station, 32)) cleaned.station = boundedString(line.station, 32);
+  if (typeof line.categorySlug === "string" && boundedString(line.categorySlug, 40)) cleaned.categorySlug = boundedString(line.categorySlug, 40);
+  const unitPrice = finiteNumber(line.unitPrice);
+  if (unitPrice != null) cleaned.unitPrice = unitPrice;
+  return cleaned;
+}
+
+function usableDraftLines(lines) {
+  if (!Array.isArray(lines)) return [];
+  return lines.map(usableDraftLine).filter(Boolean);
+}
+
+function freshTombstones(list, now = Date.now()) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((row) => row && typeof row === "object" && boundedString(row.localId, 80) && Number.isFinite(Number(row.savedAt)))
+    .filter((row) => now - Number(row.savedAt) <= DRAFT_MAX_AGE_MS)
+    .map((row) => ({ localId: boundedString(row.localId, 80), savedAt: Number(row.savedAt) }));
+}
+
+function lineSignature(line) {
+  return JSON.stringify(usableDraftLine(line));
+}
+
+function sentClientKeys(state, sessionId) {
+  const keys = new Set();
+  const order = (state?.orders || []).find((row) => row.sessionId === sessionId);
+  (order?.items || []).forEach((item) => {
+    if (typeof item?.clientKey === "string" && item.clientKey) keys.add(item.clientKey);
+    if (typeof item?.id === "string" && item.id.startsWith("sent-")) keys.add(item.id.slice(5));
+  });
+  return keys;
+}
+
+export function mergeWaiterDraftSession({
+  latestLines,
+  latestTombstones,
+  baselineLines,
+  localLines,
+  tombstoneIds,
+  now = Date.now(),
+} = {}) {
+  const baseline = usableDraftLines(baselineLines);
+  const local = usableDraftLines(localLines);
+  const latest = usableDraftLines(latestLines);
+  const baselineById = new Map(baseline.map((line) => [line.localId, line]));
+  const localById = new Map(local.map((line) => [line.localId, line]));
+  const tombstones = new Map();
+  freshTombstones(latestTombstones, now).forEach((row) => tombstones.set(row.localId, row));
+  (Array.isArray(tombstoneIds) ? tombstoneIds : []).forEach((localId) => {
+    const id = boundedString(localId, 80);
+    if (id) tombstones.set(id, { localId: id, savedAt: now });
+  });
+  baseline.forEach((line) => {
+    if (!localById.has(line.localId)) tombstones.set(line.localId, { localId: line.localId, savedAt: now });
+  });
+  const merged = new Map();
+  latest.forEach((line) => {
+    if (!tombstones.has(line.localId)) merged.set(line.localId, line);
+  });
+  local.forEach((line) => {
+    const previous = baselineById.get(line.localId);
+    const changed = !previous || lineSignature(previous) !== lineSignature(line);
+    if (changed && !tombstones.has(line.localId)) merged.set(line.localId, line);
+  });
+  tombstones.forEach((_, localId) => merged.delete(localId));
+  return {
+    lines: [...merged.values()],
+    tombstones: [...tombstones.values()],
+  };
+}
+
+function opaqueScopeId(value) {
+  const text = draftText(value) || "scope";
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function draftRecordFresh(row, now = Date.now()) {
+  const savedAt = Number(row?.savedAt);
+  if (!Number.isFinite(savedAt)) return false;
+  return now - savedAt <= DRAFT_MAX_AGE_MS;
+}
+
+function sameDraftLines(left, right) {
+  return JSON.stringify(usableDraftLines(left)) === JSON.stringify(usableDraftLines(right));
+}
+
+export function nextWaiterDraftId({ branchId, userId, sessionId } = {}) {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    try {
+      return crypto.randomUUID();
+    } catch {
+      // Fall through to the scoped fallback.
+    }
+  }
+  const suffix = `${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+  const prefix = [
+    "draft",
+    opaqueScopeId(branchId || "branch"),
+    opaqueScopeId(userId || "waiter"),
+    opaqueScopeId(sessionId || "session"),
+  ].join(":");
+  const budget = Math.max(8, 80 - suffix.length - 1);
+  return `${prefix.slice(0, budget)}:${suffix}`.slice(0, 80);
+}
+
+export function readWaiterDrafts(store) {
+  if (!store || typeof store.getItem !== "function") return {};
+  try {
+    const parsed = JSON.parse(store.getItem(DRAFT_KEY) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeWaiterDrafts(store, drafts) {
+  if (!store || typeof store.setItem !== "function") return;
+  store.setItem(DRAFT_KEY, JSON.stringify(drafts && typeof drafts === "object" ? drafts : {}));
+}
+
+export function readScopedWaiterDrafts(store, { branchId, userId, now = Date.now() } = {}) {
+  const branch = draftText(branchId);
+  const user = draftText(userId);
+  if (!branch || !user) return {};
+  const drafts = {};
+  readScopedWaiterDraftRecords(store, now).forEach((row) => {
+    if (draftText(row?.branchId) !== branch || draftText(row?.userId) !== user) return;
+    if (!draftText(row?.sessionId) || !Array.isArray(row?.lines)) return;
+    drafts[row.sessionId] = row.lines;
+  });
+  return drafts;
+}
+
+function strictDraftRecords(raw, now = Date.now()) {
+  if (raw == null || raw === "") return [];
+  const parsed = JSON.parse(raw);
+  if (!parsed || parsed.v !== 2 || !Array.isArray(parsed.records)) throw new Error("malformed_drafts");
+  return parsed.records.filter((row) => (
+    draftText(row?.branchId) && draftText(row?.userId) && draftText(row?.tableId) && draftText(row?.sessionId) && Array.isArray(row?.lines) && draftRecordFresh(row, now)
+  )).map((row) => ({
+    ...row,
+    lines: usableDraftLines(row.lines),
+    tombstones: freshTombstones(row.tombstones, now),
+  }));
+}
+
+export function readScopedWaiterDraftSnapshot(store, now = Date.now()) {
+  if (!store || typeof store.getItem !== "function") return { ok: false, records: [] };
+  try {
+    return { ok: true, records: strictDraftRecords(store.getItem(DRAFT_SCOPE_KEY), now) };
+  } catch {
+    return { ok: false, records: [] };
+  }
+}
+
+export function reconcileWaiterSendLines({
+  localLines,
+  storedLines,
+  tombstoneIds,
+  sentKeys,
+  storageOk,
+  unpersistedIds,
+} = {}) {
+  const displayed = usableDraftLines(localLines);
+  const storedById = new Map(usableDraftLines(storedLines).map((line) => [line.localId, line]));
+  const unpersisted = new Set(
+    [...(unpersistedIds instanceof Set ? unpersistedIds : (unpersistedIds || []))]
+      .map((value) => String(value || "").trim())
+      .filter(Boolean),
+  );
+  const blocked = new Set([
+    ...(Array.isArray(tombstoneIds) ? tombstoneIds : []),
+    ...(sentKeys instanceof Set ? [...sentKeys] : (sentKeys || [])),
+  ].map((value) => String(value || "").trim()).filter(Boolean));
+  if (!storageOk) {
+    return { lines: displayed, conflict: true, readError: true };
+  }
+  const kept = [];
+  let conflict = false;
+  displayed.forEach((line) => {
+    if (blocked.has(line.localId)) {
+      conflict = true;
+      return;
+    }
+    if (unpersisted.has(line.localId)) {
+      kept.push(line);
+      return;
+    }
+    const stored = storedById.get(line.localId);
+    if (!stored) {
+      conflict = true;
+      return;
+    }
+    if (lineSignature(stored) !== lineSignature(line)) {
+      conflict = true;
+      kept.push(stored);
+      return;
+    }
+    kept.push(line);
+  });
+  return { lines: kept, conflict, readError: false };
+}
+
+export function acceptedWaiterClientKeys(state, sessionId) {
+  return sentClientKeys(state, sessionId);
+}
+
+export function readScopedWaiterDraftRecords(store, now = Date.now()) {
+  try {
+    const document = readDraftDocument(store);
+    let stamped = false;
+    const records = document.records.map((row) => {
+      if (Number.isFinite(Number(row?.savedAt))) return row;
+      stamped = true;
+      return { ...row, savedAt: now };
+    });
+    if (stamped && store && typeof store.setItem === "function") {
+      store.setItem(DRAFT_SCOPE_KEY, JSON.stringify({ v: 2, records }));
+    }
+    return records.filter((row) => (
+      draftText(row?.branchId) && draftText(row?.userId) && draftText(row?.tableId) && draftText(row?.sessionId) && Array.isArray(row?.lines) && draftRecordFresh(row, now)
+    )).map((row) => ({
+      ...row,
+      lines: usableDraftLines(row.lines),
+      tombstones: freshTombstones(row.tombstones, now),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function writeScopedWaiterDrafts(store, { branchId, userId, drafts, sessions, baselines, tombstones, now = Date.now() } = {}) {
+  if (!store || typeof store.setItem !== "function") return { ok: false, reason: "storage_unavailable" };
+  const branch = draftText(branchId);
+  const user = draftText(userId);
+  if (!branch || !user) return { ok: false, reason: "scope_required" };
+  try {
+    const sessionById = new Map((sessions || []).map((row) => [row.id, row]));
+    const incoming = drafts && typeof drafts === "object" ? drafts : {};
+    const baselineMap = baselines && typeof baselines === "object" ? baselines : null;
+    const tombstoneMap = tombstones && typeof tombstones === "object" ? tombstones : {};
+    const touched = new Set(Object.keys(incoming));
+    if (typeof store.getItem !== "function") return { ok: false, reason: "storage_unavailable" };
+    const existing = strictDraftRecords(store.getItem(DRAFT_SCOPE_KEY), now);
+    const kept = existing.filter((row) => !(
+      draftText(row.branchId) === branch && draftText(row.userId) === user && touched.has(row.sessionId)
+    ));
+    const written = {};
+    Object.entries(incoming).forEach(([sessionId, lines]) => {
+      const session = sessionById.get(sessionId);
+      if (!session || draftText(session.branchId || branch) !== branch || !draftText(session.tableId)) return;
+      const previous = existing.find((row) => (
+        draftText(row.branchId) === branch && draftText(row.userId) === user && row.sessionId === sessionId
+      ));
+      const merged = baselineMap
+        ? mergeWaiterDraftSession({
+          latestLines: previous?.lines || [],
+          latestTombstones: previous?.tombstones || [],
+          baselineLines: baselineMap[sessionId] || [],
+          localLines: lines,
+          tombstoneIds: tombstoneMap[sessionId] || [],
+          now,
+        })
+        : {
+          lines: usableDraftLines(lines).filter((line) => !(previous?.tombstones || []).some((row) => row.localId === line.localId)),
+          tombstones: freshTombstones([
+            ...(previous?.tombstones || []),
+            ...((tombstoneMap[sessionId] || []).map((localId) => ({ localId, savedAt: now }))),
+          ], now),
+        };
+      written[sessionId] = merged.lines;
+      if (!merged.lines.length && !merged.tombstones.length) return;
+      kept.push({
+        branchId: branch,
+        userId: user,
+        tableId: session.tableId,
+        sessionId,
+        lines: merged.lines,
+        tombstones: merged.tombstones,
+        savedAt: previous && sameDraftLines(previous.lines, merged.lines) && Number.isFinite(Number(previous.savedAt))
+          ? Number(previous.savedAt)
+          : now,
+      });
+    });
+    store.setItem(DRAFT_SCOPE_KEY, JSON.stringify({ v: 2, records: kept }));
+    return { ok: true, drafts: written };
+  } catch {
+    return { ok: false, reason: "storage_unavailable" };
+  }
+}
+
+function orderIsLocked(state, session) {
+  if (!session || session.status !== "open") return true;
+  const order = (state.orders || []).find((row) => row.sessionId === session.id);
+  const bills = (state.bills || []).filter((row) => row.sessionId === session.id);
+  if (!order || order.status === "closed" || order.status === "paid") return true;
+  if (!bills.length) return false;
+  return !bills.some((bill) => bill.status !== "paid" && bill.status !== "closed");
+}
+
+export function restoreWaiterDrafts({ state, branchId, userId, records } = {}) {
+  const branch = draftText(branchId);
+  const user = draftText(userId);
+  const restored = {};
+  if (!state || !branch || !user) return restored;
+  (records || []).forEach((row) => {
+    if (draftText(row?.branchId) !== branch || draftText(row?.userId) !== user) return;
+    const tombstoned = new Set(freshTombstones(row?.tombstones).map((item) => item.localId));
+    const sent = sentClientKeys(state, row.sessionId);
+    const lines = usableDraftLines(row?.lines).filter((line) => !tombstoned.has(line.localId) && !sent.has(line.localId));
+    if (!lines.length) return;
+    const session = (state.sessions || []).find((item) => item.id === row.sessionId);
+    if (!session || session.status !== "open") return;
+    if (draftText(session.branchId || state.branchId) !== branch) return;
+    if (draftText(session.tableId) !== draftText(row.tableId)) return;
+    if (orderIsLocked(state, session)) return;
+    restored[session.id] = lines;
+  });
+  return restored;
+}
 
 export const COURSES = Object.freeze(["Table", "Starter", "Main", "Dessert"]);
 
