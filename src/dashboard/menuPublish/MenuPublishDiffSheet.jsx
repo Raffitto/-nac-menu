@@ -7,15 +7,17 @@ export default function MenuPublishDiffSheet({
   open, diff, liveVersion = null, publishing = false, readOnly = false,
   loading = false, error = "", onClose,
   privateDrafts = [], privateAvailable = false, privateLoading = false, privateError = "", privateBusy = false, currentSnapshot = null, onPrivateAction,
+  baselineScope = "", branchLabel = "", onResetBaseline,
 }) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState([]);
+  const [confirmBaseline, setConfirmBaseline] = useState(false);
   const rows = diff?.reviewChanges || diff?.changes || [];
   const summary = useMemo(() => summarizeDiffForPublish(diff), [diff]);
   const visible = rows.filter((row) =>
     [row.title, row.category, ...(row.summaryLines || []), ...(row.fieldChanges || []).map(c => c.field)]
       .join(" ").toLowerCase().includes(query.trim().toLowerCase()));
-  useEffect(() => { setPicked([]); setQuery(""); }, [open, diff]);
+  useEffect(() => { setPicked([]); setQuery(""); setConfirmBaseline(false); }, [open, diff, baselineScope]);
   if (!open) return null;
   const selected = picked.filter(id => rows.some(row => row.id === id));
   return (
@@ -49,6 +51,16 @@ export default function MenuPublishDiffSheet({
           </ul>
           {!visible.length && <p className="mm-publish-diff-empty">No matching tracked differences.</p>}
         </>}
+        {typeof onResetBaseline === "function" && !readOnly && <div className="mm-review-baseline" role="group" aria-label="Start fresh with current menu">
+          <strong>Start fresh</strong>
+          <p>Clear tracked historical differences for {branchLabel || "this branch"} by recording the current menu as the verified review baseline. This does not change the guest menu, restore earlier content, delete audit history, or discard private order drafts.</p>
+          {confirmBaseline && <p role="status">Confirm recording the current guest menu as the new baseline?</p>}
+          <div className="mm-sheet-actions">
+            {confirmBaseline && <button type="button" className="mm-btn mm-btn-secondary" disabled={publishing} onClick={()=>setConfirmBaseline(false)}>Keep history</button>}
+            <button type="button" className="mm-btn mm-btn-secondary" disabled={publishing || privateBusy || loading || Boolean(error) || !diff?.hasChanges}
+              onClick={()=>{if (!confirmBaseline) setConfirmBaseline(true); else {setConfirmBaseline(false);onResetBaseline();}}}>{publishing ? "Verifying baseline…" : confirmBaseline ? "Confirm clear reviewed history" : "Clear reviewed history"}</button>
+          </div>
+        </div>}
         <div className="mm-sheet-actions">
           <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose}>Keep editing</button>
           <button type="button" className="mm-btn mm-btn-primary" data-testid="confirm-publish-changes" disabled title="Selective publication requires verified server-side isolation">{publishing ? "Publishing…" : "Publish historical selection unavailable"}</button>

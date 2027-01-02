@@ -70,11 +70,13 @@ import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout
 import { listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
 import { isStagingCatalogueMode } from "../lib/stagingCatalogueGuard";
 import { setItemAllergens, updateMenuItem } from "../lib/menuApi";
-import { itemPublishBadge } from "../lib/menuPublishDiff";
+import { itemPublishBadge, diffMenuSnapshots } from "../lib/menuPublishDiff";
+import { resetMenuReviewBaseline } from "../lib/menuReviewBaseline";
 import useMenuPublishIntelligence from "./hooks/useMenuPublishIntelligence";
 import usePrivateMenuReorder from "./hooks/usePrivateMenuReorder";
 import { previewPrivateReorderDrafts, verifySelectedReorderSnapshot, REORDER_UNAVAILABLE } from "../lib/menuReorderDrafts";
 import MenuPublishDiffSheet from "./menuPublish/MenuPublishDiffSheet";
+import InlinePrivateMenuOrder from "./menuPublish/InlinePrivateMenuOrder";
 import MenuPublishPreviewPanel from "./menuPublish/MenuPublishPreviewPanel";
 import MenuVersionHistorySheet from "./menuPublish/MenuVersionHistorySheet";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
@@ -493,7 +495,8 @@ export default function MenuManager() {
   const [publishStatus, setPublishStatus] = useState(null);
   const [publishError, setPublishError] = useState("");
   const retryPublish = null;
-  const publishInFlight = false;
+  const [publishInFlight, setPublishInFlight] = useState(false);
+  const baselineLock = useRef(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [editorBaseline, setEditorBaseline] = useState(null);
 
@@ -687,6 +690,34 @@ export default function MenuManager() {
     await Promise.all([refreshPublishIntel(), refreshPrivateReorders()]);
   }, [readOnlyMenu, publishInFlight, refreshPublishIntel, refreshPrivateReorders]);
 
+  // Starting fresh records the existing canonical menu as a verified audit
+  // baseline. It never applies menuItemDrafts, private reorder drafts or restores.
+  const handleResetReviewBaseline = useCallback(async () => {
+    if (readOnlyMenu || baselineLock.current || privateReorderBusy || publishIntel.loading
+        || publishIntel.error || !publishDiff?.hasChanges) return;
+    baselineLock.current = true;
+    setPublishInFlight(true);
+    try {
+      const key = `review-baseline-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`}`;
+      const result = await resetMenuReviewBaseline(menuBranch, key);
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      setPublishStatus(result.status);
+      const refreshed = await refreshPublishIntel();
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      if (!refreshed?.draftSnapshot || !refreshed?.livePublication?.snapshot
+          || diffMenuSnapshots(refreshed.livePublication.snapshot, refreshed.draftSnapshot).hasChanges) {
+        showToast("Baseline receipt verified, but the current review is not confirmed clear. Refresh before retrying.", "error");
+        return;
+      }
+      showToast("Review history cleared against the current menu. Guest records and private order drafts were unchanged.", "success");
+    } catch (error) {
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      showToast(error.message || "Could not verify the new review baseline.", "error");
+      await Promise.all([refreshPublishIntel(), loadPublishStatus()]);
+    } finally { baselineLock.current = false; setPublishInFlight(false); }
+  }, [readOnlyMenu, privateReorderBusy, publishIntel.loading, publishIntel.error, publishDiff?.hasChanges,
+      menuBranch, reorderScopeKey, showToast, refreshPublishIntel, loadPublishStatus]);
+
   // The existing RPC publishes the whole current branch, not selected edits.
   // Keep retries in review and do not send an unsafe whole-branch publication.
   const handleRetryPublish = handleManualPublish;
@@ -812,7 +843,7 @@ export default function MenuManager() {
   }, [menuBranch, liveAvailability, refreshPrivateReorders, reorderScopeKey]);
 
   const handleApplyPrivateOrders = useCallback(async (action, selectedIds) => {
-    if (readOnlyMenu || privateReorderBusy) return;
+    if (readOnlyMenu || privateReorderBusy || baselineLock.current) return;
     try {
       const result = await applyPrivateReorders(action, selectedIds);
       if (!result.scopeStillCurrent || reorderScopeRef.current !== reorderScopeKey) return;
@@ -1735,7 +1766,7 @@ export default function MenuManager() {
   }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
 
   const handleReorderItem = useCallback(async (sectionId, itemId, direction) => {
-    if (readOnlyMenu || privateReorderBusy) return;
+    if (readOnlyMenu || privateReorderBusy || baselineLock.current) return;
     if (!privateReorderAvailable) { showToast(REORDER_UNAVAILABLE, "error"); return; }
     if (searchQuery.trim() || activeFilter !== "all") { showToast("Clear filters before staging a full section order.", "error"); return; }
     const loc = findItemLocation(menuData, itemId);
@@ -3030,6 +3061,7 @@ export default function MenuManager() {
                   >
                   {filteredSections.map((section, sectionIdx) => {
                     const rawSection = menuData.find((s) => s.id === section.id);
+                    const orderDraft = privateOrderDrafts.find(draft => draft.section_id === section.id);
                     const isSectionEmpty = (rawSection?.items || []).length === 0;
                     const sectionItemIds = (section.items || []).map((item) => item.id);
                     return (
@@ -3138,6 +3170,11 @@ export default function MenuManager() {
                       </div>
                       )}
                     >
+                      {!readOnlyMenu && orderDraft && rawSection && (
+                        <InlinePrivateMenuOrder key={orderDraft.id} draft={orderDraft} section={rawSection}
+                          disabled={publishInFlight || privateReorderBusy || privateReorderLoading || !privateReorderAvailable || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                          onAction={handleApplyPrivateOrders}/>
+                      )}
                       <AnimatePresence>
                         {expandedSections[section.id] && (
                           <motion.div
@@ -3331,7 +3368,7 @@ export default function MenuManager() {
                                     <button
                                       className="mm-item-action-btn mm-reorder-fallback"
                                       onClick={(e) => { e.stopPropagation(); handleReorderItem(section.id, item.id, -1); }}
-                                      disabled={itemIdx === 0 || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                                      disabled={publishInFlight || itemIdx === 0 || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
                                       title="Stage private move up"
                                       aria-label={`Move ${item.name_en || "item"} up`}
                                     >
@@ -3340,7 +3377,7 @@ export default function MenuManager() {
                                     <button
                                       className="mm-item-action-btn mm-reorder-fallback"
                                       onClick={(e) => { e.stopPropagation(); handleReorderItem(section.id, item.id, 1); }}
-                                      disabled={itemIdx === section.items.length - 1 || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                                      disabled={publishInFlight || itemIdx === section.items.length - 1 || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
                                       title="Stage private move down"
                                       aria-label={`Move ${item.name_en || "item"} down`}
                                     >
@@ -4169,7 +4206,10 @@ export default function MenuManager() {
         privateAvailable={privateReorderAvailable}
         privateLoading={privateReorderLoading}
         privateError={privateReorderError}
-        privateBusy={privateReorderBusy}
+        privateBusy={privateReorderBusy || publishInFlight}
+        baselineScope={reorderScopeKey}
+        branchLabel={menuBranch}
+        onResetBaseline={handleResetReviewBaseline}
         currentSnapshot={publishIntel.draftSnapshot}
         onPrivateAction={handleApplyPrivateOrders}
       />
