@@ -9,7 +9,6 @@ import {
   Loader2,
 } from "lucide-react";
 import MenuManagerTooltip from "./MenuManagerTooltip";
-import { MENU_TOOLTIPS } from "./menuManagerUx";
 
 function MenuPublishStatusBar({
   state,
@@ -40,7 +39,7 @@ function MenuPublishStatusBar({
         <>
           <CheckCircle2 size={16} className="mm-publish-bar-icon mm-publish-bar-icon--live" aria-hidden="true" />
           <span className="mm-publish-bar-message">
-            Guest menu is up to date
+            Current records match verified version
             {liveVersion != null ? (
               <span className="mm-publish-bar-meta"> · Version {liveVersion} live</span>
             ) : null}
@@ -68,7 +67,7 @@ function MenuPublishStatusBar({
             </span>
           </span>
           {!readOnly ? (
-            <MenuManagerTooltip label={MENU_TOOLTIPS.publish}>
+            <MenuManagerTooltip label="Review current records against the verified version. Selective publishing is not yet available.">
               <button
                 type="button"
                 className="mm-btn mm-btn-primary mm-publish-bar-action"
@@ -112,7 +111,7 @@ function MenuPublishStatusBar({
             Publish failed
             <span className="mm-publish-bar-meta">
               {" "}
-              · Changes are still saved as draft. Guest verified version unchanged.
+              · Review current records; some edits may already be visible to guests.
             </span>
             {friendlyError ? (
               <span className="mm-publish-bar-error" data-testid="publish-friendly-error">
@@ -174,7 +173,7 @@ function MenuPublishStatusBar({
             className="mm-btn mm-btn-secondary mm-publish-bar-action is-quiet"
             disabled
             data-testid="publish-menu-button"
-            aria-label="Publish disabled — no unpublished changes"
+            aria-label="Review disabled — no tracked differences"
           >
             Review
           </button>

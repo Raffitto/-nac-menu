@@ -1542,7 +1542,7 @@ export default function MenuManager() {
       const publishedAt = Date.now();
       await noteDraftChanged();
       setToast({
-        message: `✓ Menu item saved. Publish when ready. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
+        message: `✓ Menu item saved to current records; guests may already see this change. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
         type: "success",
       });
 
@@ -2644,6 +2644,7 @@ export default function MenuManager() {
       style={workspaceStyle}
     >
       <div className="mm-top-shell">
+        <p role="status" className="mm-publish-diff-risk">Current menu edits, including reorder, may already be visible to guests. The tracked differences below are not isolated drafts.</p>
         <details className="mm-publishing" open={!compact || publishBarState === "failed"}>
           <summary>{publishBarState === "live" ? "Publishing" : "Review changes"}{publishDiff?.counts?.total ? " (" + publishDiff.counts.total + ")" : ""}</summary>
         <MenuPublishStatusBar
