@@ -111,3 +111,21 @@ anonymous; authenticated Hettin management remains scoped; and explicit future
 branch activation behaves correctly. Simulated hosted response/render comparison
 is a separate read-only QA step; it must never be described as already applied
 to production.
+
+### Hosted-render simulation — passed, no live change
+
+A separate browser QA pair opened each of the five existing public guest entry
+points twice: current real GET responses, then the same unchanged hosted app
+with only its two junction GET responses locally intercepted and fulfilled from
+the exact proposed public visible projection (819 allergen / 367 add-on rows).
+All five pairs had identical English and Arabic category cards, section
+titles, ordered item names, prices, calories, sold-out/featured flags and
+contextual tabs. Primary item cards remained Evening 31, Drinks 55, Desserts 7,
+Breakfast 24, Daytime 43. The same Truffle Burger detail displayed **no allergen
+chips** in the real current response, and displayed the four existing canonical
+labels Dairy, Eggs, Gluten, Mustard in the simulated response on every entry
+point. The comparison blocked 1,265 non-read HTTP requests and closed WebSocket
+connections; ten junction GET responses were simulated. No production catalogue,
+policy, guest deployment or URL was changed. This demonstrates the intended
+correction to incomplete allergen details without altering current menu card
+content, layout or shared-catalogue routing.
