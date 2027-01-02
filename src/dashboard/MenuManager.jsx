@@ -2643,6 +2643,7 @@ export default function MenuManager() {
           pendingChangeCount={publishDiff?.counts?.total || 0}
           privateDraftCount={privateOrderDrafts.length}
           privateItemEditCount={privateItemEdits.length}
+          privateDraftStatus={readOnlyMenu ? "unavailable" : privateReorderLoading || privateItemEdit.loading ? "loading" : privateReorderAvailable && privateItemEditAvailable ? "ready" : "unavailable"}
         />
 
         {showOnboarding ? (

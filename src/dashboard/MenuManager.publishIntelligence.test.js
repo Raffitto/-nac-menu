@@ -46,7 +46,7 @@ describe("Menu Manager publish intelligence", () => {
   });
 
   test("status bar distinguishes waiting/publish/failed copy", () => {
-    expect(bar).toContain("Changes waiting");
+    expect(bar).toContain("No private changes waiting");
     expect(bar).toContain("Review changes");
     expect(bar).toContain("Publish failed");
     expect(bar).toContain("Current records match verified version");

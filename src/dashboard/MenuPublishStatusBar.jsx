@@ -26,13 +26,19 @@ function MenuPublishStatusBar({
   pendingChangeCount = 0,
   privateDraftCount = 0,
   privateItemEditCount = 0,
+  privateDraftStatus = "ready",
 }) {
-  const publishDisabled = publishing || readOnly || (state === "live" && pendingChangeCount < 1 && privateDraftCount < 1);
-  const quietPublish = state === "live" && pendingChangeCount < 1 && privateDraftCount < 1;
+  const privateTotal = privateDraftCount + privateItemEditCount;
+  const privateHeadline = privateDraftStatus === "loading" ? "Checking private changes…"
+    : privateDraftStatus === "unavailable" ? (privateTotal ? `${privateTotal} known private change${privateTotal === 1 ? "" : "s"} waiting · status incomplete` : "Private change status unavailable")
+    : privateTotal > 0 ? `${privateTotal} private change${privateTotal === 1 ? "" : "s"} waiting` : "No private changes waiting";
+  const publishDisabled = publishing || readOnly || (state === "live" && pendingChangeCount < 1 && privateTotal < 1);
+  const quietPublish = state === "live" && pendingChangeCount < 1 && privateTotal < 1;
+  const visualState = state === "waiting" && privateDraftStatus === "ready" && privateTotal === 0 ? "live" : state;
 
   return (
     <div
-      className={`mm-publish-bar mm-publish-bar--${state}`}
+      className={`mm-publish-bar mm-publish-bar--${visualState}`}
       data-testid="menu-publish-status-bar"
       role="status"
       aria-live="polite"
@@ -41,7 +47,8 @@ function MenuPublishStatusBar({
         <>
           <CheckCircle2 size={16} className="mm-publish-bar-icon mm-publish-bar-icon--live" aria-hidden="true" />
           <span className="mm-publish-bar-message">
-            Current records match verified version
+            {privateHeadline}
+            <span className="mm-publish-bar-meta"> · Current records match verified version</span>
             {liveVersion != null ? (
               <span className="mm-publish-bar-meta"> · Version {liveVersion} live</span>
             ) : null}
@@ -51,27 +58,24 @@ function MenuPublishStatusBar({
                 · {lastPublishedLabel}
               </span>
             ) : null}
-            <span className="mm-publish-bar-meta"> · No tracked differences.</span>
+            
           </span>
         </>
       )}
 
       {state === "waiting" && (
         <>
-          <Circle size={10} className="mm-publish-bar-icon mm-publish-bar-icon--waiting" aria-hidden="true" fill="currentColor" />
+          {visualState === "live" ? <CheckCircle2 size={16} className="mm-publish-bar-icon mm-publish-bar-icon--live" aria-hidden="true"/> : <Circle size={10} className="mm-publish-bar-icon mm-publish-bar-icon--waiting" aria-hidden="true" fill="currentColor" /> }
           <span className="mm-publish-bar-message">
-            Changes waiting
+            {privateHeadline}
             <span className="mm-publish-bar-meta">
-              {" "}
-              · {pendingChangeCount > 0
-                ? `${pendingChangeCount} tracked difference${pendingChangeCount === 1 ? "" : "s"}.`
-                : "No tracked differences."}
               {privateDraftCount > 0 ? ` · ${privateDraftCount} private order draft${privateDraftCount === 1 ? "" : "s"}` : ""}
               {privateItemEditCount > 0 ? ` · ${privateItemEditCount} private item edit${privateItemEditCount === 1 ? "" : "s"}` : ""}
+              {pendingChangeCount > 0 ? " · Audit comparison in Changes" : ""}
             </span>
           </span>
           {!readOnly ? (
-            <MenuManagerTooltip label="Review tracked current records and isolated private order drafts.">
+            <MenuManagerTooltip label="Review private drafts and historical audit separately.">
               <button
                 type="button"
                 className="mm-btn mm-btn-primary mm-publish-bar-action"
@@ -177,7 +181,7 @@ function MenuPublishStatusBar({
             className="mm-btn mm-btn-secondary mm-publish-bar-action is-quiet"
             disabled
             data-testid="publish-menu-button"
-            aria-label="Review disabled — no tracked differences"
+            aria-label="Review disabled — no private drafts or audit differences"
           >
             Review
           </button>
