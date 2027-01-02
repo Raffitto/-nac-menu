@@ -294,7 +294,7 @@ describe("MenuManager UX integration contract", () => {
     expect(componentSource).toContain("Delete menu item?");
     expect(componentSource).toContain("Linked placements will also be removed.");
     expect(componentSource).toContain("✓ Menu item saved to current records");
-    expect(componentSource).toContain("Save draft");
+    expect(componentSource).toContain("Save private edit");
     expect(componentSource).toContain("friendlyPublishErrorMessage");
     expect(componentSource).toContain("beforeunload");
     expect(componentSource).not.toContain("prompt(");

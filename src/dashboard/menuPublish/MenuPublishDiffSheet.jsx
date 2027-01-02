@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { summarizeDiffForPublish } from "../../lib/menuPublishDiff";
 import PrivateMenuOrderDraftPanel from "./PrivateMenuOrderDraftPanel";
+import InlinePrivateItemEdit from "./InlinePrivateItemEdit";
 
 export default function MenuPublishDiffSheet({
   open, diff, liveVersion = null, publishing = false, readOnly = false,
   loading = false, error = "", onClose,
   privateDrafts = [], privateAvailable = false, privateLoading = false, privateError = "", privateBusy = false, currentSnapshot = null, onPrivateAction,
   baselineScope = "", branchLabel = "", onResetBaseline,
+  privateItemEdits = [], privateItemEditAvailable = false, privateItemEditLoading = false, onPrivateItemAction,
 }) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState([]);
@@ -30,6 +32,14 @@ export default function MenuPublishDiffSheet({
           <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose} aria-label="Close"><X size={14}/></button>
         </div>
         <PrivateMenuOrderDraftPanel drafts={privateDrafts} available={privateAvailable} loading={privateLoading} error={privateError} busy={privateBusy} snapshot={currentSnapshot} readOnly={readOnly} onAction={onPrivateAction} />
+        {typeof onPrivateItemAction === "function" && <section className="mm-private-order-drafts" aria-label="Private item edits"><h3>Private item edits</h3>
+          <p>Private content changes appear on each affected menu item until published. Linked placements are applied atomically.</p>
+          {privateItemEditLoading ? <p>Loading private item edits…</p> : !privateItemEditAvailable ? <p>Private content editing is unavailable.</p> : !privateItemEdits.length ? <p>No private item edits.</p> : privateItemEdits.map(draft=>{
+            const item=(currentSnapshot?.menu_items||[]).find(row=>row.id===draft.item_id);
+            return <InlinePrivateItemEdit key={draft.id} draft={draft} item={item||{id:draft.item_id,name_en:draft.changes.name_en||"Item details unavailable"}}
+              disabled={privateBusy||readOnly} allowPublish={Boolean(item)&&!loading&&!error} onAction={onPrivateItemAction}/>;
+          })}
+        </section>}
         <h3>Historical tracked differences</h3>
         <div className="mm-publish-diff-risk" role="status">
           <AlertTriangle size={16} aria-hidden="true"/>

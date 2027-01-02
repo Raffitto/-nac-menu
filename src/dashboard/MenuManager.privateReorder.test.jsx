@@ -7,13 +7,26 @@ let mockDrafts;
 let mockListUnavailable = false;
 let mockBaseline = null;
 let mockBaselineFail = false;
+let mockContentDrafts=[];
+let mockContentUnavailable=false;
 const mockCategories=[{id:"cat",name_en:"Evening",name_ar:"",slug:"evening-menu",branch_id:"khobar",active:true,sort_order:0}];
 const mockSections=[{id:"desserts",name_en:"Desserts",name_ar:"",category_id:"cat",branch_id:"khobar",sort_order:0},{id:"mains",name_en:"Mains",name_ar:"",category_id:"cat",branch_id:"khobar",sort_order:1}];
 const mockCanonicalWrite=jest.fn();
 const mockRbac={profile:{authenticated:true,email:"qa@example.invalid",role:"developer",allBranches:true,permissions:["manage:menu"]},canAccessAllBranches:()=>true};
-const mockItem=(id,name,section,sort_order,active=true)=>({id,name_en:name,name_ar:"",desc_en:"",price:40,calories:100,active,sold_out:false,image:null,section_id:section,category_id:"cat",branch_id:"khobar",sort_order});
+const mockItem=(id,name,section,sort_order,active=true)=>({id,name_en:name,name_ar:"",desc_en:"",desc_ar:"",price:"40",calories:"100",vegetarian:false,vegan:false,featured:false,new_item:false,placement_group_id:null,active,sold_out:false,image:null,section_id:section,category_id:"cat",branch_id:"khobar",sort_order});
 const mockSnapshot=()=>({branch_id:"khobar",categories:mockCategories,sections:mockSections,menu_items:mockRows.map(row=>({...row})),item_addons:[],item_allergens:[]});
 const mockRpcImplementation=async(name,args)=>{
+ if(name==="list_menu_item_edit_drafts") return mockContentUnavailable?{error:{code:"PGRST202"}}:{data:mockContentDrafts,error:null};
+ if(name==="stage_menu_item_edit") {
+   const draft={id:"edit-brownie",branch_id:args.p_branch,item_id:args.p_item_id,placement_ids:Object.keys(args.p_expected_values),changes:args.p_changes,base_values:args.p_expected_values};
+   mockContentDrafts=[...mockContentDrafts.filter(row=>row.id!==args.p_expected_draft_id),draft];return {data:draft,error:null};
+ }
+ if(name==="publish_menu_item_edit_drafts") {
+   const selected=mockContentDrafts.filter(row=>args.p_draft_ids.includes(row.id));
+   for(const draft of selected) mockRows=mockRows.map(row=>draft.placement_ids.includes(row.id)?{...row,...draft.changes}:row);
+   mockContentDrafts=mockContentDrafts.filter(row=>!args.p_draft_ids.includes(row.id));return {data:{ok:true,receipt_id:"content-receipt",branch_id:args.p_branch,draft_ids:args.p_draft_ids},error:null};
+ }
+ if(name==="discard_menu_item_edit_drafts") {mockContentDrafts=mockContentDrafts.filter(row=>!args.p_draft_ids.includes(row.id));return {data:{ok:true,branch_id:args.p_branch,draft_ids:args.p_draft_ids},error:null};}
  if(name==="publish_menu_branch") return {data:{id:"baseline",branch_id:args.p_branch,status:"publishing",snapshot_fingerprint:"new-fingerprint"},error:null};
  if(name==="verify_menu_publication") {
    if (!mockBaselineFail) mockBaseline=mockSnapshot();
@@ -46,9 +59,9 @@ jest.mock("../lib/supabase",()=>({
  supabase:{
   rpc:(...args)=>mockRpc(...args),
   from:(table)=>{
-    const data=table==="sections"?mockSections:table==="menu_items"?[...mockRows].sort((a,b)=>a.sort_order-b.sort_order):[];
-    const builder={select:()=>builder,eq:()=>builder,in:()=>builder,order:()=>builder,abortSignal:()=>builder,
-      update:(...args)=>{mockCanonicalWrite(table,...args);return builder;},
+    let data=table==="sections"?mockSections:table==="menu_items"?[...mockRows].sort((a,b)=>a.sort_order-b.sort_order):[];
+    const builder={select:()=>builder,eq:(field,value)=>{data=data.filter(row=>row[field]===value);return builder;},in:(field,values)=>{data=data.filter(row=>values.includes(row[field]));return builder;},order:()=>builder,abortSignal:()=>builder,
+      maybeSingle:async()=>({data:data[0]||null,error:null}),update:(...args)=>{mockCanonicalWrite(table,...args);return builder;},
       then:(resolve,reject)=>Promise.resolve({data,error:null}).then(resolve,reject)};
     return builder;
   },
@@ -84,7 +97,7 @@ jest.mock("./MenuManagerDnd",()=>({
 beforeEach(()=>{
  mockRows=[mockItem("cookie","Cookie","desserts",1),mockItem("brownie","Brownie","desserts",2),mockItem("hidden","Hidden Dessert","desserts",3,false),mockItem("steak","Steak","mains",1),mockItem("chicken","Chicken","mains",2)];
  mockDrafts=[{id:"other-draft",branch_id:"khobar",section_id:"mains",base_order:["steak","chicken"],desired_order:["chicken","steak"]}];
- window.scrollTo=jest.fn();mockListUnavailable=false;mockBaseline=null;mockBaselineFail=false;mockRpc.mockImplementation(mockRpcImplementation);mockRpc.mockClear();mockCanonicalWrite.mockClear();localStorage.clear();
+ window.scrollTo=jest.fn();mockListUnavailable=false;mockBaseline=null;mockBaselineFail=false;mockContentDrafts=[];mockContentUnavailable=false;mockRpc.mockImplementation(mockRpcImplementation);mockRpc.mockClear();mockCanonicalWrite.mockClear();localStorage.clear();
 });
 test("actual Menu Manager Move Brownie Up stages complete order, then publishes only selected private section",async()=>{
  render(<MenuManager/>);
@@ -106,7 +119,7 @@ test("actual Menu Manager Move Brownie Up stages complete order, then publishes 
  await waitFor(()=>expect(mockRpc).toHaveBeenCalledWith("publish_menu_reorder_drafts",expect.objectContaining({p_branch:"khobar",p_draft_ids:["draft-dessert"]})));
  await waitFor(()=>expect(screen.getByText(/Selected private orders published and verified/)).toBeInTheDocument());
  expect(mockRows.find(row=>row.id==="brownie").sort_order).toBe(0);
- expect(mockRows.find(row=>row.id==="steak")).toMatchObject({price:40,sort_order:1});
+ expect(mockRows.find(row=>row.id==="steak")).toMatchObject({price:"40",sort_order:1});
  expect(mockDrafts.map(row=>row.id)).toEqual(["other-draft"]);
  expect(mockCanonicalWrite).not.toHaveBeenCalled();
 });
@@ -138,7 +151,7 @@ test("inline section action publishes only Brownie order, and discards another d
  fireEvent.click(screen.getByRole("button",{name:"Confirm discard Mains"}));
  await waitFor(()=>expect(mockDrafts).toEqual([]));
  expect(mockRpc).toHaveBeenCalledWith("discard_menu_reorder_drafts",{p_branch:"khobar",p_draft_ids:["other-draft"]});
- expect(mockRows.find(row=>row.id==="steak")).toMatchObject({price:40,sort_order:1});
+ expect(mockRows.find(row=>row.id==="steak")).toMatchObject({price:"40",sort_order:1});
  expect(mockCanonicalWrite).not.toHaveBeenCalled();
 });
 
@@ -173,4 +186,33 @@ test("failed baseline verification does not claim cleared history",async()=>{
  expect(mockBaseline).toBeNull();
  expect(mockDrafts.map(row=>row.id)).toEqual(["other-draft"]);
  expect(mockCanonicalWrite).not.toHaveBeenCalled();
+});
+
+test("existing item content save stages linked fields, then inline publish applies only the selected content draft",async()=>{
+ mockRows=mockRows.map(row=>["brownie","hidden"].includes(row.id)?{...row,placement_group_id:"group"}:row);
+ render(<MenuManager/>);
+ await waitFor(()=>expect(screen.getByRole("button",{name:"Move Brownie up"})).toBeEnabled());
+ fireEvent.click(screen.getByRole("button",{name:"Edit Brownie"}));
+ const save=await screen.findByRole("button",{name:"Save private edit"});
+ await waitFor(()=>expect(save).toBeEnabled());
+ fireEvent.change(screen.getByRole("textbox",{name:"Price"}),{target:{value:"55"}});
+ fireEvent.click(save);
+ await waitFor(()=>expect(mockRpc).toHaveBeenCalledWith("stage_menu_item_edit",{p_branch:"khobar",p_item_id:"brownie",p_changes:{price:"55"},p_expected_values:{brownie:{price:"40"},hidden:{price:"40"}},p_expected_draft_id:null}));
+ expect(mockRows.find(row=>row.id==="brownie").price).toBe("40");
+ expect(mockRows.find(row=>row.id==="hidden").price).toBe("40");
+ const publish=await screen.findByRole("button",{name:"Publish edit for Brownie in Desserts"});
+ await waitFor(()=>expect(publish).toBeEnabled());fireEvent.click(publish);
+ await waitFor(()=>expect(mockRows.find(row=>row.id==="brownie").price).toBe("55"));
+ expect(mockRows.find(row=>row.id==="hidden").price).toBe("55");
+ expect(mockRows.find(row=>row.id==="steak").price).toBe("40");
+ expect(mockDrafts.map(row=>row.id)).toEqual(["other-draft"]);
+ expect(mockRpc).toHaveBeenCalledWith("publish_menu_item_edit_drafts",expect.objectContaining({p_branch:"khobar",p_draft_ids:["edit-brownie"]}));
+ expect(mockCanonicalWrite).not.toHaveBeenCalled();
+});
+test("missing content RPC fails closed and never performs direct item save",async()=>{
+ mockContentUnavailable=true;render(<MenuManager/>);
+ await waitFor(()=>expect(screen.getByRole("button",{name:"Move Brownie up"})).toBeEnabled());
+ fireEvent.click(screen.getByRole("button",{name:"Edit Brownie"}));
+ const save=await screen.findByRole("button",{name:"Save private edit"});
+ expect(save).toBeDisabled();expect(mockCanonicalWrite).not.toHaveBeenCalled();
 });

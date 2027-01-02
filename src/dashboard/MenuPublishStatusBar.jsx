@@ -25,6 +25,7 @@ function MenuPublishStatusBar({
   liveVersion = null,
   pendingChangeCount = 0,
   privateDraftCount = 0,
+  privateItemEditCount = 0,
 }) {
   const publishDisabled = publishing || readOnly || (state === "live" && pendingChangeCount < 1 && privateDraftCount < 1);
   const quietPublish = state === "live" && pendingChangeCount < 1 && privateDraftCount < 1;
@@ -66,6 +67,7 @@ function MenuPublishStatusBar({
                 ? `${pendingChangeCount} tracked difference${pendingChangeCount === 1 ? "" : "s"}.`
                 : "No tracked differences."}
               {privateDraftCount > 0 ? ` · ${privateDraftCount} private order draft${privateDraftCount === 1 ? "" : "s"}` : ""}
+              {privateItemEditCount > 0 ? ` · ${privateItemEditCount} private item edit${privateItemEditCount === 1 ? "" : "s"}` : ""}
             </span>
           </span>
           {!readOnly ? (

@@ -84,13 +84,15 @@ describe("MenuManager production layout and loading contract", () => {
     expect(cssSource).toMatch(/\.mm-placement-picker\s*\{/);
   });
 
-  test("save path preserves placement API and review-only publication guard", () => {
+  test("create is explicit and edits use isolated private content API", () => {
     expect(componentSource).toContain("createMenuItemPlacements({");
     expect(componentSource).toContain("saveMenuItemDraft({");
-    expect(componentSource).toContain("updateMenuItemPlacements({");
+    expect(componentSource).not.toContain("updateMenuItemPlacements({");
+    expect(componentSource).toContain("stagePrivateItemEdit({");
+    expect(componentSource).toContain("unsupportedItemEditorChanges");
     expect(componentSource).not.toContain("publishCurrentMenu(");
     expect(componentSource).toContain("MenuPublishDiffSheet");
-    expect(componentSource).toContain("removePlacementItemIds: removedPlacementIds");
+    expect(componentSource).toContain("Create hidden menu item?");
     expect(componentSource).toContain("extraSectionIds");
   });
 
