@@ -127,6 +127,8 @@ describe("menuPublishDiff", () => {
     const draft = snap([mk("a", 4), mk("b", 3), mk("c", 2), mk("d", 1)], sections, categories);
     const diff = diffMenuSnapshots(live, draft);
     expect(diff.changes.some((c) => c.kind === "reorder_summary")).toBe(true);
+    expect(diff.reviewChanges).toHaveLength(4);
+    expect(diff.reviewChanges.find(row => row.id === "a").summaryLines).toContain("Sort order: 1 → 4");
     expect(JSON.stringify(diff.changes)).not.toMatch(/sort_order 1 → 4/);
   });
 
