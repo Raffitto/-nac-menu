@@ -20,8 +20,10 @@ export function managerTrendRows(series = [], endDate, days) {
   }));
 }
 
+const axisDateFormatter = new Intl.DateTimeFormat("en-GB", {day:"2-digit",month:"short",timeZone:"UTC"});
 function shortDate(date) {
-  return date.slice(5).replace("-", "/");
+  const timestamp = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(timestamp) ? axisDateFormatter.format(new Date(timestamp)) : date;
 }
 
 export default function ManagerSalesTrend({ series, endDate, days }) {

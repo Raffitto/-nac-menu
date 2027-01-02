@@ -41,6 +41,12 @@ import "../styles/executive-commercial-overview.css";
 import "../styles/nac-premium-system.css";
 import "../theme/enterpriseDesignSystem.css";
 
+function formatSnapshotTime(value) {
+  const timestamp = Date.parse(value || "");
+  if (!Number.isFinite(timestamp)) return "";
+  return new Intl.DateTimeFormat("en-GB", {dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Riyadh"}).format(new Date(timestamp)) + " Riyadh";
+}
+
 function statusClass(status) {
   if (status === "live") return "is-live";
   if (status === "lagged") return "is-lagged";
@@ -65,8 +71,10 @@ function DeltaBadge({ value }) {
   );
 }
 
-export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snapshot, onClose, onOpenBomDrawer }) {
+export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snapshot, loading = false, onClose, onOpenBomDrawer }) {
   const [tab, setTab] = useState(initialTab);
+  const sourcesPending = loading || Boolean(snapshot?.pendingSources);
+  const emptyEvidenceLabel = sourcesPending ? "Loading evidence…" : UNAVAILABLE_LABEL;
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -147,7 +155,7 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
 
         <div className="nac-evidence-body">
           {tab === "freshness" ? (
-            <table className="nac-evidence-table">
+            snapshot?.availabilityMatrix?.length ? <table className="nac-evidence-table">
               <thead>
                 <tr>
                   <th>Domain</th>
@@ -177,13 +185,15 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table> : <p className="nac-exec-panel-sub">Source availability: {emptyEvidenceLabel}</p>
           ) : null}
           {tab === "freshness" ? (
             <div className="nac-exec-panel-sub">
               {snapshot?.availabilityMatrix?.find((row) => row.id === "drive_sync")?.status === "live"
                 ? "Google Drive is connected."
-                : <><span>Google Drive: {snapshot?.availabilityMatrix?.find((row) => row.id === "drive_sync")?.status === "stale" ? "Reconnect required." : "Connection status unavailable."}</span> <DriveReconnectButton /></>}
+                : sourcesPending && !snapshot?.availabilityMatrix?.some((row) => row.id === "drive_sync" && row.status === "stale")
+                  ? "Google Drive: Checking connection status…"
+                  : <><span>Google Drive: {snapshot?.availabilityMatrix?.find((row) => row.id === "drive_sync")?.status === "stale" ? "Reconnect required." : "Connection status unavailable."}</span> <DriveReconnectButton /></>}
             </div>
           ) : null}
 
@@ -216,7 +226,7 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                 </tbody>
               </table>
             ) : (
-              <p className="nac-exec-panel-sub">Daily POS orders: {UNAVAILABLE_LABEL}</p>
+              <p className="nac-exec-panel-sub">Daily POS orders: {emptyEvidenceLabel}</p>
             )
           ) : null}
 
@@ -260,7 +270,7 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                 ) : null}
               </>
             ) : (
-              <p className="nac-exec-panel-sub">Cash-Up vs. Foodics reconciliation: {UNAVAILABLE_LABEL}</p>
+              <p className="nac-exec-panel-sub">Cash-Up vs. Foodics reconciliation: {emptyEvidenceLabel}</p>
             )
           ) : null}
 
@@ -287,7 +297,7 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                 </tbody>
               </table>
             ) : (
-              <p className="nac-exec-panel-sub">Menu engineering: {sourcesPending ? "Loading evidence…" : UNAVAILABLE_LABEL}</p>
+              <p className="nac-exec-panel-sub">Menu engineering: {emptyEvidenceLabel}</p>
             )
           ) : null}
 
@@ -316,7 +326,7 @@ export function CommercialEvidenceDrawer({ open, initialTab = "freshness", snaps
                 </tbody>
               </table>
             ) : (
-              <p className="nac-exec-panel-sub">Creator sales: {UNAVAILABLE_LABEL}</p>
+              <p className="nac-exec-panel-sub">Creator sales: {emptyEvidenceLabel}</p>
             )
           ) : null}
         </div>
@@ -352,6 +362,7 @@ export function DataAvailabilityTrigger({ branchId = null }) {
         open={open&&Boolean(permittedBranch)}
         initialTab="freshness"
         snapshot={loading ? null : snapshot}
+        loading={loading}
         onClose={() => setOpen(false)}
       />
     </>
@@ -422,7 +433,15 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
   const snapshots = snapshot?.googleSnapshots;
   const ordersPartial = orders?.windowCoverage?.complete === false;
   const sourcesPending = Boolean(snapshot?.pendingSources);
-  const alertsComplete = snapshot && !snapshot.pendingSources && !snapshot.errors?.length && !error && snapshot.configured !== false;
+  const driveStatus = snapshot?.availabilityMatrix?.find((row) => row.id === "drive_sync")?.status;
+  // An empty alerts array is not a verified zero until all alert-producing
+  // sources are known: complete selected orders, reconciliation and Drive.
+  const alertsComplete = Boolean(snapshot && !sourcesPending && !snapshot.errors?.length && !error
+    && snapshot.configured === true
+    && orders?.status === "live" && orders.windowCoverage?.complete === true
+    && recon?.status === "live" && recon.latestDate
+    && ["live","stale"].includes(driveStatus));
+  const snapshotTime = formatSnapshotTime(snapshot?.fetchedAt);
   const trendSeries = orders?.dailySeries || [];
   const channelMix = useMemo(() => channelMixFromOrders(orders), [orders]);
   const comparison = useMemo(() => periodComparison(orders), [orders]);
@@ -493,7 +512,7 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         </div>
       </header>
 
-      {error ? <p role="alert" className="nac-exec-source-notice">{error}{snapshot?.fetchedAt ? " · Last verified " + new Date(snapshot.fetchedAt).toLocaleString() : ""}</p> : null}
+      {error ? <p role="alert" className="nac-exec-source-notice">{error}{snapshotTime ? " · Last snapshot " + snapshotTime : ""}</p> : null}
       {loading && !snapshot && !error ? (
         <div className="nac-ent-kpi-strip nac-overview-kpis nac-overview-loading" role="status" aria-label="Loading commercial overview">
           {["Net sales · Ex-VAT", "Completed checks", "Average per check · Ex-VAT"].map((label) => (
@@ -572,10 +591,10 @@ export default function ExecutiveCommercialOverview({ branchId = "khobar", enabl
         <button type="button" className="nac-ent-kpi" onClick={() => openEvidence(snapshot?.alerts?.[0]?.id === "stale-recon" ? "reconciliation" : "freshness")}>
           <span className="nac-ent-kpi-label">{alertsComplete ? "Operational alerts" : "Known operational alerts"}</span>
           <span className={"nac-ent-kpi-value" + (!snapshot?.alerts?.length && !alertsComplete ? " is-unavailable" : "")}>
-            {snapshot?.alerts?.length ? String(snapshot.alerts.length) : (alertsComplete ? "0" : sourcesPending ? "Loading" : UNAVAILABLE_LABEL)}
+            {snapshot?.alerts?.length ? String(snapshot.alerts.length) : (alertsComplete ? "0" : sourcesPending ? "Checking" : "No known alerts")}
           </span>
           <span className="nac-ent-kpi-meta">
-            {snapshot?.alerts?.[0]?.label ? snapshot.alerts[0].label + (!alertsComplete ? " · further sources unverified" : "") : (alertsComplete ? "No open alerts" : snapshot?.pendingSources ? "Sources loading" : "Source coverage incomplete")}
+            {snapshot?.alerts?.[0]?.label ? snapshot.alerts[0].label + (!alertsComplete ? " · further sources unverified" : "") : (alertsComplete ? "No open alerts" : snapshot?.pendingSources ? "Sources loading" : "Coverage incomplete")}
           </span>
         </button>
       </div>

@@ -48,7 +48,8 @@ test("manager overview separates covered commercial metrics from source-specific
  expect(operations).toHaveTextContent("0 mapped entries");
  expect(operations).toHaveTextContent("cost not mapped");
  expect(operations).toHaveTextContent("123 reviews");
- expect(operations).toHaveTextContent("No open alerts");
+ expect(operations).toHaveTextContent("No known alerts");
+ expect(operations).toHaveTextContent("Coverage incomplete");
  expect(screen.getByTestId("network-overview-note")).toHaveTextContent("Not a network total");
  fireEvent.click(within(commercial).getAllByRole("button")[0]);
  expect(screen.getByTestId("commercial-evidence-drawer")).toBeInTheDocument();
@@ -99,4 +100,43 @@ test("date chips request and render exactly the same selected business-day windo
  expect(mockCommercialRequest).toMatchObject({branchId:"hettin",days:1});
  expect(chart).toHaveAttribute("data-days","1");
  expect(chart).toHaveAttribute("data-end-date",mockCommercialRequest.endDate);
+});
+
+test.each([
+ ["Menu Engineering","Menu engineering"],["Sales by Creator","Creator sales"],["Daily POS Orders","Daily POS orders"],["Cash-Up vs. Foodics","Cash-Up vs. Foodics reconciliation"]
+])("drawer tab %s renders pending and unavailable empty evidence without crashing",(tab,label)=>{
+ const {rerender}=render(<CommercialEvidenceDrawer open snapshot={{pendingSources:true}}/>);
+ fireEvent.click(screen.getByRole("tab",{name:tab}));
+ expect(screen.getByText(label+": Loading evidence…")).toBeInTheDocument();
+ rerender(<CommercialEvidenceDrawer open snapshot={{pendingSources:false}}/>);
+ expect(screen.getByText(label+": Unavailable")).toBeInTheDocument();
+});
+test("empty freshness drawer differentiates loading from settled missing evidence",()=>{
+ const {rerender}=render(<CommercialEvidenceDrawer open loading snapshot={null}/>);
+ expect(screen.getByText("Source availability: Loading evidence…")).toBeInTheDocument();
+ expect(screen.getByText("Google Drive: Checking connection status…")).toBeInTheDocument();
+ expect(screen.queryByRole("button",{name:"Reconnect Google Drive"})).not.toBeInTheDocument();
+ rerender(<CommercialEvidenceDrawer open snapshot={null}/>);
+ expect(screen.getByText("Source availability: Unavailable")).toBeInTheDocument();
+ expect(screen.getByRole("button",{name:"Reconnect Google Drive"})).toBeInTheDocument();
+});
+
+test("alerts verify zero only when complete orders, dated reconciliation and Drive status are known",()=>{
+ const complete={...snapshot().orders,windowCoverage:{complete:true,available:30,expected:30}};
+ mockCommercial.snapshot=snapshot({orders:complete,reconciliation:{status:"live",latestDate:"2026-12-28"}});
+ const {rerender}=render(<ExecutiveCommercialOverview/>);
+ let watch=screen.getByTestId("overview-operations-strip");
+ expect(watch).toHaveTextContent("No open alerts");
+ expect(within(watch).getByRole("button",{name:/Operational alerts/})).toHaveTextContent("0");
+ mockCommercial.snapshot={...mockCommercial.snapshot,availabilityMatrix:[]};
+ rerender(<ExecutiveCommercialOverview/>);
+ expect(watch).toHaveTextContent("No known alerts");expect(watch).toHaveTextContent("Coverage incomplete");
+ mockCommercial.snapshot=snapshot({orders:complete,reconciliation:{status:"unavailable",latestDate:null}});
+ rerender(<ExecutiveCommercialOverview/>);
+ expect(watch).toHaveTextContent("No known alerts");
+ mockCommercial.snapshot=snapshot({orders:complete,reconciliation:{status:"live",latestDate:"2026-12-28"},fetchedAt:"2027-01-02T13:00:00Z"});
+ mockCommercial.error="Synthetic refresh failed";
+ rerender(<ExecutiveCommercialOverview/>);
+ expect(watch).toHaveTextContent("No known alerts");
+ expect(screen.getByRole("alert")).toHaveTextContent("2 Jan 2027, 16:00 Riyadh");
 });

@@ -13,6 +13,8 @@ test("calendar trend preserves missing dates, true zero and signed values withou
  expect(screen.getByRole("button",{name:"2026-12-25 · 0 SAR"})).not.toHaveClass("is-missing");
  expect(screen.getByRole("button",{name:"2026-12-23 · -12 SAR"})).not.toHaveClass("is-missing");
  expect(screen.getByText(/3\/4 dates with verified net sales/)).toBeInTheDocument();
+ expect(screen.getByText("23 Dec")).toBeInTheDocument();
+ expect(screen.getByText("26 Dec")).toBeInTheDocument();
  fireEvent.change(screen.getByLabelText("Business date"),{target:{value:"2026-12-24"}});
  expect(within(screen.getByText("Ex-VAT net").parentElement).getByText("Unavailable")).toBeInTheDocument();
  fireEvent.change(screen.getByLabelText("Business date"),{target:{value:"2026-12-25"}});
