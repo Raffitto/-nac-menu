@@ -5,6 +5,7 @@ const boolFields = new Set(["vegetarian", "vegan", "featured", "new_item"]);
 const requiredText = new Set(["name_en", "name_ar", "price"]);
 export const ITEM_EDIT_UNAVAILABLE = "Private item editing is unavailable. No menu content was changed.";
 const fields = new Set(ITEM_EDIT_FIELDS);
+export const CONTENT_EDIT_SCOPES = Object.freeze(["placement","linked"]);
 const sameIds = (a,b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && new Set(a).size === a.length && new Set(b).size === b.length && a.every(id=>b.includes(id));
 const object = value => value && typeof value === "object" && !Array.isArray(value);
 const valid = (field, value) => fields.has(field) && (value === null ? !requiredText.has(field) : boolFields.has(field) ? typeof value === "boolean" : typeof value === "string");
@@ -16,8 +17,8 @@ const normalizedForm = (field,value) => boolFields.has(field) ? Boolean(value) :
 export function draftForItem(drafts, itemId) { return drafts.find(draft => draft.placement_ids.includes(itemId)) || null; }
 
 export function normalizeItemEditDraft(row,branch) {
-  if (!row || typeof row.id!=="string" || typeof row.item_id!=="string" || row.branch_id!==branch || !validPatch(row.changes)
-      || !Array.isArray(row.placement_ids) || !row.placement_ids.includes(row.item_id) || !object(row.base_values)
+  if (!row || !CONTENT_EDIT_SCOPES.includes(row.scope) || typeof row.id!=="string" || typeof row.item_id!=="string" || row.branch_id!==branch || !validPatch(row.changes)
+      || !Array.isArray(row.placement_ids) || !row.placement_ids.includes(row.item_id) || (row.scope==="placement" && row.placement_ids.length!==1) || !object(row.base_values)
       || !sameIds(row.placement_ids,Object.keys(row.base_values)) || !Object.values(row.base_values).every(base=>validPatch(base)&&sameIds(Object.keys(base),Object.keys(row.changes))))
     throw new Error("Invalid private item edit draft response. Reload before continuing.");
   return row;
@@ -25,7 +26,7 @@ export function normalizeItemEditDraft(row,branch) {
 
 /** Capture canonical fields, not an editor overlay, at the moment the editor opens. */
 export async function readItemEditBase(branch,itemId,client=supabase) {
-  const select=["id","branch_id","placement_group_id",...ITEM_EDIT_FIELDS].join(",");
+  const select=["id","branch_id","section_id","placement_group_id",...ITEM_EDIT_FIELDS].join(",");
   const first=await client.from("menu_items").select(select).eq("branch_id",branch).eq("id",itemId).maybeSingle();
   if (first.error || first.data?.branch_id!==branch || first.data?.id!==itemId) throw new Error("Current item content could not be verified.");
   let rows=[first.data];
@@ -38,10 +39,13 @@ export async function readItemEditBase(branch,itemId,client=supabase) {
   return rows;
 }
 
-export function prepareItemEdit({ rows, itemId, current, opened, existing }) {
+export function prepareItemEdit({ rows, itemId, current, opened, existing, scope="placement" }) {
+  if (!CONTENT_EDIT_SCOPES.includes(scope)) throw new Error("Choose a valid content edit scope.");
+  if (existing && existing.scope !== scope) throw new Error("Discard the existing edit before changing its scope.");
+  const targetRows = scope === "linked" ? rows : rows.filter(row=>row.id===itemId);
   const canonical=rows.find(row=>row.id===itemId);
   if (!canonical) throw new Error("Current item content could not be verified.");
-  if (existing && (!sameIds(existing.placement_ids,rows.map(row=>row.id)) || !rows.every(row=>Object.entries(existing.base_values[row.id]||{}).every(([field,value])=>equals(row[field],value)))))
+  if (existing && (!sameIds(existing.placement_ids,targetRows.map(row=>row.id)) || !targetRows.every(row=>Object.entries(existing.base_values[row.id]||{}).every(([field,value])=>equals(row[field],value)))))
     throw new Error("This private edit is stale. Discard it or reload before replacing it.");
   const changes={...(existing?.changes||{})};
   for (const field of ITEM_EDIT_FIELDS) {
@@ -50,7 +54,7 @@ export function prepareItemEdit({ rows, itemId, current, opened, existing }) {
     if (next===normalizedForm(field,canonical[field])) delete changes[field];
     else changes[field]=next;
   }
-  const expected=Object.fromEntries(rows.map(row=>[row.id,Object.fromEntries(Object.keys(changes).map(field=>[field,row[field]]))]));
+  const expected=Object.fromEntries(targetRows.map(row=>[row.id,Object.fromEntries(Object.keys(changes).map(field=>[field,row[field]]))]));
   return { changes, expected, unchanged: sameValues(changes,existing?.changes||{}) };
 }
 
@@ -75,10 +79,10 @@ export async function listMenuItemEditDrafts(branch,client=supabase) {
   if (!Array.isArray(data)) throw new Error(ITEM_EDIT_UNAVAILABLE);
   return data.map(row=>normalizeItemEditDraft(row,branch));
 }
-export async function stageMenuItemEdit({branch,itemId,changes,expected,expectedDraftId=null},client=supabase) {
-  if (!validPatch(changes)||!object(expected)||!Object.keys(expected).includes(itemId)) throw new Error("A verified item edit requires changed allowlisted fields and exact linked base values.");
-  const row=normalizeItemEditDraft(await rpc("stage_menu_item_edit",{p_branch:branch,p_item_id:itemId,p_changes:changes,p_expected_values:expected,p_expected_draft_id:expectedDraftId},client),branch);
-  if (!row.placement_ids.includes(itemId)||!sameValues(row.changes,changes)||!sameIds(row.placement_ids,Object.keys(expected)) || !Object.entries(expected).every(([id,base])=>sameValues(base,row.base_values[id]))) throw new Error("Private item edit receipt differs from the staged request. Reload.");
+export async function stageMenuItemEdit({branch,itemId,changes,expected,expectedDraftId=null,scope="placement"},client=supabase) {
+  if (!CONTENT_EDIT_SCOPES.includes(scope)||!validPatch(changes)||!object(expected)||!Object.keys(expected).includes(itemId)||(scope==="placement"&&Object.keys(expected).length!==1)) throw new Error("A verified item edit requires changed allowlisted fields and exact scoped base values.");
+  const row=normalizeItemEditDraft(await rpc("stage_menu_item_edit",{p_branch:branch,p_item_id:itemId,p_changes:changes,p_expected_values:expected,p_expected_draft_id:expectedDraftId,p_scope:scope},client),branch);
+  if (row.scope!==scope||!row.placement_ids.includes(itemId)||!sameValues(row.changes,changes)||!sameIds(row.placement_ids,Object.keys(expected)) || !Object.entries(expected).every(([id,base])=>sameValues(base,row.base_values[id]))) throw new Error("Private item edit receipt differs from the staged request. Reload.");
   return row;
 }
 export async function applyMenuItemEdit(action,branch,draftIds,key,client=supabase) {
@@ -90,5 +94,6 @@ export async function applyMenuItemEdit(action,branch,draftIds,key,client=supaba
   return data;
 }
 export function verifyItemEditRows(rows,draft) {
-  return sameIds(rows.map(row=>row.id),draft.placement_ids) && rows.every(row=>Object.entries(draft.changes).every(([field,value])=>equals(row[field],value)));
+  const targets=draft.scope==="placement"?rows.filter(row=>row.id===draft.item_id):rows;
+  return sameIds(targets.map(row=>row.id),draft.placement_ids) && targets.every(row=>Object.entries(draft.changes).every(([field,value])=>equals(row[field],value)));
 }

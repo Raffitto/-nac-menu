@@ -492,6 +492,7 @@ export default function MenuManager() {
   const privateItemEdit = usePrivateMenuItemEdit({branch:menuBranch, accountScope:reorderScopeKey, enabled:Boolean(rbac.profile?.authenticated && !readOnlyMenu)});
   const {drafts:privateItemEdits,available:privateItemEditAvailable,busy:privateItemEditBusy,refresh:refreshPrivateItemEdits,stage:stagePrivateItemEdit,apply:applyPrivateItemEdit}=privateItemEdit;
   const editorContentBase = useRef(null);
+  const [editorItemScope, setEditorItemScope] = useState("placement");
   const [activeTab, setActiveTab] = useState("menu");
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
@@ -1326,6 +1327,7 @@ export default function MenuManager() {
 
   const openCreateItem = useCallback((sectionId, categoryId = selectedCatId) => {
     editorContentBase.current = null;
+    setEditorItemScope("placement");
     setEditorMode("create");
     setEditingItem({
       ...EMPTY_ITEM,
@@ -1423,6 +1425,7 @@ export default function MenuManager() {
   const openEditItem = useCallback(async (item) => {
     if (readOnlyMenu || item.branch_id!==menuBranch || reorderScopeRef.current!==reorderScopeKey) return;
     editorContentBase.current = null;
+    setEditorItemScope("placement");
     let record = item;
     if (item?.id && supabase && (item.desc_en === undefined || item.desc_ar === undefined)) {
       try {
@@ -1448,6 +1451,7 @@ export default function MenuManager() {
         const draft=draftForItem(privateItemEdits,record.id);
         const original=rows.find(row=>row.id===record.id);
         editorContentBase.current={rows,itemId:record.id,scope:reorderScopeKey,draft};
+        setEditorItemScope(draft?.scope || "placement");
         record={...record,...original,...(draft?.changes||{})};
       } catch(error){if(reorderScopeRef.current!==reorderScopeKey)return;showToast(error.message||ITEM_EDIT_UNAVAILABLE,"error");}
     }
@@ -1528,9 +1532,9 @@ export default function MenuManager() {
       if (unsupportedItemEditorChanges(editorBaseline,current)) {showToast("Only item content is privately staged. Revert image, placement, allergen, add-on and visibility changes before saving; use the separate availability control.","error");return;}
       setSaving(true);
       try {
-        const prepared=prepareItemEdit({rows:base.rows,itemId:editingItemId,current:editingItem,opened:JSON.parse(editorBaseline).editingItem,existing:base.draft});
+        const prepared=prepareItemEdit({rows:base.rows,itemId:editingItemId,current:editingItem,opened:JSON.parse(editorBaseline).editingItem,existing:base.draft,scope:editorItemScope});
         if (!prepared.unchanged) {
-          const result=await stagePrivateItemEdit({itemId:editingItemId,changes:prepared.changes,expected:prepared.expected,expectedDraftId:base.draft?.id||null});
+          const result=await stagePrivateItemEdit({itemId:base.draft?.item_id||editingItemId,changes:prepared.changes,expected:prepared.expected,expectedDraftId:base.draft?.id||null,scope:editorItemScope});
           if(!result.scopeStillCurrent || reorderScopeRef.current!==reorderScopeKey)return;
           showToast(Object.keys(prepared.changes).length?"Private item edit saved. Publish beside the item when ready.":"Private item edit reverted; menu unchanged.");
         }
@@ -1645,7 +1649,7 @@ export default function MenuManager() {
     rbac.profile,
     readOnlyMenu,
     sectionsCatalog,
-    noteDraftChanged, editorBaseline, privateItemEditAvailable, privateItemEditBusy, privateReorderBusy, stagePrivateItemEdit, refreshPrivateItemEdits, reorderScopeKey,
+    noteDraftChanged, editorBaseline, privateItemEditAvailable, privateItemEditBusy, privateReorderBusy, stagePrivateItemEdit, refreshPrivateItemEdits, reorderScopeKey, editorItemScope,
   ]);
 
   const beginAvailabilityOperation=useCallback(()=>{
@@ -3312,7 +3316,7 @@ export default function MenuManager() {
                                     </button>
                                   </div>
                                   {!readOnlyMenu && draftForItem(privateItemEdits,item.id) && <InlinePrivateItemEdit key={draftForItem(privateItemEdits,item.id).id}
-                                    draft={draftForItem(privateItemEdits,item.id)} item={item} sectionName={section.name_en}
+                                    draft={draftForItem(privateItemEdits,item.id)} item={item} sectionName={section.name_en} catalogueSnapshot={publishIntel.draftSnapshot}
                                     disabled={publishInFlight || privateItemEditBusy || privateReorderBusy || !privateItemEditAvailable} onAction={handleApplyPrivateItemEdit}/>}
                                 </ItemFrame>
                                 );
@@ -3750,10 +3754,18 @@ export default function MenuManager() {
                 />
                 </div>
 
-                {editorMode === "edit" && (placementGroupId || extraPlacements.length > 0) && (
-                  <p className="mm-linked-sync-note">
-                    Content edits apply to every linked placement only when this private edit is published. Availability uses its own live control.
-                  </p>
+                {editorMode === "edit" && editorContentBase.current?.rows?.length > 1 && (
+                  <fieldset className="mm-item-edit-scope" data-testid="item-edit-scope">
+                    <legend>Apply content changes to</legend>
+                    <label><input type="radio" name="menu-item-edit-scope" checked={editorItemScope === "placement"} disabled={Boolean(editorContentBase.current.draft)} onChange={()=>setEditorItemScope("placement")}/> This placement only (recommended)</label>
+                    <label><input type="radio" name="menu-item-edit-scope" checked={editorItemScope === "linked"} disabled={Boolean(editorContentBase.current.draft)} onChange={()=>setEditorItemScope("linked")}/> All {editorContentBase.current.rows.length} linked placements</label>
+                    <p>Menu content and prices stay independent by default. Availability and 86 are shared through the separate live controls.</p>
+                    {editorContentBase.current.draft && <p>Existing draft scope is locked. Discard that draft first to change its scope.</p>}
+                    {editorItemScope === "linked" && <div role="status" className="mm-item-edit-scope-warning">
+                      <strong>Only the fields you edit will be copied to every linked placement, replacing different values.</strong>
+                      <ul>{editorContentBase.current.rows.map(row=>{const section=sectionsCatalog.find(sec=>sec.id===row.section_id);return <li key={row.id}>{section ? [section.category_name_en,section.name_en].filter(Boolean).join(" · ") : `Placement ${row.id}`} — {row.name_en}, current price {row.price || "—"}{String(editingItem.price)!==String(editorContentBase.current.rows.find(r=>r.id===editingItemId)?.price) ? ` → ${editingItem.price || "—"}` : ""}</li>;})}</ul>
+                    </div>}
+                  </fieldset>
                 )}
 
                 {/* Toggles */}

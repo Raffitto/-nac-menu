@@ -33,10 +33,10 @@ export default function MenuPublishDiffSheet({
         </div>
         <PrivateMenuOrderDraftPanel drafts={privateDrafts} available={privateAvailable} loading={privateLoading} error={privateError} busy={privateBusy} snapshot={currentSnapshot} readOnly={readOnly} onAction={onPrivateAction} />
         {typeof onPrivateItemAction === "function" && <section className="mm-private-order-drafts" aria-label="Private item edits"><h3>Private item edits</h3>
-          <p>Private content changes appear on each affected menu item until published. Linked placements are applied atomically.</p>
+          <p>Private content changes are placement-specific unless explicitly staged for all linked placements.</p>
           {privateItemEditLoading ? <p>Loading private item edits…</p> : !privateItemEditAvailable ? <p>Private content editing is unavailable.</p> : !privateItemEdits.length ? <p>No private item edits.</p> : privateItemEdits.map(draft=>{
             const item=(currentSnapshot?.menu_items||[]).find(row=>row.id===draft.item_id);
-            return <InlinePrivateItemEdit key={draft.id} draft={draft} item={item||{id:draft.item_id,name_en:draft.changes.name_en||"Item details unavailable"}}
+            return <InlinePrivateItemEdit key={draft.id} draft={draft} item={item||{id:draft.item_id,name_en:draft.changes.name_en||"Item details unavailable"}} catalogueSnapshot={currentSnapshot}
               disabled={privateBusy||readOnly} allowPublish={Boolean(item)&&!loading&&!error} onAction={onPrivateItemAction}/>;
           })}
         </section>}

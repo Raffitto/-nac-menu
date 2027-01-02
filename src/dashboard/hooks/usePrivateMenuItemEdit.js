@@ -21,7 +21,7 @@ export default function usePrivateMenuItemEdit({branch,accountScope,enabled}) {
  useEffect(()=>{refresh();},[refresh]);
  const acquire=useCallback(()=>{if(!enabled||scope.current!==key||current.current.key!==key||!current.current.available)throw new Error(ITEM_EDIT_UNAVAILABLE);if(lock.current)throw new Error("Another private item edit is in progress.");lock.current=true;req.current++;setBusy(true);return current.current;},[enabled,key]);
  const release=useCallback(()=>{lock.current=false;setBusy(false);},[]);
- const stage=useCallback(async({itemId,changes,expected,expectedDraftId})=>{
+ const stage=useCallback(async({itemId,changes,expected,expectedDraftId,scope:editScope="placement"})=>{
    const old=acquire();try {
      const prior=draftForItem(old.drafts,itemId);
      if((prior?.id||null)!==(expectedDraftId||null))throw new Error("Private item edit changed since the editor opened. Reload first.");
@@ -29,7 +29,7 @@ export default function usePrivateMenuItemEdit({branch,accountScope,enabled}) {
        if(prior) {await applyMenuItemEdit("discard",branch,[prior.id],null);commit({...old,drafts:old.drafts.filter(row=>row.id!==prior.id)});}
        return {scopeStillCurrent:scope.current===key};
      }
-     const row=await stageMenuItemEdit({branch,itemId,changes,expected,expectedDraftId});
+     const row=await stageMenuItemEdit({branch,itemId,changes,expected,expectedDraftId,scope:editScope});
      commit({...old,drafts:[...old.drafts.filter(d=>d.id!==prior?.id),row]});
      return {scopeStillCurrent:scope.current===key,draft:row};
    } finally{release();}

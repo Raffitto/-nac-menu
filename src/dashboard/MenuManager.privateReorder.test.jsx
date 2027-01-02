@@ -18,7 +18,7 @@ const mockSnapshot=()=>({branch_id:"khobar",categories:mockCategories,sections:m
 const mockRpcImplementation=async(name,args)=>{
  if(name==="list_menu_item_edit_drafts") return mockContentUnavailable?{error:{code:"PGRST202"}}:{data:mockContentDrafts,error:null};
  if(name==="stage_menu_item_edit") {
-   const draft={id:"edit-brownie",branch_id:args.p_branch,item_id:args.p_item_id,placement_ids:Object.keys(args.p_expected_values),changes:args.p_changes,base_values:args.p_expected_values};
+   const draft={id:"edit-brownie",branch_id:args.p_branch,item_id:args.p_item_id,scope:args.p_scope,placement_ids:Object.keys(args.p_expected_values),changes:args.p_changes,base_values:args.p_expected_values};
    mockContentDrafts=[...mockContentDrafts.filter(row=>row.id!==args.p_expected_draft_id),draft];return {data:draft,error:null};
  }
  if(name==="publish_menu_item_edit_drafts") {
@@ -188,25 +188,46 @@ test("failed baseline verification does not claim cleared history",async()=>{
  expect(mockCanonicalWrite).not.toHaveBeenCalled();
 });
 
-test("existing item content save stages linked fields, then inline publish applies only the selected content draft",async()=>{
- mockRows=mockRows.map(row=>["brownie","hidden"].includes(row.id)?{...row,placement_group_id:"group"}:row);
+test("default content edit preserves intentionally different linked menu prices",async()=>{
+ mockRows=mockRows.map(row=>row.id==="brownie"?{...row,price:"59",placement_group_id:"group"}:row.id==="hidden"?{...row,price:"45",placement_group_id:"group"}:row);
  render(<MenuManager/>);
  await waitFor(()=>expect(screen.getByRole("button",{name:"Move Brownie up"})).toBeEnabled());
  fireEvent.click(screen.getByRole("button",{name:"Edit Brownie"}));
  const save=await screen.findByRole("button",{name:"Save private edit"});
  await waitFor(()=>expect(save).toBeEnabled());
- fireEvent.change(screen.getByRole("textbox",{name:"Price"}),{target:{value:"55"}});
+ expect(screen.getByRole("radio",{name:/This placement only/})).toBeChecked();
+ fireEvent.change(screen.getByRole("textbox",{name:"Price"}),{target:{value:"60"}});
  fireEvent.click(save);
- await waitFor(()=>expect(mockRpc).toHaveBeenCalledWith("stage_menu_item_edit",{p_branch:"khobar",p_item_id:"brownie",p_changes:{price:"55"},p_expected_values:{brownie:{price:"40"},hidden:{price:"40"}},p_expected_draft_id:null}));
- expect(mockRows.find(row=>row.id==="brownie").price).toBe("40");
- expect(mockRows.find(row=>row.id==="hidden").price).toBe("40");
+ await waitFor(()=>expect(mockRpc).toHaveBeenCalledWith("stage_menu_item_edit",{p_branch:"khobar",p_item_id:"brownie",p_changes:{price:"60"},p_expected_values:{brownie:{price:"59"}},p_expected_draft_id:null,p_scope:"placement"}));
+ expect(mockRows.find(row=>row.id==="brownie").price).toBe("59");
+ expect(mockRows.find(row=>row.id==="hidden").price).toBe("45");
  const publish=await screen.findByRole("button",{name:"Publish edit for Brownie in Desserts"});
  await waitFor(()=>expect(publish).toBeEnabled());fireEvent.click(publish);
- await waitFor(()=>expect(mockRows.find(row=>row.id==="brownie").price).toBe("55"));
- expect(mockRows.find(row=>row.id==="hidden").price).toBe("55");
+ await waitFor(()=>expect(mockRows.find(row=>row.id==="brownie").price).toBe("60"));
+ expect(mockRows.find(row=>row.id==="hidden").price).toBe("45");
  expect(mockRows.find(row=>row.id==="steak").price).toBe("40");
  expect(mockDrafts.map(row=>row.id)).toEqual(["other-draft"]);
  expect(mockRpc).toHaveBeenCalledWith("publish_menu_item_edit_drafts",expect.objectContaining({p_branch:"khobar",p_draft_ids:["edit-brownie"]}));
+ expect(mockCanonicalWrite).not.toHaveBeenCalled();
+});
+test("explicit linked opt-in previews both prior values and stages all placements",async()=>{
+ mockRows=mockRows.map(row=>row.id==="brownie"?{...row,price:"59",placement_group_id:"group"}:row.id==="hidden"?{...row,price:"45",placement_group_id:"group"}:row);
+ render(<MenuManager/>);
+ await waitFor(()=>expect(screen.getByRole("button",{name:"Move Brownie up"})).toBeEnabled());
+ fireEvent.click(screen.getByRole("button",{name:"Edit Brownie"}));
+ const save=await screen.findByRole("button",{name:"Save private edit"});
+ await waitFor(()=>expect(save).toBeEnabled());
+ fireEvent.click(screen.getByRole("radio",{name:/All 2 linked placements/}));
+ fireEvent.change(screen.getByRole("textbox",{name:"Price"}),{target:{value:"55"}});
+ expect(screen.getByTestId("item-edit-scope")).toHaveTextContent("current price 59 → 55");
+ expect(screen.getByTestId("item-edit-scope")).toHaveTextContent("current price 45 → 55");
+ fireEvent.click(save);
+ await waitFor(()=>expect(mockRpc).toHaveBeenCalledWith("stage_menu_item_edit",{p_branch:"khobar",p_item_id:"brownie",p_changes:{price:"55"},p_expected_values:{brownie:{price:"59"},hidden:{price:"45"}},p_expected_draft_id:null,p_scope:"linked"}));
+ expect(mockRows.find(row=>row.id==="hidden").price).toBe("45");
+ const publish=await screen.findByRole("button",{name:"Publish linked edit for Brownie in Desserts"});
+ await waitFor(()=>expect(publish).toBeEnabled());fireEvent.click(publish);
+ await waitFor(()=>expect(mockRows.find(row=>row.id==="brownie").price).toBe("55"));
+ expect(mockRows.find(row=>row.id==="hidden").price).toBe("55");
  expect(mockCanonicalWrite).not.toHaveBeenCalled();
 });
 test("missing content RPC fails closed and never performs direct item save",async()=>{
