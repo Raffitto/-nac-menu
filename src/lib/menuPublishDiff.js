@@ -395,6 +395,14 @@ export function diffMenuSnapshots(liveSnapshot, draftSnapshot, options = {}) {
 
   const nonReorder = detailed.filter((e) => e.category !== "reorder");
   const changes = [...nonReorder, ...reorderSummaries];
+  // Expanded record-level view: expose every changed placement, including reorder groups.
+  const reviewChanges = detailed.map(entry => ({ ...entry, summaryLines: [
+    ...(entry.summaryLines || []),
+    ...entry.fieldChanges.map(change => {
+      const label = change.field === 'sort_order' ? 'Sort order' : change.field;
+      return `${label}: ${String(change.from ?? '—')} → ${String(change.to ?? '—')}`;
+    }),
+  ] }));
 
   const counts = {
     total: changes.length,
@@ -420,6 +428,7 @@ export function diffMenuSnapshots(liveSnapshot, draftSnapshot, options = {}) {
   return {
     counts,
     changes,
+    reviewChanges,
     changedItemIds: [...changedItemIds],
     newItemIds: [...newItemIds],
     removedItemIds: [...removedItemIds],

@@ -96,7 +96,7 @@ export default function MenuPublishPreviewPanel({
             onClick={() => onModeChange?.("live")}
             data-testid="preview-mode-live"
           >
-            Live
+            Last verified
           </button>
           <button
             type="button"
@@ -106,7 +106,7 @@ export default function MenuPublishPreviewPanel({
             onClick={() => onModeChange?.("draft")}
             data-testid="preview-mode-draft"
           >
-            Draft
+            Current records
           </button>
         </div>
         <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose} aria-label="Close preview">
@@ -117,9 +117,9 @@ export default function MenuPublishPreviewPanel({
       <p className="mm-publish-preview-caption">
         {mode === "live"
           ? livePublication
-            ? `Last published version ${livePublication.version}`
+            ? `Last verified snapshot ${livePublication.version} (not necessarily current guest menu)`
             : "No verified publication yet"
-          : "Current saved menu (draft / guest tables)"}
+          : "Current guest-table records. Private order drafts are not included."}
       </p>
 
       <div className="mm-publish-preview-toolbar">

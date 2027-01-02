@@ -1,0 +1,54 @@
+import { act, renderHook } from "@testing-library/react";
+import usePrivateMenuReorder from "./usePrivateMenuReorder";
+import { listMenuReorderDrafts, stageMenuReorder, publishMenuReorderDrafts, discardMenuReorderDrafts } from "../../lib/menuReorderDrafts";
+jest.mock("../../lib/menuReorderDrafts",()=>{
+ const actual=jest.requireActual("../../lib/menuReorderDrafts");
+ return {...actual,listMenuReorderDrafts:jest.fn(),stageMenuReorder:jest.fn(),publishMenuReorderDrafts:jest.fn(),discardMenuReorderDrafts:jest.fn()};
+});
+jest.mock("../../lib/supabase",()=>({supabase:null}));
+const cookie={id:"cookie",sort_order:1};const brownie={id:"brownie",sort_order:2};const hidden={id:"hidden",sort_order:3};
+const canonical=[{id:"desserts",items:[cookie,brownie,hidden]}];
+const arranged=[{id:"desserts",items:[brownie,cookie,hidden]}];
+const arranged2=[{id:"desserts",items:[brownie,hidden,cookie]}];
+const draft=(id,order)=>({id,branch_id:"khobar",section_id:"desserts",base_order:["cookie","brownie","hidden"],desired_order:order});
+beforeEach(()=>jest.clearAllMocks());
+test("stage then replace exact optimistic draft; undo to canonical discards only private draft",async()=>{
+ listMenuReorderDrafts.mockResolvedValue([]);
+ stageMenuReorder.mockResolvedValueOnce(draft("a",["brownie","cookie","hidden"])).mockResolvedValueOnce(draft("b",["brownie","hidden","cookie"]));
+ discardMenuReorderDrafts.mockResolvedValue({ok:true});
+ const {result}=renderHook(()=>usePrivateMenuReorder({branch:"khobar",accountScope:"person-a",enabled:true}));
+ await act(async()=>{await result.current.refresh();});
+ await act(async()=>{await result.current.stageTransition(canonical,arranged);});
+ expect(stageMenuReorder).toHaveBeenNthCalledWith(1,{branch:"khobar",sectionId:"desserts",desiredOrder:["brownie","cookie","hidden"],baseOrder:["cookie","brownie","hidden"],expectedDraftId:null});
+ await act(async()=>{await result.current.stageTransition(arranged,arranged2);});
+ expect(stageMenuReorder).toHaveBeenNthCalledWith(2,{branch:"khobar",sectionId:"desserts",desiredOrder:["brownie","hidden","cookie"],baseOrder:["cookie","brownie","hidden"],expectedDraftId:"a"});
+ await act(async()=>{await result.current.stageTransition(arranged2,canonical);});
+ expect(discardMenuReorderDrafts).toHaveBeenCalledWith("khobar",["b"]);
+ expect(result.current.drafts).toEqual([]);
+});
+test("partial publication only applies selected draft; stale or other account state never reused",async()=>{
+ const a=draft("a",["brownie","cookie","hidden"]);const b={...draft("b",["brownie","cookie","hidden"]),section_id:"other"};
+ listMenuReorderDrafts.mockResolvedValueOnce([a,b]).mockResolvedValueOnce([]);
+ publishMenuReorderDrafts.mockResolvedValue({ok:true});
+ const {result,rerender}=renderHook(({accountScope})=>usePrivateMenuReorder({branch:"khobar",accountScope,enabled:true}),{initialProps:{accountScope:"person-a"}});
+ await act(async()=>{await result.current.refresh();});
+ await act(async()=>{await result.current.applySelected("publish",["a"]);});
+ expect(publishMenuReorderDrafts).toHaveBeenCalledWith("khobar",["a"],expect.any(String));
+ expect(result.current.drafts.map(row=>row.id)).toEqual(["b"]);
+ rerender({accountScope:"person-b"});
+ expect(result.current.drafts).toEqual([]);
+ await expect(result.current.applySelected("publish",["b"])).rejects.toThrow(/unavailable/i);
+ await act(async()=>{await result.current.refresh();});
+ expect(result.current.drafts).toEqual([]);
+});
+test("late reply from another branch cannot paint current scope",async()=>{
+ let oldResolve;const old=new Promise(resolve=>{oldResolve=resolve;});
+ listMenuReorderDrafts.mockReturnValueOnce(old).mockResolvedValueOnce([]);
+ const {result,rerender}=renderHook(({branch})=>usePrivateMenuReorder({branch,accountScope:"person",enabled:true}),{initialProps:{branch:"khobar"}});
+ let oldRequest;
+ act(()=>{oldRequest=result.current.refresh();});
+ rerender({branch:"jeddah"});
+ await act(async()=>{await result.current.refresh();});
+ await act(async()=>{oldResolve([draft("old",["brownie","cookie","hidden"])]);await oldRequest;});
+ expect(result.current.drafts).toEqual([]);
+});

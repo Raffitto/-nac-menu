@@ -9,7 +9,6 @@ import {
   Loader2,
 } from "lucide-react";
 import MenuManagerTooltip from "./MenuManagerTooltip";
-import { MENU_TOOLTIPS } from "./menuManagerUx";
 
 function MenuPublishStatusBar({
   state,
@@ -25,9 +24,10 @@ function MenuPublishStatusBar({
   lastPublishedLabel,
   liveVersion = null,
   pendingChangeCount = 0,
+  privateDraftCount = 0,
 }) {
-  const publishDisabled = publishing || readOnly || (state === "live" && pendingChangeCount < 1);
-  const quietPublish = state === "live" && pendingChangeCount < 1;
+  const publishDisabled = publishing || readOnly || (state === "live" && pendingChangeCount < 1 && privateDraftCount < 1);
+  const quietPublish = state === "live" && pendingChangeCount < 1 && privateDraftCount < 1;
 
   return (
     <div
@@ -40,7 +40,7 @@ function MenuPublishStatusBar({
         <>
           <CheckCircle2 size={16} className="mm-publish-bar-icon mm-publish-bar-icon--live" aria-hidden="true" />
           <span className="mm-publish-bar-message">
-            Guest menu is up to date
+            Current records match verified version
             {liveVersion != null ? (
               <span className="mm-publish-bar-meta"> · Version {liveVersion} live</span>
             ) : null}
@@ -50,7 +50,7 @@ function MenuPublishStatusBar({
                 · {lastPublishedLabel}
               </span>
             ) : null}
-            <span className="mm-publish-bar-meta"> · No unpublished guest-facing changes.</span>
+            <span className="mm-publish-bar-meta"> · No tracked differences.</span>
           </span>
         </>
       )}
@@ -63,21 +63,22 @@ function MenuPublishStatusBar({
             <span className="mm-publish-bar-meta">
               {" "}
               · {pendingChangeCount > 0
-                ? `${pendingChangeCount} unpublished guest-facing change${pendingChangeCount === 1 ? "" : "s"}.`
-                : "Unpublished guest-facing changes."}
+                ? `${pendingChangeCount} tracked difference${pendingChangeCount === 1 ? "" : "s"}.`
+                : "No tracked differences."}
+              {privateDraftCount > 0 ? ` · ${privateDraftCount} private order draft${privateDraftCount === 1 ? "" : "s"}` : ""}
             </span>
           </span>
           {!readOnly ? (
-            <MenuManagerTooltip label={MENU_TOOLTIPS.publish}>
+            <MenuManagerTooltip label="Review tracked current records and isolated private order drafts.">
               <button
                 type="button"
                 className="mm-btn mm-btn-primary mm-publish-bar-action"
                 onClick={onPublish}
                 disabled={publishDisabled}
-                aria-label="Publish menu changes to guest menu"
+                aria-label="Review tracked menu changes"
                 data-testid="publish-menu-button"
               >
-                Publish changes
+                Review changes
               </button>
             </MenuManagerTooltip>
           ) : null}
@@ -112,7 +113,7 @@ function MenuPublishStatusBar({
             Publish failed
             <span className="mm-publish-bar-meta">
               {" "}
-              · Changes are still saved as draft. Guest verified version unchanged.
+              · Review current records; some edits may already be visible to guests.
             </span>
             {friendlyError ? (
               <span className="mm-publish-bar-error" data-testid="publish-friendly-error">
@@ -129,7 +130,7 @@ function MenuPublishStatusBar({
               disabled={publishing}
               data-testid="retry-publish-button"
             >
-              Retry
+              Review changes
             </button>
           ) : null}
         </>
@@ -174,9 +175,9 @@ function MenuPublishStatusBar({
             className="mm-btn mm-btn-secondary mm-publish-bar-action is-quiet"
             disabled
             data-testid="publish-menu-button"
-            aria-label="Publish disabled — no unpublished changes"
+            aria-label="Review disabled — no tracked differences"
           >
-            Publish
+            Review
           </button>
         ) : null}
         {liveMenuUrl ? (

@@ -45,12 +45,12 @@ describe("Menu Manager natural interaction system", () => {
     expect(css).toContain(".mm-item-card.is-selected");
   });
 
-  test("interaction actions save draft then use explicit publish confirmation", () => {
+  test("interaction actions retain review and avoid unsafe whole-branch publication", () => {
     expect(manager).toContain("noteDraftChanged");
     expect(manager).toContain("applyBulkVisibility");
     expect(manager).toContain("applyBulkSoldOut");
-    expect(manager).toContain("confirmPublishFromDiff");
-    expect(manager).toContain("publishCurrentMenu");
+    expect(manager).toContain("handleManualPublish");
+    expect(manager).not.toContain("publishCurrentMenu(");
     expect(manager).toContain("pushUndo");
   });
 });

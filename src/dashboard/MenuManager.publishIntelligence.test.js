@@ -17,13 +17,13 @@ describe("Menu Manager publish intelligence", () => {
     expect(manager).not.toContain("draft_publications");
   });
 
-  test("mutations save draft without auto-publish; manual publish opens diff", () => {
+  test("legacy edits open difference review instead of unsafe whole-branch publication", () => {
     expect(manager).toContain("noteDraftChanged");
-    expect(manager).toContain("confirmPublishFromDiff");
+    expect(manager).toContain("handleManualPublish");
     expect(manager).toContain("MenuPublishDiffSheet");
-    expect(manager).toContain('action: "manual_publish"');
+    expect(manager).toContain("const handleRetryPublish = handleManualPublish");
     const autoPublishCalls = (manager.match(/await publishCurrentMenu/g) || []).length;
-    expect(autoPublishCalls).toBe(2); // confirm + retry only
+    expect(autoPublishCalls).toBe(0); // neither confirm nor retry publishes a whole branch
   });
 
   test("changed indicators and preview/version UI are wired", () => {
@@ -31,8 +31,8 @@ describe("Menu Manager publish intelligence", () => {
     expect(manager).toContain("mm-badge-publish");
     expect(manager).toContain("MenuPublishPreviewPanel");
     expect(manager).toContain("MenuVersionHistorySheet");
-    expect(manager).toContain('label: "Preview Live Menu"');
-    expect(manager).toContain('label: "Preview Draft Menu"');
+    expect(manager).toContain('label: "Preview Last Verified Snapshot"');
+    expect(manager).toContain('label: "Preview Current Menu Records"');
     expect(manager).toContain('label: "View Menu Versions"');
   });
 
@@ -47,9 +47,9 @@ describe("Menu Manager publish intelligence", () => {
 
   test("status bar distinguishes waiting/publish/failed copy", () => {
     expect(bar).toContain("Changes waiting");
-    expect(bar).toContain("Publish changes");
+    expect(bar).toContain("Review changes");
     expect(bar).toContain("Publish failed");
-    expect(bar).toContain("Guest menu is up to date");
+    expect(bar).toContain("Current records match verified version");
   });
 
   test("diff engine avoids raw sort_order dumps as primary UX", () => {
