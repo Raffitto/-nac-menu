@@ -748,6 +748,7 @@ export async function getFullMenu(options = {}) {
     const catSections = sectionsByCat[cat.id] || [];
     menuData[cat.slug] = catSections.map((sec) => ({
       title: { en: sec.name_en, ar: sec.name_ar },
+      guestOrderMode: sec.guest_order_mode === "canonical" ? "canonical" : "legacy",
       items: (itemsBySec[sec.id] || []).map((it) => withEggPreparations({
         id: it.id,
         slug: it.slug || "",
@@ -875,6 +876,7 @@ export async function getMenuByCategory(categorySlug) {
 
   const result = sections.map((sec) => ({
     title: { en: sec.name_en, ar: sec.name_ar },
+    guestOrderMode: sec.guest_order_mode === "canonical" ? "canonical" : "legacy",
     items: (itemsBySec[sec.id] || []).map((it) => withEggPreparations({
       id: it.id,
       slug: it.slug || "",
@@ -1027,13 +1029,11 @@ export async function copyItemRelations(sourceItemId, targetItemId) {
   }
 }
 
-export async function fetchPlacementGroupMembers(placementGroupId) {
+export async function fetchPlacementGroupMembers(placementGroupId, branchId = null) {
   if (!placementGroupId) return { data: [], error: null };
-  const { data, error } = await supabase
-    .from("menu_items")
-    .select("id, section_id, placement_group_id, name_en")
-    .eq("placement_group_id", placementGroupId)
-    .order("created_at");
+  let query = supabase.from("menu_items").select("id, section_id, placement_group_id, name_en, branch_id").eq("placement_group_id", placementGroupId);
+  if (branchId) query = query.eq("branch_id", normalizeBranchId(branchId));
+  const { data, error } = await query.order("created_at");
   return { data: data || [], error };
 }
 
@@ -1046,6 +1046,7 @@ export async function resolveLinkedPlacementTargetIds(itemId) {
   if (item.placement_group_id) {
     const { data: members, error: membersErr } = await fetchPlacementGroupMembers(
       item.placement_group_id,
+      item.branch_id,
     );
     if (membersErr) {
       return { ids: [], error: membersErr, placementGroupId: item.placement_group_id };
@@ -1081,13 +1082,12 @@ export async function patchLinkedPlacementMembers(itemId, patch, { primaryId = i
 }
 
 /** All rows in given placement groups (for admin badges). */
-export async function fetchPlacementGroupIndex(groupIds) {
+export async function fetchPlacementGroupIndex(groupIds, branchId = null) {
   const ids = [...new Set((groupIds || []).filter(Boolean))];
   if (!ids.length) return { data: [], error: null };
-  const { data, error } = await supabase
-    .from("menu_items")
-    .select("id, section_id, placement_group_id")
-    .in("placement_group_id", ids);
+  let query = supabase.from("menu_items").select("id, section_id, placement_group_id, branch_id").in("placement_group_id", ids);
+  if (branchId) query = query.eq("branch_id", normalizeBranchId(branchId));
+  const { data, error } = await query;
   return { data: data || [], error };
 }
 

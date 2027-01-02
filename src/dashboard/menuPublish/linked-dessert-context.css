@@ -1,0 +1,5 @@
+.mm-linked-dessert-context { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:9px 12px; border:1px solid var(--mm-border,rgba(255,255,255,.12)); border-radius:12px; margin:0 0 10px; }
+.mm-linked-dessert-context__tabs { display:flex; gap:6px; flex-wrap:wrap; }
+.mm-linked-dessert-context__tabs button { border:1px solid currentColor; border-radius:8px; padding:8px 12px; min-height:44px; color:inherit; background:transparent; cursor:pointer; font-weight:600; }
+.mm-linked-dessert-context__tabs button.is-active { color:#1b2a2e; background:#d4bd92; border-color:#d4bd92; }
+.mm-linked-dessert-context p { font-size:12px; line-height:1.5; margin:0; flex:1 1 220px; color:inherit; }

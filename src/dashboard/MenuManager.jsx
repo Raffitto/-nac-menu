@@ -7,7 +7,6 @@ import React, {
   lazy,
   Suspense,
 } from "react";
-import { beginGuardedAction, endGuardedAction } from "../lib/nacActionGuard";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
@@ -33,22 +32,16 @@ import {
 } from "lucide-react";
 import {
   getCategories,
-  applyMenuItemVisibility,
-
   addExistingItemsToSection,
   fetchBranchMenuItemRows,
   createMenuItemPlacements,
-  updateMenuItemPlacements,
   fetchPlacementGroupMembers,
   fetchPlacementGroupIndex,
   deleteMenuItem,
-  toggleSoldOut,
   assertMenuMutation,
   sanitizeMenuItemPayload,
   fetchMenuItemById,
-  reorderSections,
-  reorderItems,
-  moveMenuItemToSection,
+  fetchCurrentBranchSnapshot,
   createCategory,
   updateCategory,
   deleteCategory,
@@ -63,20 +56,27 @@ import {
   fetchItemAddonIds,
   fetchItemAllergenIds,
   uploadMenuImage,
-  deleteMenuImage,
   duplicateMenuItem,
-  publishAndVerifyMenuBranch,
   getMenuPublishStatus,
   MENU_PUBLISH_STAGES,
 } from "../lib/menuApi";
 import { usesLiveAvailability } from "./menuAvailability";
+import { applyLinkedMenuAvailability, linkedAvailabilityTargets, linkedAvailabilityMessage, LINKED_AVAILABILITY_UNAVAILABLE } from "../lib/menuLinkedAvailability";
+import LinkedDessertContext,{ resolveSharedDesserts } from "./menuPublish/LinkedDessertContext";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
-import { deleteMenuItemDraft, listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
+import { listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
 import { isStagingCatalogueMode } from "../lib/stagingCatalogueGuard";
 import { setItemAllergens, updateMenuItem } from "../lib/menuApi";
-import { itemPublishBadge } from "../lib/menuPublishDiff";
+import { itemPublishBadge, diffMenuSnapshots } from "../lib/menuPublishDiff";
+import { resetMenuReviewBaseline } from "../lib/menuReviewBaseline";
 import useMenuPublishIntelligence from "./hooks/useMenuPublishIntelligence";
+import usePrivateMenuReorder from "./hooks/usePrivateMenuReorder";
+import usePrivateMenuItemEdit from "./hooks/usePrivateMenuItemEdit";
+import { draftForItem, ITEM_EDIT_UNAVAILABLE, prepareItemEdit, readItemEditBase, unsupportedItemEditorChanges, verifyItemEditRows } from "../lib/menuItemEditDrafts";
+import InlinePrivateItemEdit from "./menuPublish/InlinePrivateItemEdit";
+import { previewPrivateReorderDrafts, verifySelectedReorderSnapshot, REORDER_UNAVAILABLE, knownGuestOrderMode, guestDisplayOrder, canonicalOrder, sameOrder } from "../lib/menuReorderDrafts";
 import MenuPublishDiffSheet from "./menuPublish/MenuPublishDiffSheet";
+import InlinePrivateMenuOrder from "./menuPublish/InlinePrivateMenuOrder";
 import MenuPublishPreviewPanel from "./menuPublish/MenuPublishPreviewPanel";
 import MenuVersionHistorySheet from "./menuPublish/MenuVersionHistorySheet";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
@@ -117,8 +117,7 @@ import MenuCommandPalette from "./menuInteraction/MenuCommandPalette";
 import MenuLassoLayer from "./menuInteraction/MenuLassoLayer";
 import MenuMoveToSheet from "./menuInteraction/MenuMoveToSheet";
 import { isApplePlatform, isEditableTarget, isModKey } from "../lib/menuInteraction/platform";
-import { moveSelectedGroup, shouldConfirmBulk } from "../lib/menuInteraction/groupOrdering";
-import { diffBoardPlacements } from "../lib/menuInteraction/boardDiff";
+import { moveSelectedGroup } from "../lib/menuInteraction/groupOrdering";
 import { flattenVisibleItems } from "../lib/menuInteraction/selectionModel";
 import { summarizeSelectionAggregates } from "../lib/menuInteraction/selectionAggregates";
 import {
@@ -143,20 +142,18 @@ import {
 } from "./menuManagerUx";
 import { buildMenuItemCatalogue } from "../lib/menuSectionPlacement";
 import {
-  buildItemOrderUpdates,
-  buildSectionOrderUpdates,
   canMoveItemToSection,
   cloneSections,
   findItemLocation,
   moveItemBetweenSections,
   parseItemDndId,
   parseSectionDndId,
-  reorderSectionsById,
   resolveItemDropTarget,
 } from "../lib/menuManagerOrdering";
 import { useRbac } from "./context/RbacContext";
 import {
   resolveMenuEditorBranch,
+  menuEditorBranchIds,
   canEditMenuEngineering,
   assertMenuBranchAccess,
   canManageGlobalAddOns,
@@ -183,8 +180,20 @@ function newPlacementRowKey(itemId = null) {
   return `placement-${Date.now()}-${placementRowSequence}`;
 }
 
+function resolveLinkedAvailabilityIntent(form, item) {
+  const soldOut = Boolean(form.soldOut) !== Boolean(item.sold_out) ? Boolean(form.soldOut) : null;
+  if (!form.visibilityChanged) return {soldOut};
+  if (form.mode === "restore_linked") return {visibilityAction:"restore_group",soldOut};
+  if (form.mode === "active") return {visibilityAction:"show_placement",soldOut};
+  if (form.mode === "indefinite") return {visibilityAction:"hide_group",soldOut};
+  const hiddenUntil=computeHiddenUntilIso({mode:form.mode,hours:form.hours,dateTimeLocal:form.dateTime});
+  if (!hiddenUntil) throw new Error("Enter a valid future reopen time");
+  return {visibilityAction:"hide_group_until",hiddenUntil,soldOut};
+}
+
 function resolveVisibilityPatch(form) {
   const patch = { sold_out: Boolean(form.soldOut) };
+  if (form.mode === "unchanged") return patch;
   if (form.mode === "active") {
     patch.active = true;
     patch.hidden_until = null;
@@ -208,6 +217,7 @@ function resolveVisibilityPatch(form) {
 
 const MENU_CATALOGUE_SELECT = [
   "id",
+  "branch_id",
   "name_en",
   "name_ar",
   "price",
@@ -335,6 +345,7 @@ function ToggleSwitch({ value, onChange, ariaLabel }) {
 
 function ItemVisibilityModal({
   live,
+  draftMode,
   item,
   form,
   setForm,
@@ -360,34 +371,44 @@ function ItemVisibilityModal({
         <h4>Guest menu visibility</h4>
         <p className="mm-hide-dialog-sub">
           {item?.name_en} — {live
-            ? "This updates availability on the guest menu across linked placements. It does not publish other edits."
-            : "This saves a draft for the selected branch. Guests still see the published item."}
+            ? "Exact linked placements in this branch share 86 and linked hides. Restore only recorded linked hides; independent hidden/staged placements stay hidden. No other edits are published."
+            : draftMode ? "This saves a draft for the selected placement only in staging. Guests are not changed." : "Live linked availability is not enabled in this environment."}
         </p>
+        {!item?.placement_group_id && <p className="mm-hide-dialog-sub">Single placement: matching names do not establish an exact link.</p>}
         <div className="mm-hide-options">
+          <label className={`mm-hide-option ${form.mode === "unchanged" ? "selected" : ""}`}>
+            <input type="radio" name="visMode" checked={form.mode === "unchanged"} onChange={()=>setForm(f=>({...f,mode:"unchanged",visibilityChanged:false}))}/>
+            <span>Keep current visibility ({getItemVisibilityBadge(item).label})</span>
+          </label>
           <label className={`mm-hide-option ${form.mode === "active" ? "selected" : ""}`}>
             <input
               type="radio"
               name="visMode"
               checked={form.mode === "active"}
-              onChange={() => setForm((f) => ({ ...f, mode: "active" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "active", visibilityChanged:true }))}
             />
-            <span>Visible on guest menu</span>
+            <span>Show this placement only</span>
           </label>
+          {live && <label className={`mm-hide-option ${form.mode === "restore_linked" ? "selected" : ""}`}>
+            <input type="radio" name="visMode" checked={form.mode === "restore_linked"}
+              onChange={() => setForm((f)=>({...f,mode:"restore_linked",visibilityChanged:true}))}/>
+            <span>Restore previously linked hides</span>
+          </label>}
           <label className={`mm-hide-option ${form.mode === "indefinite" ? "selected" : ""}`}>
             <input
               type="radio"
               name="visMode"
               checked={form.mode === "indefinite"}
-              onChange={() => setForm((f) => ({ ...f, mode: "indefinite" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "indefinite", visibilityChanged:true }))}
             />
-            <span>Hidden until manually restored</span>
+            <span>{live ? "Hide all exact linked placements until restored" : "Hidden until manually restored"}</span>
           </label>
           <label className={`mm-hide-option ${form.mode === "hours" ? "selected" : ""}`}>
             <input
               type="radio"
               name="visMode"
               checked={form.mode === "hours"}
-              onChange={() => setForm((f) => ({ ...f, mode: "hours" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "hours", visibilityChanged:true }))}
             />
             <span>Hide — reopen automatically after</span>
             <input
@@ -396,7 +417,7 @@ function ItemVisibilityModal({
               min={1}
               max={168}
               value={form.hours}
-              onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))}
+              onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value, visibilityChanged:true }))}
               disabled={form.mode !== "hours"}
             />
             <span>hours</span>
@@ -406,20 +427,20 @@ function ItemVisibilityModal({
               type="radio"
               name="visMode"
               checked={form.mode === "datetime"}
-              onChange={() => setForm((f) => ({ ...f, mode: "datetime" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "datetime", visibilityChanged:true }))}
             />
             <span>Hide until date & time</span>
             <input
               type="datetime-local"
               className="mm-hide-datetime-input"
               value={form.dateTime}
-              onChange={(e) => setForm((f) => ({ ...f, dateTime: e.target.value }))}
+              onChange={(e) => setForm((f) => ({ ...f, dateTime: e.target.value, visibilityChanged:true }))}
               disabled={form.mode !== "datetime"}
             />
           </label>
         </div>
         <div className="mm-visibility-sold-out-row">
-          <span className="mm-toggle-label">Sold out (visible but unavailable)</span>
+          <span className="mm-toggle-label">86 · Sold out (visibility stays unchanged)</span>
           <ToggleSwitch
             value={form.soldOut}
             onChange={(v) => setForm((f) => ({ ...f, soldOut: v }))}
@@ -429,9 +450,9 @@ function ItemVisibilityModal({
           <button className="mm-btn mm-btn-secondary" onClick={onCancel} disabled={loading}>
             Cancel
           </button>
-          <button className="mm-btn mm-btn-primary" onClick={onConfirm} disabled={loading}>
+          <button className="mm-btn mm-btn-primary" onClick={onConfirm} disabled={loading || (!live && !draftMode)}>
             {loading ? <Loader2 size={14} className="mm-spin-icon" /> : null}
-            {live ? "Update live availability" : "Save visibility draft"}
+            {live ? "Update live availability" : draftMode ? "Save visibility draft" : "Unavailable"}
           </button>
         </div>
       </motion.div>
@@ -451,16 +472,32 @@ export default function MenuManager() {
   const readOnlyMenu = !canEditMenuEngineering(rbac.profile);
   const menuBranchOptions = useMemo(
     () =>
-      rbac.canAccessAllBranches()
-        ? branchDisplayOptions("dashboardName")
-        : branchDisplayOptions("dashboardName").filter((o) => o.value === rbac.profile.branchScope),
+      branchDisplayOptions("dashboardName").filter((o) => menuEditorBranchIds(rbac.profile).includes(o.value)),
     [rbac],
   );
   const showMenuBranchSelector = menuBranchOptions.length > 1;
   const [menuBranch, setMenuBranch] = useState(() => resolveMenuEditorBranch(rbac.profile, null));
+  const reorderScopeKey = JSON.stringify([rbac.profile?.email, rbac.profile?.role, rbac.profile?.branchScope, rbac.profile?.allBranches, menuEditorBranchIds(rbac.profile).sort(), [...(rbac.profile?.permissions||[])].sort(), menuBranch]);
+  const reorderScopeRef = useRef(reorderScopeKey);
+  reorderScopeRef.current = reorderScopeKey;
+  const privateReorder = usePrivateMenuReorder({
+    branch: menuBranch, accountScope: reorderScopeKey, enabled: Boolean(rbac.profile?.authenticated && !readOnlyMenu),
+  });
+  const {
+    drafts: privateOrderDrafts, available: privateReorderAvailable, loading: privateReorderLoading,
+    error: privateReorderError, busy: privateReorderBusy, refresh: refreshPrivateReorders,
+    stageTransition: stagePrivateReorder, applySelected: applyPrivateReorders,
+  } = privateReorder;
+
+  const privateItemEdit = usePrivateMenuItemEdit({branch:menuBranch, accountScope:reorderScopeKey, enabled:Boolean(rbac.profile?.authenticated && !readOnlyMenu)});
+  const {drafts:privateItemEdits,available:privateItemEditAvailable,busy:privateItemEditBusy,refresh:refreshPrivateItemEdits,stage:stagePrivateItemEdit,apply:applyPrivateItemEdit}=privateItemEdit;
+  const editorContentBase = useRef(null);
+  const [editorItemScope, setEditorItemScope] = useState("placement");
   const [activeTab, setActiveTab] = useState("menu");
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
+  const selectedCatIdRef=useRef(selectedCatId);selectedCatIdRef.current=selectedCatId;
+  const [dessertHostId,setDessertHostId]=useState(null);
   const [menuData, setMenuData] = useState([]);
   const [addOns, setAddOns] = useState([]);
   const [allergens, setAllergens] = useState([]);
@@ -482,12 +519,14 @@ export default function MenuManager() {
     soldOut: false,
   });
   const [visibilityLoading, setVisibilityLoading] = useState(false);
+  const availabilityOperationRef=useRef(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [publishStage, setPublishStage] = useState(null);
   const [publishStatus, setPublishStatus] = useState(null);
   const [publishError, setPublishError] = useState("");
-  const [retryPublish, setRetryPublish] = useState(null);
+  const retryPublish = null;
   const [publishInFlight, setPublishInFlight] = useState(false);
+  const baselineLock = useRef(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [editorBaseline, setEditorBaseline] = useState(null);
 
@@ -644,79 +683,6 @@ export default function MenuManager() {
     }
   }, [menuBranch]);
 
-  const publishCurrentMenu = useCallback(async (
-    changeSummary,
-    expected = null,
-    key = null,
-    options = {},
-  ) => {
-    const { silentToast = false } = options;
-    if (!beginGuardedAction({ id: "menu-publish", scope: "global", label: "Publishing menu…" })) return null;
-    try {
-    const idempotencyKey =
-      key ||
-      `${menuBranch}:${changeSummary?.action || "publish"}:${
-        window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
-      }`;
-    setPublishError("");
-    setRetryPublish(null);
-    setPublishInFlight(true);
-    if (isStagingCatalogueMode()) {
-      const pending = await listMenuItemDrafts(menuBranch);
-      if (pending.error) throw pending.error;
-      for (const draft of pending.data) {
-        const { placements, ...livePayload } = draft.payload || {};
-        const applied = await updateMenuItem(draft.item_id, livePayload);
-        if (applied.error) throw applied.error;
-        if (placements) {
-          await updateMenuItemPlacements({
-            itemId: draft.item_id,
-            contentPayload: livePayload,
-            primarySectionId: placements.primarySectionId,
-            extraPlacements: placements.extraPlacements || [],
-            removePlacementItemIds: placements.removePlacementItemIds || [],
-            syncLinked: Boolean(placements.syncLinked),
-            placementGroupId: placements.placementGroupId || null,
-            allergenIds: draft.allergen_ids,
-            addonIds: [],
-          });
-        }
-        if (Array.isArray(draft.allergen_ids)) {
-          const allergens = await setItemAllergens(draft.item_id, draft.allergen_ids);
-          if (allergens.error) throw allergens.error;
-        }
-        const cleared = await deleteMenuItemDraft(draft.item_id);
-        if (cleared.error) throw cleared.error;
-      }
-    }
-    const result = await publishAndVerifyMenuBranch({
-      branchId: menuBranch,
-      changeSummary,
-      expected,
-      idempotencyKey,
-      onStage: setPublishStage,
-    });
-    await loadPublishStatus();
-    setPublishInFlight(false);
-    if (result.error) {
-      console.error("[MenuManager] publish failed:", result.error);
-      setPublishError(result.error.message);
-      setRetryPublish({ changeSummary, expected, idempotencyKey });
-      throw result.error;
-    }
-    const publishedAt = Date.now();
-    if (!silentToast) {
-      setToast({
-        message: `✓ Guest menu updated successfully. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
-        type: "success",
-      });
-    }
-    return result.data;
-    } finally {
-      endGuardedAction("menu-publish");
-    }
-  }, [menuBranch, loadPublishStatus]);
-
   const publishIntel = useMenuPublishIntelligence({
     branchId: menuBranch,
     enabled: !loading,
@@ -739,65 +705,52 @@ export default function MenuManager() {
       retryPublish,
       publishInFlight,
     });
-    if (base === "live" && publishDiff?.hasChanges) return "waiting";
+    if (base === "live" && (publishDiff?.hasChanges || privateOrderDrafts.length || privateItemEdits.length)) return "waiting";
     return base;
   }, [
     publishStage,
     publishStatus,
     retryPublish,
     publishInFlight,
-    publishDiff?.hasChanges]);
+    publishDiff?.hasChanges, privateOrderDrafts.length, privateItemEdits.length]);
 
   const handleManualPublish = useCallback(async () => {
     if (readOnlyMenu || publishInFlight) return;
-    await refreshPublishIntel();
     setPublishDiffOpen(true);
-  }, [readOnlyMenu, publishInFlight, refreshPublishIntel]);
+    await Promise.all([refreshPublishIntel(), refreshPrivateReorders(), refreshPrivateItemEdits()]);
+  }, [readOnlyMenu, publishInFlight, refreshPublishIntel, refreshPrivateReorders, refreshPrivateItemEdits]);
 
-  const confirmPublishFromDiff = useCallback(async () => {
-    if (readOnlyMenu || publishInFlight) return;
+  // Starting fresh records the existing canonical menu as a verified audit
+  // baseline. It never applies menuItemDrafts, private reorder drafts or restores.
+  const handleResetReviewBaseline = useCallback(async () => {
+    if (readOnlyMenu || baselineLock.current || privateReorderBusy || privateItemEditBusy || publishIntel.loading
+        || publishIntel.error || !publishDiff?.hasChanges) return;
+    baselineLock.current = true;
+    setPublishInFlight(true);
     try {
-      const summary = {
-        action: "manual_publish",
-        entity_type: "menu",
-        entity_id: menuBranch,
-        changed_fields: {
-          change_count: publishDiff?.counts?.total || 0,
-          categories: publishDiff?.counts || {},
-        },
-      };
-      const data = await publishCurrentMenu(summary);
-      setPublishDiffOpen(false);
-      await refreshPublishIntel();
-      if (data?.version != null) {
-        showToast(`Version ${data.version} published`, "success");
+      const key = `review-baseline-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`}`;
+      const result = await resetMenuReviewBaseline(menuBranch, key);
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      setPublishStatus(result.status);
+      const refreshed = await refreshPublishIntel();
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      if (!refreshed?.draftSnapshot || !refreshed?.livePublication?.snapshot
+          || diffMenuSnapshots(refreshed.livePublication.snapshot, refreshed.draftSnapshot).hasChanges) {
+        showToast("Baseline receipt verified, but the current review is not confirmed clear. Refresh before retrying.", "error");
+        return;
       }
-    } catch {
-      /* friendly error shown in status bar */
-    }
-  }, [readOnlyMenu, publishInFlight, publishCurrentMenu, menuBranch, publishDiff, refreshPublishIntel, showToast]);
+      showToast("Review history cleared against the current menu. Guest records and private order drafts were unchanged.", "success");
+    } catch (error) {
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      showToast(error.message || "Could not verify the new review baseline.", "error");
+      await Promise.all([refreshPublishIntel(), loadPublishStatus()]);
+    } finally { baselineLock.current = false; setPublishInFlight(false); }
+  }, [readOnlyMenu, privateReorderBusy, privateItemEditBusy, publishIntel.loading, publishIntel.error, publishDiff?.hasChanges,
+      menuBranch, reorderScopeKey, showToast, refreshPublishIntel, loadPublishStatus]);
 
-  const handleRetryPublish = useCallback(async () => {
-    if (readOnlyMenu || publishInFlight) return;
-    const pending = retryPublish || {
-      changeSummary: {
-        action: "retry_publish",
-        entity_type: "menu",
-        entity_id: menuBranch,
-      },
-      expected: null,
-      idempotencyKey: null,
-    };
-    try {
-      await publishCurrentMenu(
-        pending.changeSummary,
-        pending.expected,
-        pending.idempotencyKey,
-      );
-    } catch {
-      /* friendly error shown in status bar */
-    }
-  }, [readOnlyMenu, publishInFlight, retryPublish, publishCurrentMenu, menuBranch]);
+  // The existing RPC publishes the whole current branch, not selected edits.
+  // Keep retries in review and do not send an unsafe whole-branch publication.
+  const handleRetryPublish = handleManualPublish;
 
   // ── Data Loading ──
 
@@ -847,12 +800,11 @@ export default function MenuManager() {
     const requestId = ++menuLoadRequestRef.current;
     setItemsLoading(true);
     try {
-      const { data: sections, error: secErr } = await supabase
-        .from("sections")
-        .select("id, name_en, name_ar, category_id, sort_order, branch_id")
-        .eq("category_id", catId)
-        .eq("branch_id", menuBranch)
-        .order("sort_order");
+      const querySections = columns => supabase.from("sections").select(columns).eq("category_id",catId).eq("branch_id",menuBranch).order("sort_order");
+      let {data:sections,error:secErr}=await querySections("id, name_en, name_ar, category_id, sort_order, branch_id, guest_order_mode");
+      // A pre-migration server may still display the catalogue, but must not
+      // expose order mutations until the real marker and RPC are verified.
+      if (secErr && ["42703","PGRST204"].includes(secErr.code)) ({data:sections,error:secErr}=await querySections("id, name_en, name_ar, category_id, sort_order, branch_id"));
       if (secErr) throw secErr;
 
       const secIds = (sections || []).map((s) => s.id);
@@ -863,7 +815,7 @@ export default function MenuManager() {
           .select(MENU_CATALOGUE_SELECT)
           .in("section_id", secIds)
           .eq("branch_id", menuBranch)
-          .order("sort_order");
+          .order("sort_order", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
         if (itemErr) throw itemErr;
         items = itemData || [];
         if (isStagingCatalogueMode()) {
@@ -880,12 +832,15 @@ export default function MenuManager() {
           }
         }
       }
-      if (requestId !== menuLoadRequestRef.current) return;
+      if (requestId !== menuLoadRequestRef.current || reorderScopeRef.current!==reorderScopeKey) return;
 
-      const result = (sections || []).map((sec) => ({
+      const canonicalSections = (sections || []).map((sec) => ({
         ...sec,
         items: items.filter((it) => it.section_id === sec.id),
       }));
+      const privateDrafts = await refreshPrivateReorders();
+      if (requestId !== menuLoadRequestRef.current || reorderScopeRef.current !== reorderScopeKey) return;
+      const result = previewPrivateReorderDrafts(canonicalSections, privateDrafts || []);
       setMenuData(result);
       const sectionState = {};
       result.forEach((s) => { sectionState[s.id] = true; });
@@ -895,7 +850,8 @@ export default function MenuManager() {
       const groupIds = [
         ...new Set(flatItems.map((it) => it.placement_group_id).filter(Boolean))];
       if (groupIds.length > 0) {
-        const { data: groupRows } = await fetchPlacementGroupIndex(groupIds);
+        const { data: groupRows } = await fetchPlacementGroupIndex(groupIds,menuBranch);
+        if(requestId!==menuLoadRequestRef.current || reorderScopeRef.current!==reorderScopeKey)return;
         const catalog = sectionsCatalogRef.current;
         const cats = categoriesRef.current;
         const sectionsById = Object.fromEntries(catalog.map((s) => [s.id, s]));
@@ -914,7 +870,46 @@ export default function MenuManager() {
     } finally {
       if (requestId === menuLoadRequestRef.current) setItemsLoading(false);
     }
-  }, [menuBranch, liveAvailability]);
+  }, [menuBranch, liveAvailability, refreshPrivateReorders, reorderScopeKey]);
+
+  const handleApplyPrivateOrders = useCallback(async (action, selectedIds) => {
+    if (readOnlyMenu || privateReorderBusy || privateItemEditBusy || baselineLock.current) return;
+    try {
+      const result = await applyPrivateReorders(action, selectedIds);
+      if (!result.scopeStillCurrent || reorderScopeRef.current !== reorderScopeKey) return;
+      if (action === "publish") {
+        let verified = false;
+        try {
+          const current = await withDeadline(fetchCurrentBranchSnapshot(menuBranch), 8000, "Verification timed out.");
+          verified = !current.error && verifySelectedReorderSnapshot(current.data, result.chosen);
+        } catch { /* receipt is still valid; do not claim verification */ }
+        if (reorderScopeRef.current !== reorderScopeKey) return;
+        showToast(verified ? "Selected private orders published and verified. Other changes were not published." : "Selected order publication returned a receipt, but verification is unavailable. Reload before retrying.", verified ? "success" : "error");
+      } else {
+        showToast("Selected private order drafts discarded. Guest menu records were not changed.", "success");
+      }
+      await Promise.all([loadMenuForCategory(selectedCatId), refreshPublishIntel(), loadPublishStatus()]);
+    } catch (error) {
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      showToast(error.message || "Private order operation failed. Reload before retrying.", "error");
+      await Promise.all([loadMenuForCategory(selectedCatId), refreshPublishIntel()]);
+    }
+  }, [readOnlyMenu, privateReorderBusy, privateItemEditBusy, applyPrivateReorders, reorderScopeKey, menuBranch, showToast, loadMenuForCategory, selectedCatId, refreshPublishIntel, loadPublishStatus]);
+
+  const handleApplyPrivateItemEdit = useCallback(async(action,id)=>{
+    if(readOnlyMenu || privateItemEditBusy || privateReorderBusy || baselineLock.current) return;
+    try {
+      const result=await applyPrivateItemEdit(action,id);
+      if(!result.scopeStillCurrent || reorderScopeRef.current!==reorderScopeKey)return;
+      if(action==="publish") {
+        let verified=false;
+        try { const rows=await readItemEditBase(menuBranch,result.draft.item_id); verified=verifyItemEditRows(rows,result.draft); } catch { /* receipt exists, current read unavailable */ }
+        if(reorderScopeRef.current!==reorderScopeKey)return;
+        showToast(verified?"Selected item edit published; linked menu rows verified.":"Item edit receipt received; current menu verification unavailable. Reload before retrying.",verified?"success":"error");
+      } else showToast("Private item edit discarded; guest menu unchanged.");
+      await Promise.all([loadMenuForCategory(selectedCatId), refreshPublishIntel(), loadPublishStatus()]);
+    } catch(error){if(reorderScopeRef.current===reorderScopeKey){showToast(error.message||"Private item edit failed.","error");await Promise.all([refreshPrivateItemEdits(),loadMenuForCategory(selectedCatId)]);}}
+  },[readOnlyMenu,privateItemEditBusy,privateReorderBusy,applyPrivateItemEdit,reorderScopeKey,menuBranch,showToast,loadMenuForCategory,selectedCatId,refreshPublishIntel,loadPublishStatus,refreshPrivateItemEdits]);
 
   const loadAddOns = useCallback(async (options = {}) => {
     try {
@@ -938,12 +933,25 @@ export default function MenuManager() {
     }
   }, [showToast]);
 
+  const previousAvailabilityScope=useRef(reorderScopeKey);
+  useEffect(()=>{
+    if(previousAvailabilityScope.current===reorderScopeKey)return;
+    previousAvailabilityScope.current=reorderScopeKey;
+    availabilityOperationRef.current=null;
+    setVisibilityTarget(null);setVisibilityLoading(false);setDessertHostId(null);
+    setMenuData([]);setCategories([]);setSectionsCatalog([]);setSelectedCatId(null);menuLoadRequestRef.current+=1;
+    selectionApi.clear();setTouchSelectMode(false);
+    setEditorOpen(false);setEditorBaseline(null);editorContentBase.current=null;setAddItemModalOpen(false);setConfirm(null);
+    setOrderStatus(null);setContextMenu(null);
+  },[reorderScopeKey]);
+
   useEffect(() => {
     const scoped = resolveMenuEditorBranch(rbac.profile, menuBranch);
-    if (scoped && scoped !== menuBranch) setMenuBranch(scoped);
+    if (scoped !== menuBranch) setMenuBranch(scoped);
   }, [rbac.profile, menuBranch]);
 
   useEffect(() => {
+    if (!menuBranch) { setLoading(false);setError("No authorized menu branch is assigned.");return undefined; }
     if (!isSupabaseConfigured()) {
       setLoading(false);
       setError("Menu Manager is temporarily unavailable. Contact your NAC administrator.");
@@ -1123,13 +1131,15 @@ export default function MenuManager() {
 
   // ── Category CRUD ──
 
-  const handleSelectCategory = useCallback((catId) => {
+  const handleSelectCategory = useCallback((catId,{dessertHostId:contextHost=null}={}) => {
     const applySelection = () => {
       if (catId === selectedCatId) {
         loadMenuForCategory(catId);
       }
+      if(catId!==selectedCatId){setMenuData([]);setVisibilityTarget(null);selectionApi.clear();setTouchSelectMode(false);}
       lastLoadedCatRef.current = null;
       setSelectedCatId(catId);
+      setDessertHostId(contextHost);
       setSearchQuery("");
       setActiveFilter("all");
     };
@@ -1142,7 +1152,7 @@ export default function MenuManager() {
       return;
     }
     applySelection();
-  }, [selectedCatId, loadMenuForCategory, editorOpen, editorDirty, requestLeaveWithUnsavedCheck]);
+  }, [selectedCatId, loadMenuForCategory, editorOpen, editorDirty, requestLeaveWithUnsavedCheck, selectionApi]);
 
   const handleAddCategory = useCallback(() => {
     if (readOnlyMenu) return;
@@ -1174,11 +1184,11 @@ export default function MenuManager() {
       if (catEditMode === "create") {
         assertMenuMutation(await createCategory(payload), "createCategory");
         await noteDraftChanged();
-        showToast(guestMenuSuccessMessage("Category created. Saved. Publish when ready."));
+        showToast(guestMenuSuccessMessage("Category created. Saved to current menu records; guests may already see the change."));
       } else {
         assertMenuMutation(await updateCategory(catEditData.id, catEditData), "updateCategory");
         await noteDraftChanged();
-        showToast(guestMenuSuccessMessage("Category updated. Saved. Publish when ready."));
+        showToast(guestMenuSuccessMessage("Category updated. Saved to current menu records; guests may already see the change."));
       }
       setCatEditMode(null);
       const cats = await loadCategories();
@@ -1201,7 +1211,7 @@ export default function MenuManager() {
         try {
           assertMenuMutation(await deleteCategory(cat.id), "deleteCategory");
           await noteDraftChanged();
-          showToast(guestMenuSuccessMessage("Category removed. Publish when ready."));
+          showToast(guestMenuSuccessMessage("Category removed from current records; guests may already see the change."));
           const cats = await loadCategories();
           if (selectedCatId === cat.id) {
             setSelectedCatId(cats.length > 0 ? cats[0].id : null);
@@ -1216,27 +1226,10 @@ export default function MenuManager() {
     });
   }, [loadCategories, showToast, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
-  const handleReorderCategory = useCallback(async (index, direction) => {
+  const handleReorderCategory = useCallback(() => {
     if (readOnlyMenu) return;
-    const newCats = [...categories];
-    const swapIdx = index + direction;
-    if (swapIdx < 0 || swapIdx >= newCats.length) return;
-    [newCats[index], newCats[swapIdx]] = [newCats[swapIdx], newCats[index]];
-    setCategories(newCats);
-    try {
-      const ordered = newCats.map((c, i) => ({ id: c.id, sort_order: i }));
-      for (const item of ordered) {
-        assertMenuMutation(
-          await updateCategory(item.id, { sort_order: item.sort_order }),
-          "reorderCategory",
-        );
-      }
-      await noteDraftChanged();
-    } catch (e) {
-      showToast("Failed to reorder", "error");
-      loadCategories().catch(() => {});
-    }
-  }, [categories, loadCategories, showToast, noteDraftChanged, readOnlyMenu]);
+    showToast("Category order is not supported by private order drafts yet. No changes made.", "error");
+  }, [showToast, readOnlyMenu]);
 
   // ── Section CRUD ──
 
@@ -1263,7 +1256,7 @@ export default function MenuManager() {
         branch_id: menuBranch,
       }), "createSection");
       await noteDraftChanged();
-      showToast(guestMenuSuccessMessage("Section created. Saved. Publish when ready."));
+      showToast(guestMenuSuccessMessage("Section created. Saved to current menu records; guests may already see the change."));
       setSectionCreateOpen(false);
       setSectionCreateData({ name_en: "", name_ar: "" });
       loadMenuForCategory(selectedCatId);
@@ -1288,7 +1281,7 @@ export default function MenuManager() {
     try {
       assertMenuMutation(await updateSection(sectionId, sectionEditData), "updateSection");
       await noteDraftChanged();
-      showToast(guestMenuSuccessMessage("Section updated. Saved. Publish when ready."));
+      showToast(guestMenuSuccessMessage("Section updated. Saved to current menu records; guests may already see the change."));
       setSectionEditId(null);
       loadMenuForCategory(selectedCatId);
     } catch (e) {
@@ -1306,7 +1299,7 @@ export default function MenuManager() {
         try {
           assertMenuMutation(await deleteSection(section.id), "deleteSection");
           await noteDraftChanged();
-          showToast(guestMenuSuccessMessage("Section removed. Publish when ready."));
+          showToast(guestMenuSuccessMessage("Section removed from current records; guests may already see the change."));
           loadMenuForCategory(selectedCatId);
         } catch (e) {
           showToast(friendlyActionErrorMessage(e, "Could not delete section. Please try again."), "error");
@@ -1318,29 +1311,10 @@ export default function MenuManager() {
     });
   }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
-  const handleReorderSection = useCallback(async (sectionId, direction) => {
+  const handleReorderSection = useCallback(() => {
     if (readOnlyMenu) return;
-    const index = menuData.findIndex((section) => section.id === sectionId);
-    if (index < 0) return;
-    const swapIdx = index + direction;
-    if (swapIdx < 0 || swapIdx >= menuData.length) return;
-    const snapshot = cloneSections(menuData);
-    const newSections = cloneSections(menuData);
-    [newSections[index], newSections[swapIdx]] = [newSections[swapIdx], newSections[index]];
-    setMenuData(newSections);
-    setOrderStatus("saving");
-    try {
-      const ordered = buildSectionOrderUpdates(newSections);
-      assertMenuMutation(await reorderSections(ordered), "reorderSections");
-      await noteDraftChanged();
-      setOrderStatus("saved");
-      window.setTimeout(() => setOrderStatus(null), 1400);
-    } catch (e) {
-      setMenuData(snapshot);
-      setOrderStatus(null);
-      showToast("Failed to reorder sections", "error");
-    }
-  }, [menuData, showToast, noteDraftChanged, readOnlyMenu]);
+    showToast("Section order is not supported by private order drafts yet. No changes made.", "error");
+  }, [showToast, readOnlyMenu]);
 
   // ── Item CRUD ──
 
@@ -1351,9 +1325,12 @@ export default function MenuManager() {
   }, []);
 
   const openCreateItem = useCallback((sectionId, categoryId = selectedCatId) => {
+    editorContentBase.current = null;
+    setEditorItemScope("placement");
     setEditorMode("create");
     setEditingItem({
       ...EMPTY_ITEM,
+      active: false,
       category_id: categoryId || "",
       section_id: sectionId || "",
     });
@@ -1400,7 +1377,8 @@ export default function MenuManager() {
   }, [categories, menuBranch, rbac.profile, sectionsCatalog, showToast]);
 
   const handleConfirmAddExistingItems = useCallback(async (selectedEntries) => {
-    if (!addItemTarget?.sectionId || !selectedEntries.length) return;
+    if (!addItemTarget?.sectionId || !selectedEntries.length || readOnlyMenu) return;
+    if (!window.confirm(`Add ${selectedEntries.length} existing item(s) to current menu records? Active items may immediately appear to guests.`)) return;
     setAddItemSaving(true);
     setPublishStage(MENU_PUBLISH_STAGES.SAVING);
     try {
@@ -1421,8 +1399,8 @@ export default function MenuManager() {
       showToast(allInactive
         ? `${added.length > 1 ? `${added.length} inactive items` : added[0].name_en} added to ${addItemTarget.sectionName}. They remain hidden until activated.`
         : added.length > 1
-          ? guestMenuSuccessMessage(`${added.length} items added to ${addItemTarget.sectionName}. Saved. Publish when ready.`)
-          : guestMenuSuccessMessage(`${added[0].name_en} added to ${addItemTarget.sectionName}. Saved. Publish when ready.`));
+          ? guestMenuSuccessMessage(`${added.length} items added to ${addItemTarget.sectionName}. Saved to current menu records; guests may already see the change.`)
+          : guestMenuSuccessMessage(`${added[0].name_en} added to ${addItemTarget.sectionName}. Saved to current menu records; guests may already see the change.`));
       setAddItemModalOpen(false);
       setAddItemTarget(null);
       setBranchCatalogue([]);
@@ -1441,10 +1419,13 @@ export default function MenuManager() {
 
     rbac.profile,
     selectedCatId,
-    showToast,  noteDraftChanged]);
+    showToast, readOnlyMenu, noteDraftChanged]);
 
   const openEditItem = useCallback(async (item) => {
     if (readOnlyMenu) return;
+    if (item.branch_id!==menuBranch || reorderScopeRef.current!==reorderScopeKey) return;
+    editorContentBase.current = null;
+    setEditorItemScope("placement");
     let record = item;
     if (item?.id && supabase && (item.desc_en === undefined || item.desc_ar === undefined)) {
       try {
@@ -1459,12 +1440,20 @@ export default function MenuManager() {
         record = item;
       }
     }
+    if(reorderScopeRef.current!==reorderScopeKey)return;
     const secRow = sectionsCatalog.find((s) => s.id === record.section_id);
     const categoryId = secRow?.category_id || record.category_id || selectedCatId || "";
 
-    if (isStagingCatalogueMode()) {
-      const draftRead = await readMenuItemDraft(record.id);
-      if (draftRead.data) record = overlayMenuDraft(record, draftRead.data);
+    if (privateItemEditAvailable) {
+      try {
+        const rows=await readItemEditBase(menuBranch,record.id);
+        if(reorderScopeRef.current!==reorderScopeKey)return;
+        const draft=draftForItem(privateItemEdits,record.id);
+        const original=rows.find(row=>row.id===record.id);
+        editorContentBase.current={rows,itemId:record.id,scope:reorderScopeKey,draft};
+        setEditorItemScope(draft?.scope || "placement");
+        record={...record,...original,...(draft?.changes||{})};
+      } catch(error){if(reorderScopeRef.current!==reorderScopeKey)return;showToast(error.message||ITEM_EDIT_UNAVAILABLE,"error");}
     }
     setEditorMode("edit");
     setEditingItem({
@@ -1497,6 +1486,7 @@ export default function MenuManager() {
       linkedAddonIds = (record.add_ons || []).map((a) => a.id || a);
       linkedAllergenIds = (record.allergens || []).map((a) => a.id || a);
     }
+    if(reorderScopeRef.current!==reorderScopeKey)return;
     setItemAllergenIds(Array.isArray(record.draftAllergenIds) ? record.draftAllergenIds : linkedAllergenIds);
     setItemAddOnIds(linkedAddonIds);
     setImageFile(null);
@@ -1507,7 +1497,8 @@ export default function MenuManager() {
     setPlacementGroupId(groupId);
 
     if (groupId) {
-      const { data: members } = await fetchPlacementGroupMembers(groupId);
+      const { data: members } = await fetchPlacementGroupMembers(groupId,menuBranch);
+      if(reorderScopeRef.current!==reorderScopeKey)return;
       const extras = hydratePlacementCategoryIds(
         buildExtraPlacementsFromMembers(
           members,
@@ -1523,15 +1514,38 @@ export default function MenuManager() {
     }
 
     setEditorOpen(true);
-  }, [selectedCatId, sectionsCatalog, menuBranch, readOnlyMenu]);
+  }, [selectedCatId, sectionsCatalog, menuBranch, readOnlyMenu, privateItemEditAvailable, privateItemEdits, reorderScopeKey, showToast]);
 
-  const handleSaveItem = useCallback(async () => {
+  const handleSaveItem = useCallback(async (confirmedLiveCreate = false) => {
     if (readOnlyMenu) {
       showToast("Read-only menu access", "error");
       return;
     }
     if (!editingItem.name_en.trim()) {
       showToast("Name (English) is required", "error");
+      return;
+    }
+    if (editorMode === "edit") {
+      const base=editorContentBase.current;
+      if (!privateItemEditAvailable || privateItemEditBusy || privateReorderBusy || baselineLock.current || !base || base.itemId!==editingItemId || base.scope!==reorderScopeKey) {showToast(ITEM_EDIT_UNAVAILABLE,"error");return;}
+      const current=buildEditorSnapshot({editingItem,itemAllergenIds,itemAddOnIds,extraPlacements,imageFile,removedPlacementIds});
+      if (unsupportedItemEditorChanges(editorBaseline,current)) {showToast("Only item content is privately staged. Revert image, placement, allergen, add-on and visibility changes before saving; use the separate availability control.","error");return;}
+      setSaving(true);
+      try {
+        const prepared=prepareItemEdit({rows:base.rows,itemId:editingItemId,current:editingItem,opened:JSON.parse(editorBaseline).editingItem,existing:base.draft,scope:editorItemScope});
+        if (!prepared.unchanged) {
+          const result=await stagePrivateItemEdit({itemId:base.draft?.item_id||editingItemId,changes:prepared.changes,expected:prepared.expected,expectedDraftId:base.draft?.id||null,scope:editorItemScope});
+          if(!result.scopeStillCurrent || reorderScopeRef.current!==reorderScopeKey)return;
+          showToast(Object.keys(prepared.changes).length?"Private item edit saved. Publish beside the item when ready.":"Private item edit reverted; menu unchanged.");
+        }
+        setEditorOpen(false);setEditorBaseline(null);editorContentBase.current=null;resetPlacementEditor();
+      }catch(error){showToast(error.message||"Private item edit could not be saved.","error");await refreshPrivateItemEdits();}
+      finally{setSaving(false);}
+      return;
+    }
+    if (editorMode !== "create") return;
+    if (confirmedLiveCreate !== true) {
+      setConfirm({title:"Create hidden menu item?",message:"A new inactive item is created in the current records. It will not appear to guests until explicitly activated using availability controls.",confirmLabel:"Create hidden item",danger:false,onConfirm:()=>{setConfirm(null);handleSaveItem(true);}});
       return;
     }
     setSaving(true);
@@ -1575,7 +1589,7 @@ export default function MenuManager() {
           new_item: Boolean(editingItem.new_item),
           vegetarian: Boolean(editingItem.vegetarian),
           vegan: Boolean(editingItem.vegan),
-          active: editingItem.active !== false,
+          active: false,
           hidden_until: editingItem.hidden_until || null,
           branch_id: menuBranch,
         }),
@@ -1588,66 +1602,10 @@ export default function MenuManager() {
         .map((p) => p.section_id)
         .filter(Boolean);
 
-      if (editorMode === "create") {
-        const result = await createMenuItemPlacements({
-          contentPayload,
-          primarySectionId: primaryPlacement.section_id,
-          extraSectionIds,
-          allergenIds: itemAllergenIds,
-          addonIds: itemAddOnIds,
-        });
-        if (result.error) throw result.error;
-        itemId = result.data?.id;
-        if (!itemId) throw new Error("Create succeeded but no item id returned");
-      } else if (isStagingCatalogueMode()) {
-        const draftSave = await saveMenuItemDraft({
-          itemId: editingItemId,
-          branchId: menuBranch,
-          payload: {
-            ...contentPayload,
-            placements: {
-              primarySectionId: primaryPlacement.section_id,
-              extraSectionIds,
-              extraPlacements: extraPlacements.map((p) => ({
-                itemId: p.itemId || null,
-                sectionId: p.section_id,
-              })),
-              removePlacementItemIds: removedPlacementIds,
-              placementGroupId,
-              syncLinked: Boolean(placementGroupId || extraPlacements.length > 0),
-            },
-          },
-          allergenIds: itemAllergenIds,
-        });
-        if (draftSave.error) throw draftSave.error;
-        const publishedAt = Date.now();
-        await noteDraftChanged();
-        setToast({
-          message: `✓ Draft saved. Guests still see the published item. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
-          type: "success",
-        });
-        setEditorOpen(false);
-        setEditorBaseline(null);
-        resetPlacementEditor();
-        await loadMenuForCategory(selectedCatId);
-        return;
-      } else {
-        const isLinked = Boolean(placementGroupId || extraPlacements.length > 0);
-        await updateMenuItemPlacements({
-          itemId: editingItemId,
-          contentPayload,
-          primarySectionId: primaryPlacement.section_id,
-          extraPlacements: extraPlacements.map((p) => ({
-            itemId: p.itemId || null,
-            sectionId: p.section_id,
-          })),
-          removePlacementItemIds: removedPlacementIds,
-          syncLinked: isLinked,
-          placementGroupId,
-          allergenIds: itemAllergenIds,
-          addonIds: itemAddOnIds,
-        });
-      }
+      const result = await createMenuItemPlacements({contentPayload, primarySectionId:primaryPlacement.section_id,extraSectionIds,allergenIds:itemAllergenIds,addonIds:itemAddOnIds});
+      if(result.error)throw result.error;
+      itemId=result.data?.id;
+      if(!itemId)throw new Error("Create succeeded but no item id returned");
 
       const { data: verified, error: verifyErr } = await fetchMenuItemById(itemId);
       if (verifyErr) throw verifyErr;
@@ -1658,7 +1616,7 @@ export default function MenuManager() {
       const publishedAt = Date.now();
       await noteDraftChanged();
       setToast({
-        message: `✓ Menu item saved. Publish when ready. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
+        message: `✓ Menu item saved to current records; guests may already see this change. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
         type: "success",
       });
 
@@ -1691,142 +1649,98 @@ export default function MenuManager() {
     rbac.profile,
     readOnlyMenu,
     sectionsCatalog,
-    noteDraftChanged,
+    noteDraftChanged, editorBaseline, privateItemEditAvailable, privateItemEditBusy, privateReorderBusy, stagePrivateItemEdit, refreshPrivateItemEdits, reorderScopeKey, editorItemScope,
   ]);
 
-  const handleToggleSoldOut = useCallback(async (item) => {
-    if (readOnlyMenu) return;
-    const newVal = !item.sold_out;
-    try {
-      assertMenuBranchAccess(rbac.profile, menuBranch);
-      if (liveAvailability || !isStagingCatalogueMode()) {
-        assertMenuMutation(await toggleSoldOut(item.id, newVal), "toggleSoldOut");
-        const verified = await fetchMenuItemById(item.id);
-        if (verified.error || verified.data?.sold_out !== newVal) throw new Error("Could not verify availability");
-        await noteDraftChanged();
-        await loadMenuForCategory(selectedCatId);
-        showToast(newVal ? "Marked sold out." : "Marked available.");
-        return;
-      }
-      const draftSave = await saveMenuItemDraft({
-        itemId: item.id,
-        branchId: menuBranch,
-        payload: { sold_out: newVal },
-        allergenIds: item.draftAllergenIds,
-      });
-      if (draftSave.error) throw draftSave.error;
-      const verifiedDraft = await readMenuItemDraft(item.id);
-      if (!verifiedDraft.data || Boolean(verifiedDraft.data.payload?.sold_out) !== newVal) {
-        throw new Error("Sold out draft did not persist");
-      }
-      await noteDraftChanged();
-      showToast(
-        newVal
-          ? guestMenuSuccessMessage("Marked sold out. Publish when ready.")
-          : guestMenuSuccessMessage("Marked available. Publish when ready."),
-      );
-      await loadMenuForCategory(selectedCatId);
-    } catch (e) {
-      showToast(friendlyActionErrorMessage(e, "Could not update sold out status. Please try again."), "error");
-      await loadMenuForCategory(selectedCatId);
-    }
-  }, [readOnlyMenu, rbac.profile, liveAvailability, menuBranch, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  const beginAvailabilityOperation=useCallback(()=>{
+    if(readOnlyMenu || availabilityOperationRef.current || reorderScopeRef.current!==reorderScopeKey)return null;
+    const op={scope:reorderScopeKey};availabilityOperationRef.current=op;setVisibilityLoading(true);return op;
+  },[readOnlyMenu,reorderScopeKey]);
+  const availabilityCurrent=useCallback(op=>Boolean(op && availabilityOperationRef.current===op && reorderScopeRef.current===op.scope),[]);
+  const finishAvailability=useCallback(op=>{
+    if(availabilityCurrent(op)){availabilityOperationRef.current=null;setVisibilityLoading(false);}
+  },[availabilityCurrent]);
 
-  const openVisibilityModal = useCallback((item) => {
-    const untilMs = parseHiddenUntil(item);
-    let mode = "active";
-    if (item.active === false) mode = "indefinite";
-    else if (untilMs != null && untilMs > Date.now()) mode = "datetime";
-    setVisibilityForm({
-      mode,
-      hours: "2",
-      dateTime: untilMs != null && untilMs > Date.now() ? toDatetimeLocalValue(untilMs) : "",
-      soldOut: Boolean(item.sold_out),
-    });
-    setVisibilityTarget(item);
-  }, []);
+  const refreshAvailability=useCallback(async op=>{
+    if(!availabilityCurrent(op))return;
+    await noteDraftChanged();
+    if(availabilityCurrent(op))await loadMenuForCategory(selectedCatIdRef.current);
+  },[availabilityCurrent,noteDraftChanged,loadMenuForCategory]);
 
-  async function handleLiveAvailability() {
-    if (!liveAvailability || readOnlyMenu || !visibilityTarget || visibilityLoading) return;
-    setVisibilityLoading(true);
-    try {
-      assertMenuBranchAccess(rbac.profile, menuBranch);
-      const patch = resolveVisibilityPatch(visibilityForm);
-      assertMenuMutation(await applyMenuItemVisibility(visibilityTarget.id, patch), "applyMenuItemVisibility");
-      const { data, error } = await fetchMenuItemById(visibilityTarget.id);
-      if (error || !data || data.active !== patch.active || Boolean(data.sold_out) !== patch.sold_out ||
-          (data.hidden_until ? Date.parse(data.hidden_until) : null) !== (patch.hidden_until ? Date.parse(patch.hidden_until) : null)) {
-        throw new Error("Could not verify the availability update. Refresh before trying again.");
-      }
-      setVisibilityTarget(null);
-      await noteDraftChanged();
-      showToast("Availability updated.");
-    } catch (error) {
-      showToast(friendlyActionErrorMessage(error, "Could not update availability."), "error");
-    } finally {
-      setVisibilityLoading(false);
-      await loadMenuForCategory(selectedCatId);
-    }
+  const handleToggleSoldOut = useCallback(async item=>{
+    const op=beginAvailabilityOperation();if(!op)return;
+    const soldOut=!item.sold_out;
+    try{
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      if(item.branch_id!==menuBranch)throw new Error("Selected item belongs to another branch. Reload.");
+      if(liveAvailability){
+        const receipt=await applyLinkedMenuAvailability({branchId:menuBranch,item,soldOut,isCurrentScope:()=>availabilityCurrent(op)});
+        if(availabilityCurrent(op))showToast(linkedAvailabilityMessage(receipt,{soldOut}));
+      }else if(isStagingCatalogueMode()){
+        if(!availabilityCurrent(op))return;
+        const saved=await saveMenuItemDraft({itemId:item.id,branchId:menuBranch,payload:{sold_out:soldOut},allergenIds:item.draftAllergenIds});
+        if(saved.error)throw saved.error;
+        const verified=await readMenuItemDraft(item.id);
+        if(!verified.data || Boolean(verified.data.payload?.sold_out)!==soldOut)throw new Error("Sold out draft did not persist.");
+        if(availabilityCurrent(op))showToast("Saved this placement's staging draft only. Guests are not changed.");
+      }else throw new Error(LINKED_AVAILABILITY_UNAVAILABLE);
+    }catch(error){if(availabilityCurrent(op))showToast(friendlyActionErrorMessage(error,"Could not update sold out status. Reload before retrying."),"error");}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
+  },[beginAvailabilityOperation,availabilityCurrent,finishAvailability,refreshAvailability,rbac.profile,menuBranch,liveAvailability,showToast]);
+
+  const openVisibilityModal = useCallback(item=>{
+    if(readOnlyMenu || availabilityOperationRef.current || item.branch_id!==menuBranch)return;
+    const untilMs=parseHiddenUntil(item);
+    setVisibilityForm({mode:"unchanged",visibilityChanged:false,hours:"2",dateTime:untilMs!=null&&untilMs>Date.now()?toDatetimeLocalValue(untilMs):"",soldOut:Boolean(item.sold_out)});
+    setVisibilityTarget({...item,availabilityScope:reorderScopeKey});
+  },[readOnlyMenu,menuBranch,reorderScopeKey]);
+
+  async function handleLiveAvailability(){
+    if(!liveAvailability || !visibilityTarget || visibilityTarget.availabilityScope!==reorderScopeKey)return;
+    const op=beginAvailabilityOperation();if(!op)return;
+    try{
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      const intent=resolveLinkedAvailabilityIntent(visibilityForm,visibilityTarget);
+      if(intent.visibilityAction==null && intent.soldOut==null){showToast("No availability change selected.");return;}
+      const receipt=await applyLinkedMenuAvailability({branchId:menuBranch,item:visibilityTarget,...intent,isCurrentScope:()=>availabilityCurrent(op)});
+      if(availabilityCurrent(op)){setVisibilityTarget(null);showToast(linkedAvailabilityMessage(receipt,intent));}
+    }catch(error){if(availabilityCurrent(op))showToast(friendlyActionErrorMessage(error,"Could not update linked availability. Reload before retrying."),"error");}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
   }
 
-  const handleSaveVisibility = useCallback(async () => {
-    if (!visibilityTarget || readOnlyMenu || visibilityLoading) return;
-    setVisibilityLoading(true);
-    try {
-      const patch = resolveVisibilityPatch(visibilityForm);
-      if (isStagingCatalogueMode()) {
-        const draftSave = await saveMenuItemDraft({
-          itemId: visibilityTarget.id,
-          branchId: menuBranch,
-          payload: patch,
-          allergenIds: visibilityTarget.draftAllergenIds,
-        });
-        if (draftSave.error) throw draftSave.error;
-        const verifiedDraft = await readMenuItemDraft(visibilityTarget.id);
-        if (
-          !verifiedDraft.data
-          || Boolean(verifiedDraft.data.payload?.sold_out) !== Boolean(patch.sold_out)
-          || Boolean(verifiedDraft.data.payload?.active) !== Boolean(patch.active)
-        ) {
-          throw new Error("Visibility draft did not persist");
-        }
-        await noteDraftChanged();
-        setVisibilityTarget(null);
-        showToast(guestMenuSuccessMessage("Visibility saved as a draft. Guests still see the published item."));
-      } else {
-        assertMenuMutation(
-          await applyMenuItemVisibility(visibilityTarget.id, patch),
-          "applyMenuItemVisibility",
-        );
-        const { data: verified, error: verifyErr } = await fetchMenuItemById(visibilityTarget.id);
-        if (verifyErr) throw verifyErr;
-        if (Boolean(verified.sold_out) !== patch.sold_out) {
-          throw new Error("Sold out did not persist");
-        }
-        await noteDraftChanged();
-        setVisibilityTarget(null);
-        showToast(guestMenuSuccessMessage("Visibility saved. Publish when ready."));
-      }
-      await loadMenuForCategory(selectedCatId);
-    } catch (e) {
-      showToast(friendlyActionErrorMessage(e, "Could not update visibility. Please try again."), "error");
-      await loadMenuForCategory(selectedCatId);
-    } finally {
-      setVisibilityLoading(false);
-    }
-  }, [readOnlyMenu, visibilityLoading, visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, menuBranch]);
+  const handleSaveVisibility=useCallback(async()=>{
+    if(!visibilityTarget || visibilityTarget.availabilityScope!==reorderScopeKey)return;
+    const op=beginAvailabilityOperation();if(!op)return;
+    try{
+      // Staging drafts are explicitly one-placement previews only. Do not fall
+      // back to live item writes if the atomic linked service is unavailable.
+      if(!isStagingCatalogueMode())throw new Error(LINKED_AVAILABILITY_UNAVAILABLE);
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      if(visibilityTarget.branch_id!==menuBranch)throw new Error("Selected item belongs to another branch.");
+      const patch=resolveVisibilityPatch(visibilityForm);
+      if(!availabilityCurrent(op))return;
+      const saved=await saveMenuItemDraft({itemId:visibilityTarget.id,branchId:menuBranch,payload:patch,allergenIds:visibilityTarget.draftAllergenIds});
+      if(saved.error)throw saved.error;
+      const verified=await readMenuItemDraft(visibilityTarget.id);
+      if(!verified.data || Object.entries(patch).some(([key,value])=>verified.data.payload?.[key]!==value))throw new Error("Visibility draft did not persist.");
+      if(availabilityCurrent(op)){setVisibilityTarget(null);showToast("Saved this placement's staging draft only. Guests are not changed.");}
+    }catch(error){if(availabilityCurrent(op))showToast(friendlyActionErrorMessage(error,"Could not update visibility draft."),"error");}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
+  },[visibilityTarget,visibilityForm,reorderScopeKey,beginAvailabilityOperation,availabilityCurrent,finishAvailability,refreshAvailability,rbac.profile,menuBranch,showToast]);
 
   const handleDuplicateItem = useCallback(async (item, e) => {
     e.stopPropagation();
+    if (readOnlyMenu) return;
+    if (!window.confirm("Duplicate item into current menu records? If active, the copy may immediately appear to guests.")) return;
     try {
       assertMenuMutation(await duplicateMenuItem(item.id), "duplicateMenuItem");
       await noteDraftChanged();
-      showToast(guestMenuSuccessMessage("Item duplicated. Publish when ready."));
+      showToast(guestMenuSuccessMessage("Item duplicated in current records; guests may already see the change."));
       loadMenuForCategory(selectedCatId);
     } catch (e) {
       showToast(e?.message || "Failed to duplicate", "error");
     }
-  }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
   const handleDeleteItem = useCallback((item, e) => {
     e.stopPropagation();
@@ -1841,7 +1755,7 @@ export default function MenuManager() {
         try {
           assertMenuMutation(await deleteMenuItem(item.id), "deleteMenuItem");
           await noteDraftChanged();
-          showToast(guestMenuSuccessMessage("Item removed. Publish when ready."));
+          showToast(guestMenuSuccessMessage("Item removed from current records; guests may already see the change."));
           loadMenuForCategory(selectedCatId);
         } catch (e) {
           showToast(e?.message || "Failed to delete item", "error");
@@ -1854,6 +1768,9 @@ export default function MenuManager() {
   }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
 
   const handleReorderItem = useCallback(async (sectionId, itemId, direction) => {
+    if (readOnlyMenu || privateReorderBusy || privateItemEditBusy || baselineLock.current) return;
+    if (!privateReorderAvailable || !knownGuestOrderMode(menuData.find(section=>section.id===sectionId)?.guest_order_mode)) { showToast(REORDER_UNAVAILABLE, "error"); return; }
+    if (searchQuery.trim() || activeFilter !== "all") { showToast("Clear filters before staging a full section order.", "error"); return; }
     const loc = findItemLocation(menuData, itemId);
     if (!loc || loc.sectionId !== sectionId) return;
     const swapIdx = loc.itemIndex + direction;
@@ -1865,25 +1782,26 @@ export default function MenuManager() {
     setMenuData(result.sections);
     setOrderStatus("saving");
     try {
-      const ordered = buildItemOrderUpdates(result.sections, [sectionId]);
-      assertMenuMutation(await reorderItems(ordered), "reorderItems");
-      await noteDraftChanged();
-      setOrderStatus("saved");
-      window.setTimeout(() => setOrderStatus(null), 1400);
+      await stagePrivateReorder(snapshot, result.sections);
+      if (reorderScopeRef.current !== reorderScopeKey) return;
+      setOrderStatus("draft");
+      showToast("Private order draft saved. Review and publish selected order when ready.", "success");
     } catch (e) {
+      if (reorderScopeRef.current !== reorderScopeKey) return;
       setMenuData(snapshot);
       setOrderStatus(null);
-      showToast("Failed to reorder", "error");
+      showToast(e.message || "Private order draft failed. Reload before retrying.", "error");
+      await loadMenuForCategory(selectedCatId);
     }
-  }, [menuData, showToast, noteDraftChanged]);
+  }, [menuData, showToast, readOnlyMenu, privateReorderBusy, privateItemEditBusy, privateReorderAvailable, stagePrivateReorder, searchQuery, activeFilter, reorderScopeKey, loadMenuForCategory, selectedCatId]);
 
   const dndEnabled = useMemo(
     () =>
       !readOnlyMenu &&
-      !publishInFlight &&
+      !publishInFlight && privateReorderAvailable && !privateReorderBusy && menuData.every(section=>knownGuestOrderMode(section.guest_order_mode)) &&
       !searchQuery.trim() &&
       activeFilter === "all",
-    [readOnlyMenu, publishInFlight, searchQuery, activeFilter],
+    [readOnlyMenu, publishInFlight, privateReorderAvailable, privateReorderBusy, menuData, searchQuery, activeFilter],
   );
 
   const clearCollapseExpandTimer = useCallback(() => {
@@ -1894,69 +1812,38 @@ export default function MenuManager() {
   }, []);
 
   const persistBoardTransition = useCallback(
-    async (beforeSections, afterSections, {
-      label,
-      action = "reorder_items",
-      entityId = null,
-      pushUndo = true,
-      silent = false,
-    } = {}) => {
-      const diff = diffBoardPlacements(beforeSections, afterSections);
+    async (beforeSections, afterSections, { label, pushUndo = true, silent = false } = {}) => {
+      if (reorderScopeRef.current !== reorderScopeKey) throw new Error("Menu scope changed; reload before editing.");
       if (!silent) setOrderStatus("saving");
       try {
-        for (const move of diff.moves) {
-          assertMenuMutation(
-            await moveMenuItemToSection(move.itemId, move.sectionId),
-            "moveMenuItemToSection",
-          );
-        }
-        if (diff.orderUpdates.length) {
-          assertMenuMutation(await reorderItems(diff.orderUpdates), "reorderItems");
-        }
-        await noteDraftChanged();
+        await stagePrivateReorder(beforeSections, afterSections);
+        if (reorderScopeRef.current !== reorderScopeKey) return false;
+        setMenuData(afterSections);
         if (!silent) {
-          setOrderStatus("saved");
-          window.setTimeout(() => setOrderStatus(null), 1400);
+          setOrderStatus("draft");
+          showToast("Private order draft saved. Guests still see the current displayed order.", "success");
         }
         if (pushUndo) {
           undoApi.push({
             label,
-            undo: async () => {
-              setMenuData(beforeSections);
-              await persistBoardTransition(afterSections, beforeSections, {
-                label: `Undo ${label}`,
-                action,
-                pushUndo: false,
-                silent: true,
-              });
-            },
-            redo: async () => {
-              setMenuData(afterSections);
-              await persistBoardTransition(beforeSections, afterSections, {
-                label,
-                action,
-                pushUndo: false,
-                silent: true,
-              });
-            },
+            undo: async () => persistBoardTransition(afterSections, beforeSections, { label: `Undo ${label}`, pushUndo: false, silent: true }),
+            redo: async () => persistBoardTransition(beforeSections, afterSections, { label, pushUndo: false, silent: true }),
           });
         }
         return true;
       } catch (error) {
-        setMenuData(beforeSections);
-        if (!silent) {
+        if (reorderScopeRef.current === reorderScopeKey) {
+          setMenuData(beforeSections);
           setOrderStatus(null);
-          showToast(
-            friendlyActionErrorMessage(error, "Could not save new order. Please try again."),
-            "error",
-          );
+          showToast(error.message || "Could not save private order. Reload before retrying.", "error");
+          await loadMenuForCategory(selectedCatId);
         }
         throw error;
       } finally {
         dragSnapshotRef.current = null;
       }
     },
-    [showToast, undoApi, noteDraftChanged],
+    [showToast, undoApi, stagePrivateReorder, reorderScopeKey, loadMenuForCategory, selectedCatId],
   );
 
   const persistItemBoardChange = useCallback(
@@ -2003,11 +1890,7 @@ export default function MenuManager() {
     if (!over) return;
 
     const activeSectionId = parseSectionDndId(active.id);
-    const overSectionId = parseSectionDndId(over.id);
-    if (activeSectionId && overSectionId && activeSectionId !== overSectionId) {
-      setMenuData((prev) => reorderSectionsById(prev, activeSectionId, overSectionId));
-      return;
-    }
+    if (activeSectionId) return;
 
     const activeItemId = parseItemDndId(active.id);
     if (!activeItemId) return;
@@ -2018,6 +1901,8 @@ export default function MenuManager() {
       if (!target) return prev;
 
       for (const id of groupIds) {
+        const loc = findItemLocation(prev, id);
+        if (!loc || loc.sectionId !== target.destinationSectionId) return prev;
         const gate = canMoveItemToSection(prev, id, target.destinationSectionId);
         if (!gate.ok) return prev;
       }
@@ -2066,43 +1951,9 @@ export default function MenuManager() {
 
     const activeSectionId = parseSectionDndId(active.id);
     if (activeSectionId) {
-      const ordered = buildSectionOrderUpdates(menuData);
-      const unchanged =
-        snapshot &&
-        snapshot.length === menuData.length &&
-        snapshot.every((section, index) => section.id === menuData[index]?.id);
-      if (unchanged) {
-        dragSnapshotRef.current = null;
-        return;
-      }
-      const before = snapshot || menuData;
-      const after = menuData;
-      setOrderStatus("saving");
-      try {
-        assertMenuMutation(await reorderSections(ordered), "reorderSections");
-        await noteDraftChanged();
-        setOrderStatus("saved");
-        window.setTimeout(() => setOrderStatus(null), 1400);
-        undoApi.push({
-          label: "Reordered sections",
-          undo: async () => {
-            setMenuData(before);
-            assertMenuMutation(await reorderSections(buildSectionOrderUpdates(before)), "reorderSections");
-            await noteDraftChanged();
-          },
-          redo: async () => {
-            setMenuData(after);
-            assertMenuMutation(await reorderSections(ordered), "reorderSections");
-            await noteDraftChanged();
-          },
-        });
-      } catch (error) {
-        if (snapshot) setMenuData(snapshot);
-        setOrderStatus(null);
-        showToast("Failed to reorder sections", "error");
-      } finally {
-        dragSnapshotRef.current = null;
-      }
+      if (snapshot) setMenuData(snapshot);
+      dragSnapshotRef.current = null;
+      showToast("Section order is not supported by private drafts yet. No changes made.", "error");
       return;
     }
 
@@ -2128,6 +1979,12 @@ export default function MenuManager() {
       return;
     }
 
+    if (groupIds.some(id => findItemLocation(prior, id)?.sectionId !== target.destinationSectionId)) {
+      if (snapshot) setMenuData(snapshot);
+      dragSnapshotRef.current = null;
+      showToast("Moving items across sections is not supported by private order drafts yet.", "error");
+      return;
+    }
     for (const id of groupIds) {
       const gate = canMoveItemToSection(prior, id, target.destinationSectionId);
       if (!gate.ok) {
@@ -2187,118 +2044,33 @@ export default function MenuManager() {
     dragSnapshotRef.current = null;
   }, [clearCollapseExpandTimer]);
 
-  const applyBulkVisibility = useCallback(async (ids, patch, label) => {
-    if (!ids.length || readOnlyMenu) return;
-    if (shouldConfirmBulk(patch.active === false || patch.hidden_until ? "hide" : "show", ids.length)) {
-      const ok = window.confirm(`${label} for ${ids.length} items?`);
-      if (!ok) return;
-    }
-    const before = cloneSections(menuData);
-    try {
+  const applyBulkLinkedAvailability=useCallback(async(ids,intent,label)=>{
+    if(!ids.length || readOnlyMenu)return;
+    if(!liveAvailability){showToast(LINKED_AVAILABILITY_UNAVAILABLE,"error");return;}
+    if(!window.confirm(`${label} for the selected exact linked identities in this branch? Independent hidden rows will not be activated.`))return;
+    const op=beginAvailabilityOperation();if(!op)return;
+    let succeeded=0,total=0,changed=0;
+    try{
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      const targets=linkedAvailabilityTargets(menuData,ids,menuBranch);total=targets.length;
       setOrderStatus("saving");
-      const stagingDrafts = isStagingCatalogueMode();
-      for (const id of ids) {
-        if (stagingDrafts) {
-          const draftSave = await saveMenuItemDraft({
-            itemId: id,
-            branchId: menuBranch,
-            payload: patch,
-          });
-          if (draftSave.error) throw draftSave.error;
-        } else {
-          assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
-        }
+      for(const item of targets){
+        if(!availabilityCurrent(op))return;
+        const result=await applyLinkedMenuAvailability({branchId:menuBranch,item,...intent,isCurrentScope:()=>availabilityCurrent(op)});
+        succeeded++;changed+=result.visibility_changed_count+result.sold_out_changed_count;
       }
-      await noteDraftChanged();
-      await loadMenuForCategory(selectedCatId);
-      setOrderStatus("saved");
-      window.setTimeout(() => setOrderStatus(null), 1400);
-      undoApi.push({
-        label,
-        undo: async () => {
-          // Best-effort restore from prior board snapshot fields.
-          for (const section of before) {
-            for (const item of section.items || []) {
-              if (!ids.includes(item.id)) continue;
-              const priorPatch = {
-                active: item.active !== false,
-                hidden_until: item.hidden_until ?? null,
-                sold_out: Boolean(item.sold_out),
-              };
-              if (stagingDrafts) {
-                const restored = await saveMenuItemDraft({
-                  itemId: item.id,
-                  branchId: menuBranch,
-                  payload: priorPatch,
-                });
-                if (restored.error) throw restored.error;
-              } else {
-                assertMenuMutation(await applyMenuItemVisibility(item.id, priorPatch), "applyMenuItemVisibility");
-              }
-            }
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-        redo: async () => {
-          for (const id of ids) {
-            if (stagingDrafts) {
-              const redone = await saveMenuItemDraft({
-                itemId: id,
-                branchId: menuBranch,
-                payload: patch,
-              });
-              if (redone.error) throw redone.error;
-            } else {
-              assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
-            }
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-      });
-    } catch (error) {
-      setOrderStatus(null);
-      showToast(friendlyActionErrorMessage(error, "Bulk update failed"), "error");
-      await loadMenuForCategory(selectedCatId);
-    }
-  }, [menuData, readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged, menuBranch]);
+      if(availabilityCurrent(op)){
+        setOrderStatus("saved");
+        showToast(`${succeeded} exact linked identit${succeeded===1?"y":"ies"} verified; ${changed} placement field updates. ${intent.visibilityAction==="restore_group"?"Only recorded linked hides were restored; use the visibility dialog for independent activation.":"Independent hidden placements remain protected."}`);
+      }
+    }catch(error){if(availabilityCurrent(op)){setOrderStatus(null);showToast(`${succeeded} of ${total} identities verified. ${friendlyActionErrorMessage(error,"Availability update unverified; reload before retrying.")}`,"error");}}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
+    // No inverse bulk undo: that could expose independently hidden placements.
+    // The server-side linked hold can be restored explicitly and safely.
+  },[readOnlyMenu,liveAvailability,beginAvailabilityOperation,availabilityCurrent,finishAvailability,refreshAvailability,rbac.profile,menuBranch,menuData,showToast]);
 
-  const applyBulkSoldOut = useCallback(async (ids, soldOut) => {
-    if (!ids.length || readOnlyMenu) return;
-    const label = soldOut ? `Marked ${ids.length} sold out` : `Marked ${ids.length} available`;
-    try {
-      setOrderStatus("saving");
-      for (const id of ids) {
-        assertMenuMutation(await toggleSoldOut(id, soldOut), "toggleSoldOut");
-      }
-      await noteDraftChanged();
-      await loadMenuForCategory(selectedCatId);
-      setOrderStatus("saved");
-      window.setTimeout(() => setOrderStatus(null), 1400);
-      undoApi.push({
-        label,
-        undo: async () => {
-          for (const id of ids) {
-            assertMenuMutation(await toggleSoldOut(id, !soldOut), "toggleSoldOut");
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-        redo: async () => {
-          for (const id of ids) {
-            assertMenuMutation(await toggleSoldOut(id, soldOut), "toggleSoldOut");
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-      });
-    } catch (error) {
-      setOrderStatus(null);
-      showToast(friendlyActionErrorMessage(error, "Bulk sold out update failed"), "error");
-      await loadMenuForCategory(selectedCatId);
-    }
-  }, [readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged]);
+  const applyBulkVisibility=useCallback((ids,patch,label)=>applyBulkLinkedAvailability(ids,{visibilityAction:patch.active===false?"hide_group":patch.hidden_until?"hide_group_until":"restore_group",hiddenUntil:patch.hidden_until||null},patch.active===false?"Hide linked placements":"Restore recorded linked hides"),[applyBulkLinkedAvailability]);
+  const applyBulkSoldOut=useCallback((ids,soldOut)=>applyBulkLinkedAvailability(ids,{soldOut},soldOut?"Mark linked items sold out":"Clear linked sold out"),[applyBulkLinkedAvailability]);
 
   const moveSelectionToSection = useCallback(async (sectionId) => {
     const ids = selectionApi.selectedIds;
@@ -2385,14 +2157,14 @@ export default function MenuManager() {
         },
       },
       { id: "quicklook", label: "Open Quick Look", group: "Commands", keywords: "space preview", run: () => openQuickLook() },
-      { id: "preview-live", label: "Preview Live Menu", group: "Publish", keywords: "guest published", run: () => { setPreviewMode("live"); setPreviewOpen(true); } },
-      { id: "preview-draft", label: "Preview Draft Menu", group: "Publish", keywords: "current unpublished", run: () => { setPreviewMode("draft"); setPreviewOpen(true); } },
-      { id: "publish-changes", label: "Publish Changes", group: "Publish", keywords: "guest version", run: () => handleManualPublish() },
-      { id: "view-unpublished", label: "View Unpublished Changes", group: "Publish", keywords: "diff", run: () => { setPublishDiffOpen(true); publishIntel.refresh(); } },
+      { id: "preview-live", label: "Preview Last Verified Snapshot", group: "Publish", keywords: "guest published", run: () => { setPreviewMode("live"); setPreviewOpen(true); } },
+      { id: "preview-draft", label: "Preview Current Menu Records", group: "Publish", keywords: "current records", run: () => { setPreviewMode("draft"); setPreviewOpen(true); } },
+      { id: "publish-changes", label: "Review Menu Changes", group: "Publish", keywords: "guest version", run: () => handleManualPublish() },
+      { id: "view-unpublished", label: "View Tracked Changes", group: "Publish", keywords: "diff", run: () => { setPublishDiffOpen(true); Promise.all([publishIntel.refresh(), refreshPrivateReorders()]); } },
       { id: "view-versions", label: "View Menu Versions", group: "Publish", keywords: "history", run: () => setVersionHistoryOpen(true) },
-      { id: "compare-live", label: "Compare with Live", group: "Publish", keywords: "diff version", run: () => { setPublishDiffOpen(true); publishIntel.refresh(); } },
+      { id: "compare-live", label: "Compare with Live", group: "Publish", keywords: "diff version", run: () => { setPublishDiffOpen(true); Promise.all([publishIntel.refresh(), refreshPrivateReorders()]); } },
       { id: "hide-selected", label: "Hide selected", group: "Commands", keywords: "visibility", run: () => applyBulkVisibility(selectionApi.selectedIds, { active: false, hidden_until: null }, `Hidden ${selectionApi.count} items`) },
-      { id: "show-selected", label: "Show selected", group: "Commands", keywords: "visibility", run: () => applyBulkVisibility(selectionApi.selectedIds, { active: true, hidden_until: null }, `Showed ${selectionApi.count} items`) },
+      { id: "show-selected", label: "Restore linked hides", group: "Commands", keywords: "visibility", run: () => applyBulkVisibility(selectionApi.selectedIds, { active: true, hidden_until: null }, `Showed ${selectionApi.count} items`) },
       { id: "soldout-selected", label: "Mark selected sold out", group: "Commands", run: () => applyBulkSoldOut(selectionApi.selectedIds, true) },
       { id: "move-selected", label: "Move Selected To…", group: "Commands", run: () => setMoveSheetOpen(true) }];
     categories.forEach((cat) => {
@@ -2401,7 +2173,7 @@ export default function MenuManager() {
         label: `Go to ${cat.name_en}`,
         group: "Navigation",
         keywords: cat.name_en,
-        run: () => setSelectedCatId(cat.id),
+        run: () => handleSelectCategory(cat.id),
       });
     });
     flattenVisibleItems(menuData).forEach((row) => {
@@ -2424,6 +2196,7 @@ export default function MenuManager() {
     selectionApi,
     goToItem,
     handleManualPublish,
+    handleSelectCategory,
     publishIntel]);
 
   useEffect(() => {
@@ -2518,13 +2291,11 @@ export default function MenuManager() {
   }, []);
 
   const handleRemoveImage = useCallback(async () => {
-    if (editingItem.image && editingItemId) {
-      try { await deleteMenuImage(editingItemId); } catch (_) {}
-    }
+    if (editingItemId) {showToast("Image edits are not privately staged yet. The existing guest image was not changed.","error");return;}
     setImageFile(null);
     setImagePreview("");
     setEditingItem((prev) => ({ ...prev, image: "" }));
-  }, [editingItem.image, editingItemId]);
+  }, [editingItemId, showToast]);
 
   // ── Add-on CRUD ──
 
@@ -2598,6 +2369,8 @@ export default function MenuManager() {
     () => categories.find((c) => c.id === selectedCatId),
     [categories, selectedCatId]
   );
+
+  const sharedDessertContext=useMemo(()=>resolveSharedDesserts(categories,selectedCategory,dessertHostId,menuBranch),[categories,selectedCategory,dessertHostId,menuBranch]);
 
   const selectedItems = useMemo(() => {
     const idSet = new Set(selectionApi.selectedIds || []);
@@ -2760,8 +2533,9 @@ export default function MenuManager() {
       style={workspaceStyle}
     >
       <div className="mm-top-shell">
+        <p role="status" className="mm-publish-diff-risk">Only the separate private order drafts are isolated. Other current menu edits and historical tracked differences may already be visible to guests.</p>
         <details className="mm-publishing" open={!compact || publishBarState === "failed"}>
-          <summary>{publishBarState === "live" ? "Publishing" : "Review changes"}{publishDiff?.counts?.total ? " (" + publishDiff.counts.total + ")" : ""}</summary>
+          <summary>Review changes{publishDiff?.counts?.total ? " (" + publishDiff.counts.total + ")" : ""}</summary>
         <MenuPublishStatusBar
           state={publishBarState}
           friendlyError={friendlyPublishError}
@@ -2773,8 +2547,8 @@ export default function MenuManager() {
             setPreviewOpen(true);
           }}
           onViewChanges={() => {
-            publishIntel.refresh();
             setPublishDiffOpen(true);
+            Promise.all([publishIntel.refresh(), refreshPrivateReorders()]);
           }}
           onViewVersions={() => setVersionHistoryOpen(true)}
           liveMenuUrl={liveMenuUrl}
@@ -2787,6 +2561,9 @@ export default function MenuManager() {
             ?? null
           }
           pendingChangeCount={publishDiff?.counts?.total || 0}
+          privateDraftCount={privateOrderDrafts.length}
+          privateItemEditCount={privateItemEdits.length}
+          privateDraftStatus={readOnlyMenu ? "unavailable" : privateReorderLoading || privateItemEdit.loading ? "loading" : privateReorderAvailable && privateItemEditAvailable && menuData.every(section=>knownGuestOrderMode(section.guest_order_mode)) ? "ready" : "unavailable"}
         />
 
         {showOnboarding ? (
@@ -2802,7 +2579,7 @@ export default function MenuManager() {
             {showMenuBranchSelector ? (
               <select
                 value={menuBranch}
-                disabled={!rbac.canAccessAllBranches()}
+                disabled={menuBranchOptions.length<2}
                 onChange={(e) => {
                   try {
                     assertMenuBranchAccess(rbac.profile, e.target.value);
@@ -2947,16 +2724,16 @@ export default function MenuManager() {
                   <button
                     className="mm-cat-reorder-btn"
                     onClick={(e) => { e.stopPropagation(); handleReorderCategory(idx, -1); }}
-                    disabled={idx === 0}
-                    title="Move up"
+                    disabled
+                    title="Category order is not privately staged yet"
                   >
                     <ChevronUp size={14} />
                   </button>
                   <button
                     className="mm-cat-reorder-btn"
                     onClick={(e) => { e.stopPropagation(); handleReorderCategory(idx, 1); }}
-                    disabled={idx === categories.length - 1}
-                    title="Move down"
+                    disabled
+                    title="Category order is not privately staged yet"
                   >
                     <ChevronDown size={14} />
                   </button>
@@ -3025,7 +2802,7 @@ export default function MenuManager() {
           <div className="mm-topbar-row">
             <div>
               <h2 className="mm-topbar-title">
-                {selectedCategory ? selectedCategory.name_en : "Menu Manager"}
+                {sharedDessertContext?.viewingShared ? `${sharedDessertContext.host.name_en} / Shared Desserts` : selectedCategory ? selectedCategory.name_en : "Menu Manager"}
               </h2>
               <p className="mm-topbar-subtitle">
                 {selectedCategory
@@ -3034,6 +2811,8 @@ export default function MenuManager() {
                 {orderStatus === "saving" && (
                   <span className="mm-order-status" data-testid="order-status-saving"> · Saving…</span>
                 )}
+                {orderStatus === "draft" && <span className="mm-order-status is-saved"> · Private order saved</span>}
+                {(!privateReorderAvailable || menuData.some(section=>!knownGuestOrderMode(section.guest_order_mode))) && !readOnlyMenu && <span className="mm-order-status"> · {privateReorderLoading ? "Checking private reorder service…" : "Private reorder unavailable; no order changes can be made"}</span>}
                 {orderStatus === "saved" && (
                   <span className="mm-order-status is-saved" data-testid="order-status-saved"> · Saved</span>
                 )}
@@ -3088,6 +2867,7 @@ export default function MenuManager() {
           </div>
 
         </div>
+          {activeTab === "menu" && sharedDessertContext && <LinkedDessertContext context={sharedDessertContext} onSelect={handleSelectCategory}/>}
           {activeTab === "menu" && selectedCatId && (
             <div className="mm-search-bar">
               <div className="mm-search-input-wrap">
@@ -3202,6 +2982,7 @@ export default function MenuManager() {
                   >
                   {filteredSections.map((section, sectionIdx) => {
                     const rawSection = menuData.find((s) => s.id === section.id);
+                    const orderDraft = privateOrderDrafts.find(draft => draft.section_id === section.id);
                     const isSectionEmpty = (rawSection?.items || []).length === 0;
                     const sectionItemIds = (section.items || []).map((item) => item.id);
                     return (
@@ -3274,8 +3055,8 @@ export default function MenuManager() {
                           <button
                             className="mm-section-action-btn mm-reorder-fallback"
                             onClick={() => handleReorderSection(section.id, -1)}
-                            disabled={sectionIdx === 0}
-                            title="Move section up"
+                            disabled
+                            title="Section order is not privately staged yet"
                             aria-label={`Move ${section.name_en || "section"} up`}
                           >
                             <ChevronUp size={14} />
@@ -3283,8 +3064,8 @@ export default function MenuManager() {
                           <button
                             className="mm-section-action-btn mm-reorder-fallback"
                             onClick={() => handleReorderSection(section.id, 1)}
-                            disabled={sectionIdx === filteredSections.length - 1}
-                            title="Move section down"
+                            disabled
+                            title="Section order is not privately staged yet"
                             aria-label={`Move ${section.name_en || "section"} down`}
                           >
                             <ChevronDown size={14} />
@@ -3310,6 +3091,12 @@ export default function MenuManager() {
                       </div>
                       )}
                     >
+                      {!readOnlyMenu && rawSection && !orderDraft && rawSection.guest_order_mode!=="canonical" && !sameOrder(canonicalOrder(rawSection.items||[]),guestDisplayOrder(rawSection)) && <p className="mm-legacy-order-note">Current guest/TV order follows the legacy dessert priority. A published section order switches only this section to its selected order.</p>}
+                      {!readOnlyMenu && orderDraft && rawSection && (
+                        <InlinePrivateMenuOrder key={orderDraft.id} draft={orderDraft} section={rawSection}
+                          disabled={publishInFlight || privateReorderBusy || privateReorderLoading || !privateReorderAvailable || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                          onAction={handleApplyPrivateOrders}/>
+                      )}
                       <AnimatePresence>
                         {expandedSections[section.id] && (
                           <motion.div
@@ -3451,6 +3238,7 @@ export default function MenuManager() {
                                     )}
                                     {item.vegetarian && <span className="mm-badge mm-badge-veg">Veg</span>}
                                     {item.vegan && <span className="mm-badge mm-badge-vegan">Vegan</span>}
+                                    {!item.placement_group_id && selectedCategory?.slug === "desserts" && <span className="mm-badge mm-badge-linked" title="Independent placement; matching names are not linked">Single placement</span>}
                                     {linkedBadge && (
                                       <span className="mm-badge mm-badge-linked" title={linkedBadge}>
                                         {linkedBadge}
@@ -3467,6 +3255,7 @@ export default function MenuManager() {
                                   >
                                     <button
                                       className={`mm-item-action-btn ${item.sold_out ? "sold-out-active" : ""}`}
+                                      disabled={visibilityLoading}
                                       onClick={() => handleToggleSoldOut(item)}
                                       title={item.sold_out ? "Mark available" : "Mark sold out"}
                                       aria-label={item.sold_out ? "Mark available on guest menu" : "Mark sold out on guest menu"}
@@ -3503,8 +3292,8 @@ export default function MenuManager() {
                                     <button
                                       className="mm-item-action-btn mm-reorder-fallback"
                                       onClick={(e) => { e.stopPropagation(); handleReorderItem(section.id, item.id, -1); }}
-                                      disabled={itemIdx === 0}
-                                      title="Move up"
+                                      disabled={publishInFlight || itemIdx === 0 || !knownGuestOrderMode(section.guest_order_mode) || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                                      title="Stage private move up"
                                       aria-label={`Move ${item.name_en || "item"} up`}
                                     >
                                       <ChevronUp size={12} />
@@ -3512,8 +3301,8 @@ export default function MenuManager() {
                                     <button
                                       className="mm-item-action-btn mm-reorder-fallback"
                                       onClick={(e) => { e.stopPropagation(); handleReorderItem(section.id, item.id, 1); }}
-                                      disabled={itemIdx === section.items.length - 1}
-                                      title="Move down"
+                                      disabled={publishInFlight || itemIdx === section.items.length - 1 || !knownGuestOrderMode(section.guest_order_mode) || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                                      title="Stage private move down"
                                       aria-label={`Move ${item.name_en || "item"} down`}
                                     >
                                       <ChevronDown size={12} />
@@ -3527,6 +3316,9 @@ export default function MenuManager() {
                                       <Trash2 size={14} />
                                     </button>
                                   </div>
+                                  {!readOnlyMenu && draftForItem(privateItemEdits,item.id) && <InlinePrivateItemEdit key={draftForItem(privateItemEdits,item.id).id}
+                                    draft={draftForItem(privateItemEdits,item.id)} item={item} sectionName={section.name_en} catalogueSnapshot={publishIntel.draftSnapshot}
+                                    disabled={publishInFlight || privateItemEditBusy || privateReorderBusy || !privateItemEditAvailable} onAction={handleApplyPrivateItemEdit}/>}
                                 </ItemFrame>
                                 );
                               })}
@@ -3843,9 +3635,10 @@ export default function MenuManager() {
               <div className="mm-editor-body" inert={readOnlyMenu}>
                 {/* Image Upload */}
                 <div className="mm-field">
-                  <label className="mm-field-label">Image</label>
+                  <label className="mm-field-label">Image {editorMode === "edit" && "(read only)"}</label>
                   <div
                     className={`mm-img-upload ${imagePreview ? "has-img" : ""}`}
+                    inert={editorMode === "edit"}
                     onClick={() => document.getElementById("mm-img-input").click()}
                     onDrop={handleImageDrop}
                     onDragOver={(e) => e.preventDefault()}
@@ -3944,6 +3737,8 @@ export default function MenuManager() {
                 </div>
 
                 {/* Placements */}
+                {editorMode === "edit" && <p className="mm-linked-sync-note">Placements, images, allergens and add-ons are read-only in private item editing.</p>}
+                <div inert={editorMode === "edit"}>
                 <MenuItemPlacementEditor
                   categories={categories}
                   sectionsCatalog={sectionsCatalog}
@@ -3958,27 +3753,27 @@ export default function MenuManager() {
                   onMoveExtraPlacement={moveExtraPlacement}
                   createRowKey={newPlacementRowKey}
                 />
+                </div>
 
-                {editorMode === "edit" && (placementGroupId || extraPlacements.length > 0) && (
-                  <p className="mm-linked-sync-note">
-                    This dish is linked — changes here update every section where it appears.
-                  </p>
+                {editorMode === "edit" && editorContentBase.current?.rows?.length > 1 && (
+                  <fieldset className="mm-item-edit-scope" data-testid="item-edit-scope">
+                    <legend>Apply content changes to</legend>
+                    <label><input type="radio" name="menu-item-edit-scope" checked={editorItemScope === "placement"} disabled={Boolean(editorContentBase.current.draft)} onChange={()=>setEditorItemScope("placement")}/> This placement only (recommended)</label>
+                    <label><input type="radio" name="menu-item-edit-scope" checked={editorItemScope === "linked"} disabled={Boolean(editorContentBase.current.draft)} onChange={()=>setEditorItemScope("linked")}/> All {editorContentBase.current.rows.length} linked placements</label>
+                    <p>Menu content and prices stay independent by default. Availability and 86 are shared through the separate live controls.</p>
+                    {editorContentBase.current.draft && <p>Existing draft scope is locked. Discard that draft first to change its scope.</p>}
+                    {editorItemScope === "linked" && <div role="status" className="mm-item-edit-scope-warning">
+                      <strong>Only the fields you edit will be copied to every linked placement, replacing different values.</strong>
+                      <ul>{editorContentBase.current.rows.map(row=>{const section=sectionsCatalog.find(sec=>sec.id===row.section_id);return <li key={row.id}>{section ? [section.category_name_en,section.name_en].filter(Boolean).join(" · ") : `Placement ${row.id}`} — {row.name_en}, current price {row.price || "—"}{String(editingItem.price)!==String(editorContentBase.current.rows.find(r=>r.id===editingItemId)?.price) ? ` → ${editingItem.price || "—"}` : ""}</li>;})}</ul>
+                    </div>}
+                  </fieldset>
                 )}
 
                 {/* Toggles */}
                 <div className="mm-field">
                   <label className="mm-field-label">Options</label>
                   <div className="mm-toggles-grid">
-                    <div className="mm-toggle-row">
-                      <MenuManagerTooltip label={MENU_TOOLTIPS.soldOut}>
-                        <span className="mm-toggle-label">Sold Out</span>
-                      </MenuManagerTooltip>
-                      <ToggleSwitch
-                        value={editingItem.sold_out}
-                        onChange={(v) => setEditingItem((p) => ({ ...p, sold_out: v }))}
-                        ariaLabel="Mark item sold out on guest menu"
-                      />
-                    </div>
+                    <p className="mm-linked-sync-note">Availability and 86 are managed with the separate live availability controls.</p>
                     <div className="mm-toggle-row">
                       <MenuManagerTooltip label={MENU_TOOLTIPS.highlightGuest}>
                         <span className="mm-toggle-label">Highlight on Guest Menu</span>
@@ -4016,20 +3811,13 @@ export default function MenuManager() {
                         onChange={(v) => setEditingItem((p) => ({ ...p, vegan: v }))}
                       />
                     </div>
-                    <div className="mm-toggle-row">
-                      <span className="mm-toggle-label">Active</span>
-                      <ToggleSwitch
-                        value={editingItem.active}
-                        onChange={(v) => setEditingItem((p) => ({ ...p, active: v }))}
-                      />
-                    </div>
                   </div>
                 </div>
 
                 {/* Allergens */}
                 {allergens.length > 0 && (
-                  <div className="mm-field">
-                    <label className="mm-field-label">Allergens</label>
+                  <div className="mm-field" inert={editorMode === "edit"}>
+                    <label className="mm-field-label">Allergens{editorMode === "edit" ? " (read only)" : ""}</label>
                     <div className="mm-check-grid">
                       {allergens.map((a) => {
                         const checked = itemAllergenIds.includes(a.id);
@@ -4056,8 +3844,8 @@ export default function MenuManager() {
 
                 {/* Add-ons */}
                 {addOns.length > 0 && (
-                  <div className="mm-field">
-                    <label className="mm-field-label">Add-ons</label>
+                  <div className="mm-field" inert={editorMode === "edit"}>
+                    <label className="mm-field-label">Add-ons{editorMode === "edit" ? " (read only)" : ""}</label>
                     <div className="mm-check-grid">
                       {addOns.map((a) => {
                         const checked = itemAddOnIds.includes(a.id);
@@ -4090,7 +3878,7 @@ export default function MenuManager() {
 
               <div className="mm-editor-footer">
                 <p className="mm-editor-save-note" data-testid="editor-save-note">
-                  {readOnlyMenu ? "Read-only menu view" : "Saving keeps a draft. Guests do not see it until you publish."}
+                  {readOnlyMenu ? "Read-only menu view" : editorMode === "create" ? "New items are created hidden. Activate separately when ready for guests." : !privateItemEditAvailable ? ITEM_EDIT_UNAVAILABLE : "Save a private content edit, then publish beside the item. Images, placements, allergens, add-ons and visibility are not included."}
                 </p>
                 <div className="mm-editor-footer-actions">
                 <button className="mm-btn mm-btn-secondary" onClick={closeEditor}>
@@ -4099,8 +3887,8 @@ export default function MenuManager() {
                 <button
                   className={`mm-btn mm-btn-primary${editorDirty ? " mm-btn-emphasis" : ""}`}
                   onClick={handleSaveItem}
-                  disabled={saving || readOnlyMenu}
-                  aria-label={editorMode === "create" ? "Save draft item" : "Save draft"}
+                  disabled={saving || readOnlyMenu || (editorMode === "edit" && (!privateItemEditAvailable || privateItemEditBusy || !editorContentBase.current))}
+                  aria-label={editorMode === "create" ? "Create hidden item" : "Save private edit"}
                   data-testid="save-menu-item-button"
                 >
                   {saving ? (
@@ -4108,7 +3896,7 @@ export default function MenuManager() {
                   ) : (
                     <Check size={15} />
                   )}
-                  {saving ? "Saving…" : "Save draft"}
+                  {saving ? "Saving…" : editorMode === "create" ? "Create hidden item" : "Save private edit"}
                 </button>
                 </div>
               </div>
@@ -4153,6 +3941,7 @@ export default function MenuManager() {
             form={visibilityForm}
             setForm={setVisibilityForm}
             live={liveAvailability}
+            draftMode={isStagingCatalogueMode()}
             onConfirm={liveAvailability ? handleLiveAvailability : handleSaveVisibility}
             onCancel={() => setVisibilityTarget(null)}
             loading={visibilityLoading}
@@ -4335,7 +4124,22 @@ export default function MenuManager() {
         publishing={publishInFlight}
         readOnly={readOnlyMenu}
         onClose={() => setPublishDiffOpen(false)}
-        onConfirmPublish={confirmPublishFromDiff}
+        loading={publishIntel.loading}
+        error={publishIntel.error}
+        privateDrafts={privateOrderDrafts}
+        privateItemEdits={privateItemEdits}
+        privateItemEditAvailable={privateItemEditAvailable}
+        privateItemEditLoading={privateItemEdit.loading}
+        onPrivateItemAction={handleApplyPrivateItemEdit}
+        privateAvailable={privateReorderAvailable}
+        privateLoading={privateReorderLoading}
+        privateError={privateReorderError}
+        privateBusy={privateReorderBusy || privateItemEditBusy || publishInFlight}
+        baselineScope={reorderScopeKey}
+        branchLabel={menuBranch}
+        onResetBaseline={handleResetReviewBaseline}
+        currentSnapshot={publishIntel.draftSnapshot}
+        onPrivateAction={handleApplyPrivateOrders}
       />
 
       <MenuVersionHistorySheet

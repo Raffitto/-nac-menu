@@ -1,5 +1,6 @@
 import {
   CATEGORY_SELECTOR_ORDER,
+  applyMenuOrdering,
   orderCategoriesForSelector,
 } from "./menuPresentation";
 
@@ -25,4 +26,29 @@ describe("orderCategoriesForSelector", () => {
       CATEGORY_SELECTOR_ORDER.filter((id) => id !== "brunch"),
     );
   });
+});
+
+
+describe("explicit section guest order mode",()=>{
+ const cookie={en:"Crushed Milk Chocolate Cookies",price:"45",active:true};
+ const brownie={en:"Brownie",price:"59",active:true};
+ const rawItems=[brownie,cookie];
+ test("absent, legacy, or unknown mode retains exact legacy guest order",()=>{
+  const absent={title:{en:"Desserts"},items:rawItems};
+  for(const guestOrderMode of [undefined,"legacy","unknown"]){
+   const input={desserts:[{...absent,guestOrderMode}]};
+   expect(applyMenuOrdering(input).desserts[0].items).toEqual([cookie,brownie]);
+   expect(input.desserts[0].items).toEqual(rawItems);
+  }
+ });
+ test("canonical marker changes only the selected section's presentation, preserving other menus and item data",()=>{
+  const selected={title:{en:"Desserts"},guestOrderMode:"canonical",items:rawItems};
+  const untouched={title:{en:"Evening"},guestOrderMode:"legacy",items:rawItems};
+  const input={desserts:[selected],evening:[untouched]};
+  const output=applyMenuOrdering(input);
+  expect(output.desserts[0]).toBe(selected);
+  expect(output.evening[0].items).toEqual([cookie,brownie]);
+  expect(output.desserts[0].items[0].price).toBe("59");
+  expect(rawItems).toEqual([brownie,cookie]);
+ });
 });

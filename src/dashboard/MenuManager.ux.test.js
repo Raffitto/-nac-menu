@@ -153,7 +153,7 @@ describe("MenuPublishStatusBar", () => {
         lastPublishedLabel="16 Jul, 14:30"
       />,
     );
-    expect(screen.getByText(/Guest menu is up to date/i)).toBeInTheDocument();
+    expect(screen.getByText(/Current records match verified version/i)).toBeInTheDocument();
     expect(screen.getByTestId("publish-last-updated")).toHaveTextContent("16 Jul, 14:30");
 
     rerender(
@@ -168,9 +168,16 @@ describe("MenuPublishStatusBar", () => {
         pendingChangeCount={3}
       />,
     );
-    expect(screen.getByText(/Changes waiting/i)).toBeInTheDocument();
+    expect(screen.getByText(/No private changes waiting/i)).toBeInTheDocument();
+    expect(screen.getByTestId("menu-publish-status-bar")).not.toHaveTextContent("3 tracked differences");
     fireEvent.click(screen.getByTestId("publish-menu-button"));
     expect(onPublish).toHaveBeenCalled();
+
+    rerender(<MenuPublishStatusBar state="waiting" onPublish={onPublish} privateDraftCount={1} privateItemEditCount={1} pendingChangeCount={219} />);
+    expect(screen.getByText(/2 private changes waiting/i)).toBeInTheDocument();
+    expect(screen.getByTestId("menu-publish-status-bar")).not.toHaveTextContent("219");
+    rerender(<MenuPublishStatusBar state="waiting" onPublish={onPublish} privateDraftStatus="unavailable" pendingChangeCount={219} />);
+    expect(screen.getByText(/Private change status unavailable/i)).toBeInTheDocument();
 
     rerender(
       <MenuPublishStatusBar
@@ -293,8 +300,8 @@ describe("MenuManager UX integration contract", () => {
     expect(componentSource).toContain('data-testid="section-create-form"');
     expect(componentSource).toContain("Delete menu item?");
     expect(componentSource).toContain("Linked placements will also be removed.");
-    expect(componentSource).toContain("✓ Menu item saved.");
-    expect(componentSource).toContain("Save draft");
+    expect(componentSource).toContain("✓ Menu item saved to current records");
+    expect(componentSource).toContain("Save private edit");
     expect(componentSource).toContain("friendlyPublishErrorMessage");
     expect(componentSource).toContain("beforeunload");
     expect(componentSource).not.toContain("prompt(");

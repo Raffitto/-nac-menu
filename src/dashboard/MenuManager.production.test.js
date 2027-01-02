@@ -41,6 +41,7 @@ describe("MenuManager production layout and loading contract", () => {
       .filter(Boolean);
     const allowedCatalogueColumns = [
       "id",
+      "branch_id",
       "name_en",
       "name_ar",
       "price",
@@ -84,12 +85,15 @@ describe("MenuManager production layout and loading contract", () => {
     expect(cssSource).toMatch(/\.mm-placement-picker\s*\{/);
   });
 
-  test("save path preserves existing placement API and publish workflow", () => {
+  test("create is explicit and edits use isolated private content API", () => {
     expect(componentSource).toContain("createMenuItemPlacements({");
     expect(componentSource).toContain("saveMenuItemDraft({");
-    expect(componentSource).toContain("updateMenuItemPlacements({");
-    expect(componentSource).toContain("publishCurrentMenu(");
-    expect(componentSource).toContain("removePlacementItemIds: removedPlacementIds");
+    expect(componentSource).not.toContain("updateMenuItemPlacements({");
+    expect(componentSource).toContain("stagePrivateItemEdit({");
+    expect(componentSource).toContain("unsupportedItemEditorChanges");
+    expect(componentSource).not.toContain("publishCurrentMenu(");
+    expect(componentSource).toContain("MenuPublishDiffSheet");
+    expect(componentSource).toContain("Create hidden menu item?");
     expect(componentSource).toContain("extraSectionIds");
   });
 
@@ -122,7 +126,7 @@ describe("MenuManager production layout and loading contract", () => {
     expect(componentSource).toContain("They remain hidden until activated.");
   });
 
-  test("visibility changes use drafts in staging and direct visibility updates in production", () => {
+  test("visibility changes use selected-placement drafts in staging and atomic linked availability in production", () => {
     expect(componentSource).toContain("saveMenuItemDraft({");
     expect(componentSource).toContain("isStagingCatalogueMode()");
     const visibilitySave = componentSource.slice(
@@ -131,7 +135,9 @@ describe("MenuManager production layout and loading contract", () => {
     );
     expect(visibilitySave).toContain("isStagingCatalogueMode()");
     expect(visibilitySave).toContain("saveMenuItemDraft");
-    expect(visibilitySave).toContain("applyMenuItemVisibility");
+    expect(visibilitySave).not.toContain("applyMenuItemVisibility(");
+    expect(componentSource).toContain("applyLinkedMenuAvailability({");
+    expect(componentSource).toContain("LINKED_AVAILABILITY_UNAVAILABLE");
     expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-editor-footer/);
   });
 

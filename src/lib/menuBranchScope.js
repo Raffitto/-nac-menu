@@ -3,21 +3,26 @@
  */
 
 import { normalizeBranchId } from "../dashboard/utils/branchIdentity";
-import { PERMISSIONS } from "../dashboard/config/rbac";
+import { allowedBranchIds, PERMISSIONS } from "../dashboard/config/rbac";
 
 export function resolveMenuEditorBranch(rbacProfile, requestedBranch) {
   if (!rbacProfile?.authenticated) {
     return normalizeBranchId(requestedBranch) || "khobar";
   }
-  if (rbacProfile.allBranches) {
-    return normalizeBranchId(requestedBranch) || "khobar";
-  }
-  return rbacProfile.branchScope || normalizeBranchId(requestedBranch) || "khobar";
+  const allowed = menuEditorBranchIds(rbacProfile);
+  const requested = normalizeBranchId(requestedBranch);
+  if (requested && allowed.includes(requested)) return requested;
+  return (rbacProfile.allBranches && allowed.includes("khobar") ? "khobar" : allowed[0]) || null;
+}
+
+export function menuEditorBranchIds(rbacProfile) {
+  if (rbacProfile?.authenticated !== true) return [];
+  return [...new Set(allowedBranchIds(rbacProfile).map(normalizeBranchId).filter(Boolean))];
 }
 
 export function canEditMenuEngineering(rbacProfile) {
   if (!rbacProfile?.authenticated) return false;
-  return (rbacProfile.permissions || []).includes(PERMISSIONS.MANAGE_MENU);
+  return menuEditorBranchIds(rbacProfile).length > 0 && (rbacProfile.permissions || []).includes(PERMISSIONS.MANAGE_MENU);
 }
 
 export function canViewMenuEngineering(rbacProfile) {
@@ -31,9 +36,7 @@ export function canViewMenuEngineering(rbacProfile) {
 export function assertMenuBranchAccess(rbacProfile, branchId) {
   const target = normalizeBranchId(branchId);
   if (!target) throw new Error("Invalid branch for menu operation.");
-  if (!rbacProfile?.authenticated) return target;
-  if (rbacProfile.allBranches) return target;
-  if (rbacProfile.branchScope !== target) {
+  if (!rbacProfile?.authenticated || !menuEditorBranchIds(rbacProfile).includes(target)) {
     throw new Error("You can only edit menu data for your assigned branch.");
   }
   return target;

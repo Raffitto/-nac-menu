@@ -173,7 +173,7 @@ export function applyMenuOrdering(menuData) {
   const next = {};
   for (const [catId, sections] of Object.entries(menuData)) {
     next[catId] = (sections || []).map((sec) => {
-      if (!sectionHasDessertCatalog(sec.items)) return sec;
+      if (sec.guestOrderMode === "canonical" || !sectionHasDessertCatalog(sec.items)) return sec;
       return { ...sec, items: sortDessertItems(sec.items) };
     });
   }
