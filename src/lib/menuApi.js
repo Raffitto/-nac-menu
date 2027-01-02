@@ -748,6 +748,7 @@ export async function getFullMenu(options = {}) {
     const catSections = sectionsByCat[cat.id] || [];
     menuData[cat.slug] = catSections.map((sec) => ({
       title: { en: sec.name_en, ar: sec.name_ar },
+      guestOrderMode: sec.guest_order_mode === "canonical" ? "canonical" : "legacy",
       items: (itemsBySec[sec.id] || []).map((it) => withEggPreparations({
         id: it.id,
         slug: it.slug || "",
@@ -875,6 +876,7 @@ export async function getMenuByCategory(categorySlug) {
 
   const result = sections.map((sec) => ({
     title: { en: sec.name_en, ar: sec.name_ar },
+    guestOrderMode: sec.guest_order_mode === "canonical" ? "canonical" : "legacy",
     items: (itemsBySec[sec.id] || []).map((it) => withEggPreparations({
       id: it.id,
       slug: it.slug || "",
