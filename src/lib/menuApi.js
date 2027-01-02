@@ -722,6 +722,9 @@ export async function getFullMenu(options = {}) {
     const catSections = sectionsByCat[cat.id] || [];
     menuData[cat.slug] = catSections.map((sec) => ({
       title: { en: sec.name_en, ar: sec.name_ar },
+      // Preserve the locked guest layout on both legacy and pre-migration schemas.
+      // Only an explicitly published section opts into canonical database ordering.
+      ...(sec.guest_order_mode === "canonical" ? { guestOrderMode: "canonical" } : {}),
       items: (itemsBySec[sec.id] || []).map((it) => withEggPreparations({
         id: it.id,
         slug: it.slug || "",

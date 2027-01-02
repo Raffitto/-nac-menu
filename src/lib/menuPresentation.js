@@ -166,14 +166,14 @@ function sectionHasDessertCatalog(items) {
   return items?.some((i) => DESSERT_ORDER_RANK[i.en] !== undefined);
 }
 
-/** Apply dessert ordering everywhere dessert catalog items appear. */
+/** Preserve the legacy dessert rank unless this exact section has opted into published order. */
 export function applyMenuOrdering(menuData) {
   if (!menuData) return menuData;
 
   const next = {};
   for (const [catId, sections] of Object.entries(menuData)) {
     next[catId] = (sections || []).map((sec) => {
-      if (!sectionHasDessertCatalog(sec.items)) return sec;
+      if (sec.guestOrderMode === "canonical" || !sectionHasDessertCatalog(sec.items)) return sec;
       return { ...sec, items: sortDessertItems(sec.items) };
     });
   }
