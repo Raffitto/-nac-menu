@@ -15,7 +15,7 @@ function resolveFoodBibleBranch(profile, requested) {
   const allowed = allowedBranchIds(profile);
   const requestedId = normalizeBranchId(requested);
   if (requestedId && allowed.includes(requestedId)) return requestedId;
-  return profile?.branchScope || allowed[0] || "khobar";
+  return allowed[0] || null;
 }
 
 function initialBibleTab() {
@@ -27,11 +27,12 @@ export default function FoodBibleOsView() {
   const rbac = useRbac();
   const filters = usePlatformFilters();
   const allowed = allowedBranchIds(rbac.profile);
-  const [branchId, setBranchId] = useState(() => resolveFoodBibleBranch(rbac.profile, filters.branch));
+  const [requestedBranch, setBranchId] = useState(() => resolveFoodBibleBranch(rbac.profile, filters.branch));
+  const branchId = resolveFoodBibleBranch(rbac.profile, requestedBranch);
   const [bibleTab, setBibleTab] = useState(initialBibleTab);
 
   const options = useMemo(
-    () => (allowed.length ? allowed : ["khobar"]).map((id) => ({
+    () => allowed.map((id) => ({
       id,
       label: branchDashboardName(id),
     })),
@@ -68,7 +69,8 @@ export default function FoodBibleOsView() {
             <select
               aria-label="Food Bible branch"
               data-testid="nacos-food-bible-branch"
-              value={branchId}
+              value={branchId || ""}
+              disabled={!branchId}
               onChange={(event) => setBranchId(event.target.value)}
             >
               {options.map((branch) => (
@@ -99,15 +101,17 @@ export default function FoodBibleOsView() {
       ) : null}
       {drinks ? (
         <DrinkBibleView enablePrint={enablePrint} />
-      ) : (
+      ) : branchId ? (
         <FoodBibleView
           branchId={branchId}
+          scopeIdentity={rbac.session?.user?.id || rbac.profile?.email || null}
+          rbacProfile={rbac.profile}
           enablePrint={enablePrint}
           onOpenIngredients={() => {
             window.location.assign(`/inventory?branch=${encodeURIComponent(branchId)}&view=ingredients`);
           }}
         />
-      )}
+      ) : <p className="nac-ent-muted" role="status">No authorized branch is assigned for the Food Bible.</p>}
     </section>
   );
 }

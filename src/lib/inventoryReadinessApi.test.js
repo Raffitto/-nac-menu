@@ -1,4 +1,4 @@
-import { fetchVersionAuditRows, INVENTORY_READINESS_SELECTS } from "./inventoryReadinessApi";
+import { fetchVersionAuditRows, INVENTORY_READINESS_SELECTS, scopeReadinessPurchaseEvidence } from "./inventoryReadinessApi";
 
 describe("inventory readiness query contracts", () => {
   test("readiness selects are explicit and never star", () => {
@@ -61,4 +61,19 @@ describe("inventory readiness query contracts", () => {
       },
     ]);
   });
+});
+
+test("scoped purchase evidence excludes missing parents, rejected/duplicate invoices, and unposted/cross-branch receipts",()=>{
+  const data={
+    invoices:[{id:"i-ok",branch_id:"khobar",status:"needs_review"},{id:"i-dup",branch_id:"khobar",status:"duplicate"},{id:"i-no",branch_id:"khobar",status:"rejected"},{id:"i-other",branch_id:"riyadh",status:"posted"}],
+    invoiceLines:["i-ok","i-dup","i-no","i-other","missing"].map(invoice_id=>({invoice_id})),
+    receipts:[{id:"r-ok",branch_id:"khobar",effective_at:"2026-12-01",status:"posted"},{id:"r-other",branch_id:"riyadh",status:"posted"},{id:"r-draft",branch_id:"khobar",status:"draft"}],
+    receiptLines:["r-ok","r-other","r-draft","missing"].map(receipt_id=>({receipt_id,unit_cost_canonical:"2"})),
+  };
+  const branch=scopeReadinessPurchaseEvidence({...data,branchId:"khobar"});
+  expect(branch.invoiceLines.map(row=>row.invoice_id)).toEqual(["i-ok"]);
+  expect(branch.receiptLines).toEqual([{receipt_id:"r-ok",unit_cost_canonical:"2",branch_id:"khobar",effective_at:"2026-12-01"}]);
+  const network=scopeReadinessPurchaseEvidence({...data,rbacProfile:{authenticated:true,allBranches:false,branchScope:"riyadh"}});
+  expect(network.receiptLines.map(row=>row.receipt_id)).toEqual(["r-other"]);
+  expect(network.invoiceLines.map(row=>row.invoice_id)).toEqual(["i-other"]);
 });
