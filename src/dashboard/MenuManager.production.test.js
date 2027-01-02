@@ -84,11 +84,12 @@ describe("MenuManager production layout and loading contract", () => {
     expect(cssSource).toMatch(/\.mm-placement-picker\s*\{/);
   });
 
-  test("save path preserves existing placement API and publish workflow", () => {
+  test("save path preserves placement API and review-only publication guard", () => {
     expect(componentSource).toContain("createMenuItemPlacements({");
     expect(componentSource).toContain("saveMenuItemDraft({");
     expect(componentSource).toContain("updateMenuItemPlacements({");
-    expect(componentSource).toContain("publishCurrentMenu(");
+    expect(componentSource).not.toContain("publishCurrentMenu(");
+    expect(componentSource).toContain("MenuPublishDiffSheet");
     expect(componentSource).toContain("removePlacementItemIds: removedPlacementIds");
     expect(componentSource).toContain("extraSectionIds");
   });

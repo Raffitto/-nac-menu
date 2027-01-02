@@ -121,10 +121,10 @@ describe("MenuManager Apple-style drag and drop", () => {
     expect(canMoveItemToSection(moved.sections, "olives", "plates").ok).toBe(true);
   });
 
-  test("reorder/move save as draft and require explicit publish pipeline", () => {
+  test("legacy order mutations are reviewed without unsafe whole-branch publication", () => {
     expect(componentSource).toContain("noteDraftChanged");
-    expect(componentSource).toContain("confirmPublishFromDiff");
-    expect(componentSource).toContain("publishCurrentMenu");
-    expect(componentSource).toContain("publishAndVerifyMenuBranch");
+    expect(componentSource).toContain("handleManualPublish");
+    expect(componentSource).not.toContain("publishCurrentMenu(");
+    expect(componentSource).not.toContain("publishAndVerifyMenuBranch(");
   });
 });

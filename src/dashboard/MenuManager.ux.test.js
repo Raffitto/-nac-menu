@@ -153,7 +153,7 @@ describe("MenuPublishStatusBar", () => {
         lastPublishedLabel="16 Jul, 14:30"
       />,
     );
-    expect(screen.getByText(/Guest menu is up to date/i)).toBeInTheDocument();
+    expect(screen.getByText(/Current records match verified version/i)).toBeInTheDocument();
     expect(screen.getByTestId("publish-last-updated")).toHaveTextContent("16 Jul, 14:30");
 
     rerender(
@@ -293,7 +293,7 @@ describe("MenuManager UX integration contract", () => {
     expect(componentSource).toContain('data-testid="section-create-form"');
     expect(componentSource).toContain("Delete menu item?");
     expect(componentSource).toContain("Linked placements will also be removed.");
-    expect(componentSource).toContain("✓ Menu item saved.");
+    expect(componentSource).toContain("✓ Menu item saved to current records");
     expect(componentSource).toContain("Save draft");
     expect(componentSource).toContain("friendlyPublishErrorMessage");
     expect(componentSource).toContain("beforeunload");
