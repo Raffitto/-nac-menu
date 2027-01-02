@@ -1167,7 +1167,8 @@ export default function MenuManager() {
   }, [loadCategories, showToast, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
   const handleReorderCategory = useCallback(() => {
-    if (!readOnlyMenu) showToast("Category order is not supported by private order drafts yet. No changes made.", "error");
+    if (readOnlyMenu) return;
+    showToast("Category order is not supported by private order drafts yet. No changes made.", "error");
   }, [showToast, readOnlyMenu]);
 
   // ── Section CRUD ──
@@ -1251,7 +1252,8 @@ export default function MenuManager() {
   }, [showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, readOnlyMenu]);
 
   const handleReorderSection = useCallback(() => {
-    if (!readOnlyMenu) showToast("Section order is not supported by private order drafts yet. No changes made.", "error");
+    if (readOnlyMenu) return;
+    showToast("Section order is not supported by private order drafts yet. No changes made.", "error");
   }, [showToast, readOnlyMenu]);
 
   // ── Item CRUD ──
