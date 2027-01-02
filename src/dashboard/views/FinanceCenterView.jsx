@@ -18,12 +18,14 @@ import {
 } from "../services/phase1ExportService";
 import SalesBasisPills from "../components/SalesBasisPills";
 import { branchDashboardName } from "../config/branchDisplayConfig";
-import EnterpriseSkeleton from "../components/enterprise/EnterpriseSkeleton";
+
 import EnterpriseKpiCard from "../components/enterprise/EnterpriseKpiCard";
 import "../styles/print-center.css";
 import "../styles/phase1-reporting.css";
 import "../theme/enterpriseDesignSystem.css";
 import "../styles/finance-center.css";
+
+const FINANCE_PERIOD_LABELS = {week:"Week net sales",mtd:"MTD net sales",ytd:"YTD net sales",lyMtd:"Prior-year MTD net"};
 
 export default function FinanceCenterView({ branchId = "khobar" }) {
   const rbac = useRbac();
@@ -109,8 +111,7 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
           <p className="nac-p1-kicker">{branchDashboardName(branchId)} · Finance</p>
           <h1>Finance Center</h1>
           <p className="nac-p1-muted">
-            Draft only. No ledger posting or period closing. Unmapped lines display as Unavailable.
-            Connected revenue uses completed-order Ex-VAT Net Sales.
+            Completed-order net sales, excluding VAT. P&amp;L is a draft, not a posted ledger.
           </p>
         </div>
         <div className="nac-p1-actions">
@@ -121,34 +122,58 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
               if (selected) setWeekEnding(selected > maxWeek ? maxWeek : selected);
             }} />
           </label>
-          <button type="button" className="nac-pc-btn nac-p1-refresh" onClick={reload}>Refresh</button>
+          <button type="button" className="nac-pc-btn nac-p1-refresh" onClick={reload} disabled={loading}>Refresh</button>
         </div>
       </header>
 
-      {loading && !financeDraft ? <EnterpriseSkeleton rows={4} label="Loading finance snapshot" /> : null}
-      {error ? <p className="nac-p1-card" role="alert">{error}</p> : null}
+      {loading && !financeDraft ? (
+        <div className="nac-ent-kpi-strip nac-finance-loading" aria-label="Loading finance snapshot" role="status">
+          {Object.entries(FINANCE_PERIOD_LABELS).map(([key, label]) => (
+            <div className="nac-ent-kpi" key={key}>
+              <span className="nac-ent-kpi-label">{label}</span>
+              <span className="nac-ent-skeleton__bar" aria-hidden="true"/>
+              <span className="nac-ent-kpi-meta">Loading verified coverage…</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {error ? <div className="nac-finance-source-notice" role="alert"><span>{error}</span>
+        <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={reload} disabled={loading}>Retry missing sources</button>
+      </div> : null}
 
       {financeDraft ? (
         <>
-          <div className="nac-ent-kpi-strip" data-testid="finance-metric-strip">
-            {financeDraft.connectedRevenuePeriods.map((period) => (
-              <EnterpriseKpiCard key={period.key}
-                label={({week:"Week net sales",mtd:"MTD net sales",ytd:"YTD net sales",lyMtd:"Prior-year MTD net"})[period.key] || period.label}
-                value={period.netSalesMinor}
-                displayValue={period.netSalesMinor == null ? null : formatMinorSar(period.netSalesMinor)}
-                available={period.netSalesMinor != null}
-                meta={period.coverageLabel}
-                testId={"finance-revenue-" + period.key}
-              />
-            ))}
-          </div>
+          <section className="nac-finance-revenue" aria-label="Connected revenue">
+            <div className="nac-finance-section-head">
+              <h2>Net sales</h2><span>{branchDashboardName(snapshot.branchId)} · Week: {snapshot.weekStart} to {snapshot.weekEnding} · Ex-VAT</span>
+            </div>
+            <div className="nac-ent-kpi-strip" data-testid="finance-metric-strip">
+              {financeDraft.connectedRevenuePeriods.map((period) => {
+                const partial = period.netSalesMinor == null && period.partialMinor != null;
+                const value = period.netSalesMinor ?? period.partialMinor;
+                if (value == null && snapshot.pendingSources) return (
+                  <div className="nac-ent-kpi" key={period.key} data-testid={"finance-revenue-" + period.key}>
+                    <span className="nac-ent-kpi-label">{FINANCE_PERIOD_LABELS[period.key] || period.label}</span>
+                    <span className="nac-ent-kpi-value is-unavailable">Loading source</span>
+                    <span className="nac-ent-kpi-meta">Coverage not yet verified</span>
+                  </div>
+                );
+                return <EnterpriseKpiCard key={period.key}
+                  label={(FINANCE_PERIOD_LABELS[period.key] || period.label) + (partial ? " · covered only" : "")}
+                  value={value}
+                  displayValue={value == null ? null : formatMinorSar(value)}
+                  available={value != null}
+                  partial={partial}
+                  meta={<><span>{period.coverageLabel}</span>{partial && period.partialLabel ? <span className="nac-finance-partial-period">{period.partialLabel}</span> : null}</>}
+                  testId={"finance-revenue-" + period.key}
+                />;
+              })}
+            </div>
+          </section>
 
-          <article className="nac-p1-card" data-testid="supplementary-connected-revenue">
-            <h3>Revenue evidence · {snapshot.weekStart} to {snapshot.weekEnding}</h3>
-            <p className="nac-p1-muted">Completed-order net sales, excluding VAT. These are commercial figures, not posted P&amp;L actuals.</p>
-            {financeDraft.connectedRevenuePeriods.filter((period) => period.netSalesMinor == null && period.partialMinor != null).map((period) => (
-              <p key={period.key}><strong>{period.label}:</strong> {formatMinorSar(period.partialMinor)} · {period.partialLabel}</p>
-            ))}
+          <details className="nac-p1-card nac-finance-disclosure" data-testid="supplementary-connected-revenue">
+            <summary>Revenue evidence <span>Sales basis · archive · source details</span></summary>
+            <p className="nac-p1-muted">Completed-order net sales, excluding VAT. Partial amounts cover only the reported dates, not the full period. These are commercial figures, not posted P&amp;L actuals.</p>
             {snapshot.cashUpEvidence?.ytd?.coveredNetMinor != null && (
               <details className="nac-finance-threshold">
                 <summary>Historical cash-up archive · {snapshot.cashUpEvidence.ytd.coverage.available}/{snapshot.cashUpEvidence.ytd.coverage.expected} YTD dates</summary>
@@ -164,12 +189,11 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
               <p>VAT-inclusive sales: {formatMinorSar(weekRevenue.grossSalesMinor)} · VAT: {formatMinorSar(weekRevenue.vatMinor)} · Discounts: {formatMinorSar(weekRevenue.discountMinor)}</p>
               <p className="nac-p1-muted">{financeDraft.supplementaryConnectedRevenue.note}</p>
             </details>
-          </article>
+          </details>
 
           {snapshot.pendingSources ? <p className="nac-p1-card" role="status">Current revenue evidence loaded. Loading remaining archive, reconciliation and P&amp;L sources…</p> : <>
           <article className="nac-p1-card nac-finance-reconciliation">
             <h2>Cash-Up vs Foodics reconciliation</h2>
-            <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
             {recon ? (
               <>
                 <div className="nac-finance-recon-grid" data-testid="finance-reconciliation-summary">
@@ -177,11 +201,12 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
                   <div><span>Signed delta</span><strong>{recon.signedDeltaMinor == null ? UNAVAILABLE_LABEL : formatMinorSar(recon.signedDeltaMinor)}</strong></div>
                   <div><span>Absolute variance</span><strong>{recon.absVariancePct == null ? UNAVAILABLE_LABEL : recon.absVariancePct.toFixed(3) + "%"}</strong></div>
                 </div>
-                <p className="nac-p1-muted">Status: {recon.status} · Current comparison uses post-discount Ex-VAT. Historical Foodics values are retained.</p>
+                <p className="nac-p1-muted">Status: {recon.status} · Post-discount Ex-VAT comparison. Historical Foodics values retained.</p>
               </>
             ) : null}
             <details className="nac-finance-threshold">
-              <summary>Reconciliation threshold</summary>
+              <summary>Reconciliation threshold <span>Optional owner tolerance</span></summary>
+            <p className="nac-p1-muted">{HISTORICAL_VARIANCE_NOTE}</p>
             <label className="nac-p1-field">
               Owner threshold % (blank = informational)
               <input
@@ -195,12 +220,14 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             </label>
             </details>
             {(snapshot.reconciliation?.rows || []).some((row) => row.audit_note) ? (
-              <div className="nac-p1-card" data-testid="finance-recon-audit-history">
-                <h3>Audit history</h3>
-                {(snapshot.reconciliation.rows || []).filter((row) => row.audit_note).map((row) => (
-                  <p key={row.business_date}>{row.business_date}: {row.audit_note}</p>
-                ))}
-              </div>
+              <details className="nac-finance-threshold nac-finance-audit" data-testid="finance-recon-audit-history">
+                <summary>Audit history <span>{snapshot.reconciliation.rows.filter((row) => row.audit_note).length} dated notes</span></summary>
+                <ul>
+                  {(snapshot.reconciliation.rows || []).filter((row) => row.audit_note).map((row) => (
+                    <li key={row.business_date}><strong>{row.business_date}</strong><span>{row.audit_note}</span></li>
+                  ))}
+                </ul>
+              </details>
             ) : null}
           </article>
 
@@ -213,11 +240,14 @@ export default function FinanceCenterView({ branchId = "khobar" }) {
             </ul>
           </details>
 
-          <div className="nac-p1-actions">
+          <div className="nac-finance-export">
+            <div><h2>P&amp;L draft</h2><p className="nac-p1-muted">Finance signoff pending · No posting or period closing.</p></div>
+            <div className="nac-p1-actions">
             <button type="button" className="nac-pc-btn" onClick={() => setPrintJob({ scopeKey, job: financePnlPrintJob(snapshot, financeDraft, recon) })}>
               Print / PDF P&amp;L
             </button>
             <button type="button" className="nac-pc-btn nac-pc-btn--secondary" onClick={exportPnl}>Export Excel (.xlsx)</button>
+            </div>
           </div>
 
           <details className="nac-p1-card nac-finance-disclosure" data-testid="finance-pnl-details">

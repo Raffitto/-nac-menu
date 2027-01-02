@@ -549,3 +549,81 @@
 .nac-exec-commercial .nac-overview-kpi--primary .nac-ent-kpi-value { color: #f5e8ca; font-weight: 700; }
 .nac-exec-commercial .nac-overview-kpis .nac-ent-kpi-value { font-variant-numeric: tabular-nums; }
 .nac-exec-commercial .nac-overview-kpis .nac-overview-kpi--primary:focus-visible { outline: 3px solid #b7955a; outline-offset: 2px; }
+
+/* Management hierarchy: commercial period, operational evidence, then drilldowns. */
+.nac-exec-commercial .nac-exec-section-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  flex-wrap: wrap; gap: 6px 14px; margin: 0 0 9px;
+}
+.nac-exec-commercial .nac-exec-section-head h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.nac-exec-commercial .nac-exec-section-head > span { color: var(--nac-ink-muted); font-size: .78rem; }
+.nac-exec-commercial .nac-exec-operations-head { margin-top: 18px; }
+.nac-exec-commercial .nac-exec-scope-note {
+  display: inline-flex; margin: 7px 0 0; padding: 5px 9px; border-radius: 7px;
+  background: var(--nac-warn-bg); color: var(--nac-warn); font-size: .76rem; font-weight: 600;
+}
+.nac-exec-commercial .nac-exec-source-notice {
+  color: var(--nac-ink-muted); background: var(--nac-muted-bg); border-radius: 9px;
+  margin: 0 0 12px; padding: 9px 12px; font-size: .8rem; line-height: 1.4;
+}
+.nac-exec-commercial .nac-overview-operations { margin-bottom: 12px; }
+.nac-exec-commercial .nac-overview-operations .nac-ent-kpi { min-height: 92px; }
+.nac-exec-commercial .nac-overview-operations .nac-ent-kpi-value:not(.is-unavailable) { font-size: 1.18rem; }
+.nac-exec-commercial .nac-overview-loading .nac-ent-kpi { cursor: default; }
+.nac-exec-commercial .nac-overview-loading .nac-ent-skeleton__bar { width: 68%; background: var(--nac-muted-bg); height: 24px; }
+.nac-exec-commercial .nac-exec-alert-disclosure { margin: 0 0 16px; }
+.nac-exec-commercial .nac-exec-alert-disclosure summary { cursor: pointer; color: var(--nac-warn); font-size: .84rem; font-weight: 650; padding: 7px 0; }
+.nac-exec-commercial .nac-exec-alert-disclosure[open] .nac-alert-bar { margin: 8px 0 0; }
+.nac-exec-commercial .nac-exec-insights { margin: 16px 0 18px; min-width: 0; }
+.nac-exec-commercial .nac-exec-insights-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
+.nac-exec-commercial .nac-exec-insight-card { min-width: 0; overflow-wrap: anywhere; }
+.nac-exec-commercial .nac-exec-window-group { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.nac-exec-commercial .nac-exec-panel-head { flex-wrap: wrap; }
+.nac-exec-commercial .nac-exec-two-col { margin-top: 16px; }
+.nac-exec-commercial details.nac-exec-panel > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+@media (max-width: 639px) {
+  .nac-exec-commercial .nac-exec-operations-head { margin-top: 15px; }
+  .nac-exec-commercial .nac-overview-kpis .nac-overview-kpi--primary { grid-column: 1 / -1; }
+  .nac-exec-commercial .nac-overview-kpis .nac-ent-kpi { min-height: 88px; }
+  .nac-exec-commercial .nac-exec-window-group { width: 100%; border-radius: 12px; }
+  .nac-exec-commercial .nac-exec-window-btn { min-height: 38px; flex: 1 0 auto; padding: 7px 10px; }
+  .nac-exec-commercial .nac-exec-controls > button { min-height: 38px; }
+  .nac-exec-commercial .nac-exec-panel { min-width: 0; padding: 13px; }
+  .nac-exec-commercial .nac-exec-panel-head button { min-height: 36px; }
+}
+
+.nac-exec-commercial .nac-manager-trend { display: grid; gap: 12px; min-width: 0; }
+.nac-exec-commercial .nac-manager-trend-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.nac-exec-commercial .nac-manager-trend-controls .nac-exec-tab-btn { min-height: 34px; }
+.nac-exec-commercial .nac-manager-trend-day { display: flex; align-items: center; gap: 6px; color: var(--nac-ink-muted); font-size: .72rem; }
+.nac-exec-commercial .nac-manager-trend-day select { background: var(--nac-surface); color: var(--nac-ink); border: 1px solid var(--nac-border); border-radius: 8px; min-height: 34px; min-width: 0; max-width: 100%; padding: 5px 8px; font-size: .76rem; }
+.nac-exec-commercial .nac-manager-trend-readout { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nac-exec-commercial .nac-manager-trend-readout > div { display: grid; gap: 4px; padding: 9px 10px; border-radius: 9px; background: var(--nac-muted-bg); min-width: 0; }
+.nac-exec-commercial .nac-manager-trend-readout span { font-size: .73rem; color: var(--nac-ink-muted); }
+.nac-exec-commercial .nac-manager-trend-readout strong { color: var(--nac-ink); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nac-exec-commercial .nac-manager-trend-chart { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px; min-width: 0; }
+.nac-exec-commercial .nac-manager-trend-axis { min-width: 0; color: var(--nac-ink-muted); font-size: .67rem; display: flex; flex-direction: column; justify-content: space-between; text-align: right; padding-bottom: 19px; }
+.nac-exec-commercial .nac-manager-trend-plot { display: grid; grid-template-columns: repeat(var(--trend-days), minmax(0,1fr)); gap: 2px; height: 150px; position: relative; border-block: 1px solid var(--nac-border); }
+.nac-exec-commercial .nac-manager-trend-plot::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px dashed var(--nac-border); pointer-events: none; }
+.nac-exec-commercial .nac-manager-trend-plot::after { content: ""; position: absolute; inset: var(--trend-zero) 0 auto; border-top: 1px solid var(--nac-border); pointer-events: none; }
+.nac-exec-commercial .nac-manager-trend-column { border: 0; padding: 0; background: transparent; cursor: pointer; position: relative; min-width: 0; border-radius: 2px; }
+.nac-exec-commercial .nac-manager-trend-column span { position: absolute; top: min(var(--trend-bar-top), calc(100% - 2px)); left: 5%; right: 5%; height: max(var(--trend-bar-height),2px); background: var(--nac-teal); border-radius: 2px; max-height: 100%; }
+.admin-shell[data-theme="dark"] .nac-exec-commercial .nac-manager-trend-column span { background: #9dc6c6; }
+.nac-exec-commercial .nac-manager-trend-column.is-missing span { height: 2px; background: transparent; border-top: 1px dashed var(--nac-ink-muted); opacity: .6; }
+.nac-exec-commercial .nac-manager-trend-column.is-selected { background: var(--nac-gold-soft); outline: 1px solid var(--nac-gold); outline-offset: 1px; z-index: 1; }
+.nac-exec-commercial .nac-manager-trend-column.is-selected:not(.is-missing) span { background: #a3834d; }
+.nac-exec-commercial .nac-manager-trend-column:focus-visible { outline: 2px solid var(--nac-gold); outline-offset: 1px; }
+.nac-exec-commercial .nac-manager-trend-dates { display: flex; justify-content: space-between; color: var(--nac-ink-muted); font-size: .67rem; padding-top: 5px; }
+.nac-exec-commercial .nac-manager-trend-note { margin: 0; font-size: .74rem; color: var(--nac-ink-muted); }
+.nac-exec-commercial .nac-overview-kpis { grid-template-columns: repeat(3,minmax(0,1fr)); }
+@media (max-width: 639px) {
+  .nac-exec-commercial .nac-overview-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .nac-exec-commercial .nac-overview-operations .nac-ent-kpi:first-child { grid-column: 1 / -1; }
+  .nac-exec-commercial .nac-overview-loading .nac-ent-kpi:first-child { grid-column: 1 / -1; }
+  .nac-exec-commercial .nac-overview-kpis .nac-ent-kpi-label { font-size: .68rem; }
+  .nac-exec-commercial .nac-overview-kpis .nac-ent-kpi-value { font-size: 1.08rem; }
+  .nac-exec-commercial .nac-overview-kpis .nac-overview-kpi--primary .nac-ent-kpi-value { font-size: 1.35rem; }
+  .nac-exec-commercial .nac-manager-trend-day { width: 100%; }
+  .nac-exec-commercial .nac-manager-trend-day select { flex: 1; }
+  .nac-exec-commercial .nac-manager-trend-plot { height: 120px; gap: 1px; }
+}
