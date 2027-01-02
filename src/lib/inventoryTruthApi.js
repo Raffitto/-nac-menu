@@ -121,8 +121,8 @@ export async function fetchInventoryTruthFoundation({
       "Fetch ingredient cost state",
     ),
     unwrap(client.from("inventory_supplier_catalogue_items").select(CATALOGUE_SELECT), "Fetch supplier catalogue"),
-    client.from("inventory_movements").select("id", { count: "exact", head: true }).limit(1),
-    client.from("inventory_stock_counts").select("id", { count: "exact", head: true }).eq("status", "posted").limit(1),
+    applyBranch(client.from("inventory_movements").select("id", { count: "exact", head: true }), { branchId: clamped, rbacProfile }).limit(1),
+    applyBranch(client.from("inventory_stock_counts").select("id", { count: "exact", head: true }), { branchId: clamped, rbacProfile }).eq("status", "posted").limit(1),
   ]);
 
   const movementCount = movementProbe.error ? null : Number(movementProbe.count || 0);

@@ -42,6 +42,7 @@ import {recipePrintJob} from "../dashboard/print/printJobs";
 import FoodBibleCard from "./FoodBibleCard";
 import { formatSar } from "./costTrust";
 import { popCardTarget } from "./foodBibleCardNav";
+import { inventoryWorkspaceScopeKey } from "./inventoryWorkspaceScope";
 import "./foodBibleCatalogue.css";
 
 const READINESS_FILTERS = [
@@ -63,7 +64,7 @@ const CATALOGUE_FILTERS = [
 
 // A new branch owns a new catalogue, selection, editor and request lifecycle.
 export default function FoodBibleView(props) {
-  return <FoodBibleCatalogue key={props.branchId || "none"} {...props} />;
+  return <FoodBibleCatalogue key={inventoryWorkspaceScopeKey(props)} {...props} />;
 }
 
 function FoodBibleCatalogue({

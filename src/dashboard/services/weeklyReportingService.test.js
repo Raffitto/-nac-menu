@@ -1,5 +1,7 @@
 import {
   aggregateOrdersForPeriod,
+  beverageSales,
+  applyV3WastageToSnapshot,
   assertReportAccess,
   buildWeeklySnapshotFromSources,
   coverageForDates,
@@ -71,6 +73,85 @@ describe("weeklyReportingService", () => {
     );
     expect(completeZero.netSalesMinor).toBe(0);
     expect(completeZero.coverage.complete).toBe(true);
+  });
+
+
+  test("does not certify open-only, void-only, null-sale, or mixed-valid-invalid days as zero or complete", () => {
+    const rows = [
+      order(WEEK_DATES[0], {status:"open", net_sales: 100}),
+      order(WEEK_DATES[1], {status:"voided", net_sales: 0}),
+      {...order(WEEK_DATES[2]), net_sales:null},
+      order(WEEK_DATES[3], {id:"known-completed", net_sales:115}),
+      {...order(WEEK_DATES[3], {id:"malformed-completed"}), net_sales:"  "},
+      order(WEEK_DATES[4], {net_sales:0, covers:0}),
+      order(WEEK_DATES[5], {net_sales:115}),
+    ];
+    const metric = aggregateOrdersForPeriod(rows, WEEK_DATES);
+    expect(metric.netSalesMinor).toBeNull();
+    expect(metric.coverage.coveredDates).toEqual(WEEK_DATES.slice(4, 6));
+    expect(metric.partial).toMatchObject({netSalesMinor:10000, orders:2, zeroValueCompletedOrders:1});
+    expect(metric.conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({type:"unverified_completed_sales_dates", dates:expect.arrayContaining([
+        expect.objectContaining({date:WEEK_DATES[0],openOrders:1}),
+        expect.objectContaining({date:WEEK_DATES[2],invalidCompletedSales:1}),
+        expect.objectContaining({date:WEEK_DATES[3],invalidCompletedSales:1}),
+      ])}),
+    ]));
+    expect(aggregateOrdersForPeriod(rows.slice(0,3), WEEK_DATES).partial).toBeNull();
+  });
+
+  test("preserves valid net sales but refuses to synthesize missing guest and discount amounts", () => {
+    const metric = aggregateOrdersForPeriod([
+      {...order(WEEK_DATES[0], {net_sales:115}), covers:null, discount:null},
+    ], [WEEK_DATES[0]]);
+    expect(metric).toMatchObject({netSalesMinor:10000,orders:1,guests:null,avgGuestMinor:null,discountMinor:null,discountExVatMinor:null});
+  });
+
+  test("only exposes mapped completed beverage item-line evidence as Ex-VAT partial, not a financial total", () => {
+    const item = (date, category, amount, status="completed", branch="khobar") =>
+      ({business_date:date,canonical_category:category,net_amount:amount,status,branch_id:branch});
+    const rows = [
+      item(WEEK_DATES[0],"coffee",220),  // 10 Cortado x SAR22 => SAR191.30 Ex-VAT.
+      item(WEEK_DATES[0],"other_beverage",115),
+      item(WEEK_DATES[0],"unclassified",99),
+      item(WEEK_DATES[0],"coffee",100,"open"),
+      item(WEEK_DATES[0],"coffee",100,"voided"),
+      item(WEEK_DATES[0],"coffee",null),
+      item(WEEK_DATES[0],"coffee",115,"completed","hettin"),
+      item(WEEK_DATES[1],"coffee",115,"open"),
+      item("2026-12-19","coffee",115),
+    ];
+    const result = beverageSales(rows,WEEK_DATES,"khobar");
+    expect(result).toMatchObject({
+      netSalesMinor:null, partialMinor:29130, status:"partial", mappedRows:2,
+      unclassifiedRows:1, missingAmountRows:1, excludedNonCompletedRows:3,
+      coverage:{available:1,expected:7,complete:false},
+    });
+    expect(result.basis).toMatch(/not a complete beverage sales total/);
+    expect(result.coverage.label).toBe("1/7 dates with completed item-line evidence");
+    const allDates = beverageSales(WEEK_DATES.map(d=>item(d,"coffee",115)),WEEK_DATES,"khobar");
+    expect(allDates).toMatchObject({netSalesMinor:null,partialMinor:70000,status:"partial",coverage:{complete:true}});
+    expect(beverageSales([item(WEEK_DATES[0],"food",115)],WEEK_DATES,"khobar")).toMatchObject({partialMinor:null,status:"unavailable"});
+    expect(beverageSales([item(WEEK_DATES[0],"coffee",0)],WEEK_DATES,"khobar")).toMatchObject({partialMinor:0,status:"partial"});
+    expect(beverageSales([item(WEEK_DATES[0],"coffee",100,"open")],WEEK_DATES,"khobar").partialMinor).toBeNull();
+  });
+
+  test("departmental report never prints management-week beverage evidence for another V3 range", () => {
+    const snapshot = buildWeeklySnapshotFromSources({
+      branchId:"khobar",weekEnding:"2026-12-26",sources:{
+        orders:WEEK_DATES.map(d=>order(d)),
+        orderItems:[{business_date:WEEK_DATES[0],canonical_category:"coffee",net_amount:220,status:"completed",branch_id:"khobar"}],
+      },
+    });
+    expect(snapshot.departmental.bar).toMatchObject({
+      beverageSalesMinor:null,mappedBeverageExVatSubtotal:"191.30 SAR",beverageStatus:"partial",
+      beverageScope:"2026-12-20 to 2026-12-26",
+    });
+    const rebound = applyV3WastageToSnapshot(snapshot,{ok:true,records:[]},{deptStartDate:"2026-12-27",deptEndDate:"2026-12-30"});
+    expect(rebound.departmental.bar).toMatchObject({
+      mappedBeverageExVatSubtotal:"Unavailable", beverageStatus:"unavailable",
+      beverageCoverage:"Department dates differ from the management-week sales query.",
+    });
   });
 
   test("detects duplicate orders and conflicting revisions without summing them twice", () => {

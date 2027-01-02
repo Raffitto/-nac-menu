@@ -146,6 +146,7 @@ export function matchedPriorYearDate(iso) {
 }
 
 export function toHalalas(value) {
+  if ((typeof value !== "number" && typeof value !== "string") || (typeof value === "string" && !value.trim())) return null;
   const n = toFiniteNumber(value);
   if (n === null) return null;
   return Math.round(n * 100);
@@ -306,6 +307,10 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
       openOrders: 0,
       zeroValueCompletedOrders: 0,
       covered: false,
+      invalidCompletedSales: 0,
+      unknownStatusRows: 0,
+      missingGuests: false,
+      missingDiscount: false,
     });
   }
 
@@ -313,7 +318,6 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
     const date = String(row.business_date || "").slice(0, 10);
     const bucket = byDate.get(date);
     if (!bucket) continue;
-    bucket.covered = true;
     if (isVoided(row.status)) {
       bucket.voidCount += 1;
       continue;
@@ -322,18 +326,36 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
       bucket.openOrders += 1;
       continue;
     }
-    if (!isCompletedOrder(row)) continue;
+    if (!isCompletedOrder(row)) {
+      bucket.unknownStatusRows += 1;
+      continue;
+    }
     const sales = toHalalas(row.net_sales);
     const guests = toFiniteNumber(row.covers);
     const discount = toHalalas(row.discount);
-    if (sales !== null) bucket.grossSalesMinor += sales;
+    if (sales === null) {
+      bucket.invalidCompletedSales += 1;
+      continue;
+    }
+    bucket.covered = true;
+    bucket.grossSalesMinor += sales;
     if (sales === 0) bucket.zeroValueCompletedOrders += 1;
     if (guests !== null) bucket.guests += guests;
+    else bucket.missingGuests = true;
     if (discount !== null) bucket.discountMinor += discount;
+    else bucket.missingDiscount = true;
     bucket.orders += 1;
   }
 
-  const availableDates = new Set([...byDate.entries()].filter(([, b]) => b.covered).map(([d]) => d));
+  // Open, void-only or unknown-status rows are not proof that a business day
+  // has closed with zero sales. If any completed amount is missing, exclude
+  // the whole day from its verified subtotal rather than silently undercount.
+  const availableDates = new Set([...byDate.entries()].filter(([, b]) =>
+    b.covered && !b.invalidCompletedSales && !b.unknownStatusRows).map(([d]) => d));
+  const incompleteEvidenceDates = [...byDate.entries()].filter(([, b]) =>
+    b.invalidCompletedSales || b.unknownStatusRows || (!b.covered && (b.openOrders || b.voidCount)))
+    .map(([date, b]) => ({ date, invalidCompletedSales: b.invalidCompletedSales, unknownStatusRows: b.unknownStatusRows, openOrders: b.openOrders, voidCount: b.voidCount }));
+  if (incompleteEvidenceDates.length) conflicts.push({ type: "unverified_completed_sales_dates", dates: incompleteEvidenceDates });
   const coverage = coverageForDates(expected, availableDates);
   if (coverage.available === 0) {
     return {
@@ -352,6 +374,8 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
   let voidCount = 0;
   let openOrders = 0;
   let zeroValueCompletedOrders = 0;
+  let missingGuests = false;
+  let missingDiscount = false;
   for (const date of coverage.coveredDates) {
     const bucket = byDate.get(date);
     grossSalesMinor += bucket.grossSalesMinor;
@@ -361,7 +385,12 @@ export function aggregateOrdersForPeriod(rows, expectedDates, { completeRequired
     voidCount += bucket.voidCount;
     openOrders += bucket.openOrders;
     zeroValueCompletedOrders += bucket.zeroValueCompletedOrders;
+    missingGuests ||= bucket.missingGuests;
+    missingDiscount ||= bucket.missingDiscount;
   }
+
+  if (missingGuests) guests = null;
+  if (missingDiscount) discountMinor = null;
 
   const netSalesMinor = exVatMinorFromGrossMinor(grossSalesMinor);
   const vatMinor = vatMinorFromGrossMinor(grossSalesMinor);
@@ -876,50 +905,59 @@ export function buildStockPack({ movements, ingredients, recipes, invoices, week
   };
 }
 
-function beverageSales(items, expectedDates) {
-  if (!Array.isArray(items)) {
-    return { netSalesMinor: null, coverage: coverageForDates(expectedDates, new Set()), status: "unavailable" };
-  }
+export const MAPPED_BEVERAGE_BASIS =
+  "Mapped completed Foodics item-line subtotal, Ex-VAT (stored VAT-inclusive line amount ÷ 1.15). " +
+  "Unclassified items, unmapped discounts and order-total reconciliation are not included; not a complete beverage sales total.";
+
+export function beverageSales(items, expectedDates, branchId = null) {
   const expectedSet = new Set(expectedDates);
-  const mapped = items.filter((row) => {
-    const cat = String(row.canonical_category || row.source_category || "").toLowerCase();
-    return BEVERAGE_CATEGORIES.includes(cat);
-  });
-  const unclassified = items.filter((row) => String(row.canonical_category || "").toLowerCase() === "unclassified");
-  if (!mapped.length && unclassified.length === items.length && items.length > 0) {
-    return {
-      netSalesMinor: null,
-      coverage: coverageForDates(expectedDates, new Set()),
-      status: "unavailable",
-      reason: "No verified beverage category mapping on covered item rows.",
-    };
+  const scoped = Array.isArray(items) ? items.filter((row) =>
+    (!branchId || row.branch_id === branchId) &&
+    expectedSet.has(String(row.business_date || "").slice(0, 10))) : [];
+  const completed = scoped.filter(isCompletedOrder);
+  const dates = new Set();
+  let mappedRows = 0;
+  let unclassifiedRows = 0;
+  let missingAmountRows = 0;
+  let mappedGrossMinor = 0;
+
+  for (const row of completed) {
+    const category = String(row.canonical_category || row.source_category || "").trim().toLowerCase();
+    const amount = toHalalas(row.net_amount);
+    if (amount !== null) dates.add(String(row.business_date).slice(0, 10));
+    else missingAmountRows += 1;
+    if (BEVERAGE_CATEGORIES.includes(category)) {
+      if (amount !== null) {
+        mappedRows += 1;
+        mappedGrossMinor += amount;
+      }
+    } else if (!["food", "dessert"].includes(category)) {
+      unclassifiedRows += 1;
+    }
   }
-  const dates = new Set(
-    items
-      .map((row) => String(row.business_date || "").slice(0, 10))
-      .filter((d) => expectedSet.has(d)),
-  );
-  const coverage = coverageForDates(expectedDates, dates);
-  if (coverage.available === 0) {
-    return { netSalesMinor: null, coverage, status: "unavailable" };
-  }
-  let netSalesMinor = 0;
-  for (const row of mapped) {
-    const date = String(row.business_date || "").slice(0, 10);
-    if (!expectedSet.has(date) || isVoided(row.status)) continue;
-    const n = toHalalas(row.net_amount);
-    if (n !== null) netSalesMinor += n;
-  }
-  if (!coverage.complete) {
-    return {
-      netSalesMinor: null,
-      coverage,
-      status: "incomplete",
-      incompleteLabel: "Unavailable (incomplete: " + coverage.available + "/" + coverage.expected + " days)",
-      partialMinor: netSalesMinor,
-    };
-  }
-  return { netSalesMinor, coverage, status: "live" };
+
+  const dateCoverage = coverageForDates(expectedDates, dates);
+  const coverage = {
+    ...dateCoverage,
+    label: dateCoverage.available + "/" + dateCoverage.expected + " dates with completed item-line evidence",
+  };
+  const partialMinor = mappedRows > 0 ? exVatMinorFromGrossMinor(mappedGrossMinor) : null;
+  return {
+    // Even complete date coverage is only coverage of retrieved item lines,
+    // not proof of a reconciled beverage revenue total.
+    netSalesMinor: null,
+    partialMinor,
+    coverage,
+    status: partialMinor === null ? "unavailable" : "partial",
+    basis: MAPPED_BEVERAGE_BASIS,
+    mappedRows,
+    unclassifiedRows,
+    missingAmountRows,
+    excludedNonCompletedRows: scoped.length - completed.length,
+    reason: partialMinor === null
+      ? "No verified mapped completed beverage line subtotal for this range."
+      : "The mapped Ex-VAT subtotal is separate evidence, not a financial total.",
+  };
 }
 
 function recipeCoverage(recipes, ingredients) {
@@ -1089,7 +1127,7 @@ export function buildWeeklySnapshotFromSources({
   }
 
   const recipes = recipeCoverage(sources.recipes, sources.ingredients);
-  const beverage = beverageSales(items, windows.week.dates);
+  const beverage = beverageSales(items, windows.week.dates, branchId);
   const menuActivity = {...weeklyMenuActivity(sources.menuRollupRows, branchId, windows.week.dates), reason:sources.menuRollupReason || null};
 
   const freshness = Array.isArray(sources.freshness) ? sources.freshness : [];
@@ -1291,8 +1329,19 @@ export function buildDepartmentalPacks(snapshot) {
     },
     bar: {
       title: "Bar",
-      beverageSalesMinor: snapshot.beverage.netSalesMinor,
-      beverageStatus: snapshot.beverage.status,
+      // Department dates can differ from the management-week sales query.
+      // Never print a management-week beverage value beneath another range.
+      beverageSalesMinor: null,
+      mappedBeverageExVatSubtotal: snapshot.stock.weekStart === snapshot.weekStart && snapshot.stock.weekEnding === snapshot.weekEnding
+        ? formatMinorSar(snapshot.beverage?.partialMinor) : UNAVAILABLE_LABEL,
+      beverageStatus: snapshot.stock.weekStart === snapshot.weekStart && snapshot.stock.weekEnding === snapshot.weekEnding
+        ? snapshot.beverage?.status || "unavailable" : "unavailable",
+      beverageScope: snapshot.weekStart + " to " + snapshot.weekEnding,
+      beverageCoverage: snapshot.stock.weekStart === snapshot.weekStart && snapshot.stock.weekEnding === snapshot.weekEnding
+        ? snapshot.beverage?.coverage?.label || UNAVAILABLE_LABEL : "Department dates differ from the management-week sales query.",
+      beverageBasis: snapshot.beverage?.basis || MAPPED_BEVERAGE_BASIS,
+      unclassifiedBeverageSourceRows: snapshot.stock.weekStart === snapshot.weekStart && snapshot.stock.weekEnding === snapshot.weekEnding
+        ? snapshot.beverage?.unclassifiedRows ?? null : null,
       wastage: snapshot.stock.john.bar_products_waste.length + snapshot.stock.john.bar_production_waste.length + snapshot.stock.john.bar_raw_waste.length,
       transfer: snapshot.stock.john.bar_production_transfer.length + snapshot.stock.john.bar_raw_transfer.length,
       payroll: null,

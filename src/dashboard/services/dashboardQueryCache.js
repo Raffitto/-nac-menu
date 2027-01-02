@@ -37,16 +37,16 @@ export function peekDashboardQueryCache(keyParts) {
   return undefined;
 }
 
-export function rpcCacheKey(name, params = {}) {
-  return ["rpc", name, JSON.stringify(params || {})];
+export function rpcCacheKey(name, params = {}, accountScope = null) {
+  return ["rpc", name, JSON.stringify(params || {}), ...(accountScope ? ["account", accountScope] : [])];
 }
 
-export async function cachedRpcQuery(supabaseClient, name, params = {}, { bypass = false } = {}) {
+export async function cachedRpcQuery(supabaseClient, name, params = {}, { bypass = false, accountScope = null } = {}) {
   if (!supabaseClient || typeof supabaseClient.rpc !== "function") {
     return { data: null, error: { message: "RPC client unavailable" } };
   }
   return cachedDashboardQuery(
-    rpcCacheKey(name, params),
+    rpcCacheKey(name, params, accountScope),
     () => supabaseClient.rpc(name, params),
     { bypass },
   );
