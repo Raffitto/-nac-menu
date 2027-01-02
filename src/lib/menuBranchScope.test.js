@@ -36,6 +36,12 @@ describe("menuBranchScope", () => {
     expect(resolveMenuEditorBranch(admin, "jeddah")).toBe("jeddah");
   });
 
+  test("explicit multi-branch scope can select Hettin but cannot write outside assignments", () => {
+    const assigned={authenticated:true,allBranches:false,branchScope:"khobar",branchIds:["khobar","hettin"],permissions:["manage:menu"]};
+    expect(resolveMenuEditorBranch(assigned,"hettin")).toBe("hettin");
+    expect(assertMenuBranchAccess(assigned,"hettin")).toBe("hettin");
+    expect(()=>assertMenuBranchAccess(assigned,"jeddah")).toThrow(/assigned branch/);
+  });
   test("canManageGlobalAddOns only for network admins", () => {
     expect(canManageGlobalAddOns(khobarGm)).toBe(false);
     expect(canManageGlobalAddOns(admin)).toBe(true);

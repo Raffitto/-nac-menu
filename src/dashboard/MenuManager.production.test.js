@@ -41,6 +41,7 @@ describe("MenuManager production layout and loading contract", () => {
       .filter(Boolean);
     const allowedCatalogueColumns = [
       "id",
+      "branch_id",
       "name_en",
       "name_ar",
       "price",
@@ -125,7 +126,7 @@ describe("MenuManager production layout and loading contract", () => {
     expect(componentSource).toContain("They remain hidden until activated.");
   });
 
-  test("visibility changes use drafts in staging and direct visibility updates in production", () => {
+  test("visibility changes use selected-placement drafts in staging and atomic linked availability in production", () => {
     expect(componentSource).toContain("saveMenuItemDraft({");
     expect(componentSource).toContain("isStagingCatalogueMode()");
     const visibilitySave = componentSource.slice(
@@ -134,7 +135,9 @@ describe("MenuManager production layout and loading contract", () => {
     );
     expect(visibilitySave).toContain("isStagingCatalogueMode()");
     expect(visibilitySave).toContain("saveMenuItemDraft");
-    expect(visibilitySave).toContain("applyMenuItemVisibility");
+    expect(visibilitySave).not.toContain("applyMenuItemVisibility(");
+    expect(componentSource).toContain("applyLinkedMenuAvailability({");
+    expect(componentSource).toContain("LINKED_AVAILABILITY_UNAVAILABLE");
     expect(cssSource).toMatch(/@media \(max-width: 768px\)[\s\S]*\.mm-editor-footer/);
   });
 

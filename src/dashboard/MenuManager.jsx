@@ -32,15 +32,12 @@ import {
 } from "lucide-react";
 import {
   getCategories,
-  applyMenuItemVisibility,
-
   addExistingItemsToSection,
   fetchBranchMenuItemRows,
   createMenuItemPlacements,
   fetchPlacementGroupMembers,
   fetchPlacementGroupIndex,
   deleteMenuItem,
-  toggleSoldOut,
   assertMenuMutation,
   sanitizeMenuItemPayload,
   fetchMenuItemById,
@@ -64,6 +61,8 @@ import {
   MENU_PUBLISH_STAGES,
 } from "../lib/menuApi";
 import { usesLiveAvailability } from "./menuAvailability";
+import { applyLinkedMenuAvailability, linkedAvailabilityTargets, linkedAvailabilityMessage, LINKED_AVAILABILITY_UNAVAILABLE } from "../lib/menuLinkedAvailability";
+import LinkedDessertContext,{ resolveSharedDesserts } from "./menuPublish/LinkedDessertContext";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
 import { listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
 import { isStagingCatalogueMode } from "../lib/stagingCatalogueGuard";
@@ -118,7 +117,7 @@ import MenuCommandPalette from "./menuInteraction/MenuCommandPalette";
 import MenuLassoLayer from "./menuInteraction/MenuLassoLayer";
 import MenuMoveToSheet from "./menuInteraction/MenuMoveToSheet";
 import { isApplePlatform, isEditableTarget, isModKey } from "../lib/menuInteraction/platform";
-import { moveSelectedGroup, shouldConfirmBulk } from "../lib/menuInteraction/groupOrdering";
+import { moveSelectedGroup } from "../lib/menuInteraction/groupOrdering";
 import { flattenVisibleItems } from "../lib/menuInteraction/selectionModel";
 import { summarizeSelectionAggregates } from "../lib/menuInteraction/selectionAggregates";
 import {
@@ -154,6 +153,7 @@ import {
 import { useRbac } from "./context/RbacContext";
 import {
   resolveMenuEditorBranch,
+  menuEditorBranchIds,
   canEditMenuEngineering,
   assertMenuBranchAccess,
   canManageGlobalAddOns,
@@ -180,8 +180,20 @@ function newPlacementRowKey(itemId = null) {
   return `placement-${Date.now()}-${placementRowSequence}`;
 }
 
+function resolveLinkedAvailabilityIntent(form, item) {
+  const soldOut = Boolean(form.soldOut) !== Boolean(item.sold_out) ? Boolean(form.soldOut) : null;
+  if (!form.visibilityChanged) return {soldOut};
+  if (form.mode === "restore_linked") return {visibilityAction:"restore_group",soldOut};
+  if (form.mode === "active") return {visibilityAction:"show_placement",soldOut};
+  if (form.mode === "indefinite") return {visibilityAction:"hide_group",soldOut};
+  const hiddenUntil=computeHiddenUntilIso({mode:form.mode,hours:form.hours,dateTimeLocal:form.dateTime});
+  if (!hiddenUntil) throw new Error("Enter a valid future reopen time");
+  return {visibilityAction:"hide_group_until",hiddenUntil,soldOut};
+}
+
 function resolveVisibilityPatch(form) {
   const patch = { sold_out: Boolean(form.soldOut) };
+  if (form.mode === "unchanged") return patch;
   if (form.mode === "active") {
     patch.active = true;
     patch.hidden_until = null;
@@ -205,6 +217,7 @@ function resolveVisibilityPatch(form) {
 
 const MENU_CATALOGUE_SELECT = [
   "id",
+  "branch_id",
   "name_en",
   "name_ar",
   "price",
@@ -332,6 +345,7 @@ function ToggleSwitch({ value, onChange, ariaLabel }) {
 
 function ItemVisibilityModal({
   live,
+  draftMode,
   item,
   form,
   setForm,
@@ -357,34 +371,44 @@ function ItemVisibilityModal({
         <h4>Guest menu visibility</h4>
         <p className="mm-hide-dialog-sub">
           {item?.name_en} — {live
-            ? "This updates availability on the guest menu across linked placements. It does not publish other edits."
-            : "This saves a draft for the selected branch. Guests still see the published item."}
+            ? "Exact linked placements in this branch share 86 and linked hides. Restore only recorded linked hides; independent hidden/staged placements stay hidden. No other edits are published."
+            : draftMode ? "This saves a draft for the selected placement only in staging. Guests are not changed." : "Live linked availability is not enabled in this environment."}
         </p>
+        {!item?.placement_group_id && <p className="mm-hide-dialog-sub">Single placement: matching names do not establish an exact link.</p>}
         <div className="mm-hide-options">
+          <label className={`mm-hide-option ${form.mode === "unchanged" ? "selected" : ""}`}>
+            <input type="radio" name="visMode" checked={form.mode === "unchanged"} onChange={()=>setForm(f=>({...f,mode:"unchanged",visibilityChanged:false}))}/>
+            <span>Keep current visibility ({getItemVisibilityBadge(item).label})</span>
+          </label>
           <label className={`mm-hide-option ${form.mode === "active" ? "selected" : ""}`}>
             <input
               type="radio"
               name="visMode"
               checked={form.mode === "active"}
-              onChange={() => setForm((f) => ({ ...f, mode: "active" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "active", visibilityChanged:true }))}
             />
-            <span>Visible on guest menu</span>
+            <span>Show this placement only</span>
           </label>
+          {live && <label className={`mm-hide-option ${form.mode === "restore_linked" ? "selected" : ""}`}>
+            <input type="radio" name="visMode" checked={form.mode === "restore_linked"}
+              onChange={() => setForm((f)=>({...f,mode:"restore_linked",visibilityChanged:true}))}/>
+            <span>Restore previously linked hides</span>
+          </label>}
           <label className={`mm-hide-option ${form.mode === "indefinite" ? "selected" : ""}`}>
             <input
               type="radio"
               name="visMode"
               checked={form.mode === "indefinite"}
-              onChange={() => setForm((f) => ({ ...f, mode: "indefinite" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "indefinite", visibilityChanged:true }))}
             />
-            <span>Hidden until manually restored</span>
+            <span>{live ? "Hide all exact linked placements until restored" : "Hidden until manually restored"}</span>
           </label>
           <label className={`mm-hide-option ${form.mode === "hours" ? "selected" : ""}`}>
             <input
               type="radio"
               name="visMode"
               checked={form.mode === "hours"}
-              onChange={() => setForm((f) => ({ ...f, mode: "hours" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "hours", visibilityChanged:true }))}
             />
             <span>Hide — reopen automatically after</span>
             <input
@@ -393,7 +417,7 @@ function ItemVisibilityModal({
               min={1}
               max={168}
               value={form.hours}
-              onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))}
+              onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value, visibilityChanged:true }))}
               disabled={form.mode !== "hours"}
             />
             <span>hours</span>
@@ -403,20 +427,20 @@ function ItemVisibilityModal({
               type="radio"
               name="visMode"
               checked={form.mode === "datetime"}
-              onChange={() => setForm((f) => ({ ...f, mode: "datetime" }))}
+              onChange={() => setForm((f) => ({ ...f, mode: "datetime", visibilityChanged:true }))}
             />
             <span>Hide until date & time</span>
             <input
               type="datetime-local"
               className="mm-hide-datetime-input"
               value={form.dateTime}
-              onChange={(e) => setForm((f) => ({ ...f, dateTime: e.target.value }))}
+              onChange={(e) => setForm((f) => ({ ...f, dateTime: e.target.value, visibilityChanged:true }))}
               disabled={form.mode !== "datetime"}
             />
           </label>
         </div>
         <div className="mm-visibility-sold-out-row">
-          <span className="mm-toggle-label">Sold out (visible but unavailable)</span>
+          <span className="mm-toggle-label">86 · Sold out (visibility stays unchanged)</span>
           <ToggleSwitch
             value={form.soldOut}
             onChange={(v) => setForm((f) => ({ ...f, soldOut: v }))}
@@ -426,9 +450,9 @@ function ItemVisibilityModal({
           <button className="mm-btn mm-btn-secondary" onClick={onCancel} disabled={loading}>
             Cancel
           </button>
-          <button className="mm-btn mm-btn-primary" onClick={onConfirm} disabled={loading}>
+          <button className="mm-btn mm-btn-primary" onClick={onConfirm} disabled={loading || (!live && !draftMode)}>
             {loading ? <Loader2 size={14} className="mm-spin-icon" /> : null}
-            {live ? "Update live availability" : "Save visibility draft"}
+            {live ? "Update live availability" : draftMode ? "Save visibility draft" : "Unavailable"}
           </button>
         </div>
       </motion.div>
@@ -448,14 +472,12 @@ export default function MenuManager() {
   const readOnlyMenu = !canEditMenuEngineering(rbac.profile);
   const menuBranchOptions = useMemo(
     () =>
-      rbac.canAccessAllBranches()
-        ? branchDisplayOptions("dashboardName")
-        : branchDisplayOptions("dashboardName").filter((o) => o.value === rbac.profile.branchScope),
+      branchDisplayOptions("dashboardName").filter((o) => menuEditorBranchIds(rbac.profile).includes(o.value)),
     [rbac],
   );
   const showMenuBranchSelector = menuBranchOptions.length > 1;
   const [menuBranch, setMenuBranch] = useState(() => resolveMenuEditorBranch(rbac.profile, null));
-  const reorderScopeKey = JSON.stringify([rbac.profile?.email, rbac.profile?.role, rbac.profile?.branchScope, rbac.profile?.allBranches, menuBranch]);
+  const reorderScopeKey = JSON.stringify([rbac.profile?.email, rbac.profile?.role, rbac.profile?.branchScope, rbac.profile?.allBranches, menuEditorBranchIds(rbac.profile).sort(), [...(rbac.profile?.permissions||[])].sort(), menuBranch]);
   const reorderScopeRef = useRef(reorderScopeKey);
   reorderScopeRef.current = reorderScopeKey;
   const privateReorder = usePrivateMenuReorder({
@@ -473,6 +495,8 @@ export default function MenuManager() {
   const [activeTab, setActiveTab] = useState("menu");
   const [categories, setCategories] = useState([]);
   const [selectedCatId, setSelectedCatId] = useState(null);
+  const selectedCatIdRef=useRef(selectedCatId);selectedCatIdRef.current=selectedCatId;
+  const [dessertHostId,setDessertHostId]=useState(null);
   const [menuData, setMenuData] = useState([]);
   const [addOns, setAddOns] = useState([]);
   const [allergens, setAllergens] = useState([]);
@@ -494,6 +518,7 @@ export default function MenuManager() {
     soldOut: false,
   });
   const [visibilityLoading, setVisibilityLoading] = useState(false);
+  const availabilityOperationRef=useRef(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [publishStage, setPublishStage] = useState(null);
   const [publishStatus, setPublishStatus] = useState(null);
@@ -807,7 +832,7 @@ export default function MenuManager() {
           }
         }
       }
-      if (requestId !== menuLoadRequestRef.current) return;
+      if (requestId !== menuLoadRequestRef.current || reorderScopeRef.current!==reorderScopeKey) return;
 
       const canonicalSections = (sections || []).map((sec) => ({
         ...sec,
@@ -825,7 +850,8 @@ export default function MenuManager() {
       const groupIds = [
         ...new Set(flatItems.map((it) => it.placement_group_id).filter(Boolean))];
       if (groupIds.length > 0) {
-        const { data: groupRows } = await fetchPlacementGroupIndex(groupIds);
+        const { data: groupRows } = await fetchPlacementGroupIndex(groupIds,menuBranch);
+        if(requestId!==menuLoadRequestRef.current || reorderScopeRef.current!==reorderScopeKey)return;
         const catalog = sectionsCatalogRef.current;
         const cats = categoriesRef.current;
         const sectionsById = Object.fromEntries(catalog.map((s) => [s.id, s]));
@@ -907,12 +933,25 @@ export default function MenuManager() {
     }
   }, [showToast]);
 
+  const previousAvailabilityScope=useRef(reorderScopeKey);
+  useEffect(()=>{
+    if(previousAvailabilityScope.current===reorderScopeKey)return;
+    previousAvailabilityScope.current=reorderScopeKey;
+    availabilityOperationRef.current=null;
+    setVisibilityTarget(null);setVisibilityLoading(false);setDessertHostId(null);
+    setMenuData([]);setCategories([]);setSectionsCatalog([]);setSelectedCatId(null);menuLoadRequestRef.current+=1;
+    selectionApi.clear();setTouchSelectMode(false);
+    setEditorOpen(false);setEditorBaseline(null);editorContentBase.current=null;setAddItemModalOpen(false);setConfirm(null);
+    setOrderStatus(null);setContextMenu(null);
+  },[reorderScopeKey]);
+
   useEffect(() => {
     const scoped = resolveMenuEditorBranch(rbac.profile, menuBranch);
-    if (scoped && scoped !== menuBranch) setMenuBranch(scoped);
+    if (scoped !== menuBranch) setMenuBranch(scoped);
   }, [rbac.profile, menuBranch]);
 
   useEffect(() => {
+    if (!menuBranch) { setLoading(false);setError("No authorized menu branch is assigned.");return undefined; }
     if (!isSupabaseConfigured()) {
       setLoading(false);
       setError("Menu Manager is temporarily unavailable. Contact your NAC administrator.");
@@ -1092,13 +1131,15 @@ export default function MenuManager() {
 
   // ── Category CRUD ──
 
-  const handleSelectCategory = useCallback((catId) => {
+  const handleSelectCategory = useCallback((catId,{dessertHostId:contextHost=null}={}) => {
     const applySelection = () => {
       if (catId === selectedCatId) {
         loadMenuForCategory(catId);
       }
+      if(catId!==selectedCatId){setMenuData([]);setVisibilityTarget(null);selectionApi.clear();setTouchSelectMode(false);}
       lastLoadedCatRef.current = null;
       setSelectedCatId(catId);
+      setDessertHostId(contextHost);
       setSearchQuery("");
       setActiveFilter("all");
     };
@@ -1111,7 +1152,7 @@ export default function MenuManager() {
       return;
     }
     applySelection();
-  }, [selectedCatId, loadMenuForCategory, editorOpen, editorDirty, requestLeaveWithUnsavedCheck]);
+  }, [selectedCatId, loadMenuForCategory, editorOpen, editorDirty, requestLeaveWithUnsavedCheck, selectionApi]);
 
   const handleAddCategory = useCallback(() => {
     if (readOnlyMenu) return;
@@ -1380,7 +1421,7 @@ export default function MenuManager() {
     showToast, readOnlyMenu, noteDraftChanged]);
 
   const openEditItem = useCallback(async (item) => {
-    if (readOnlyMenu) return;
+    if (readOnlyMenu || item.branch_id!==menuBranch || reorderScopeRef.current!==reorderScopeKey) return;
     editorContentBase.current = null;
     let record = item;
     if (item?.id && supabase && (item.desc_en === undefined || item.desc_ar === undefined)) {
@@ -1396,6 +1437,7 @@ export default function MenuManager() {
         record = item;
       }
     }
+    if(reorderScopeRef.current!==reorderScopeKey)return;
     const secRow = sectionsCatalog.find((s) => s.id === record.section_id);
     const categoryId = secRow?.category_id || record.category_id || selectedCatId || "";
 
@@ -1407,7 +1449,7 @@ export default function MenuManager() {
         const original=rows.find(row=>row.id===record.id);
         editorContentBase.current={rows,itemId:record.id,scope:reorderScopeKey,draft};
         record={...record,...original,...(draft?.changes||{})};
-      } catch(error){showToast(error.message||ITEM_EDIT_UNAVAILABLE,"error");}
+      } catch(error){if(reorderScopeRef.current!==reorderScopeKey)return;showToast(error.message||ITEM_EDIT_UNAVAILABLE,"error");}
     }
     setEditorMode("edit");
     setEditingItem({
@@ -1440,6 +1482,7 @@ export default function MenuManager() {
       linkedAddonIds = (record.add_ons || []).map((a) => a.id || a);
       linkedAllergenIds = (record.allergens || []).map((a) => a.id || a);
     }
+    if(reorderScopeRef.current!==reorderScopeKey)return;
     setItemAllergenIds(Array.isArray(record.draftAllergenIds) ? record.draftAllergenIds : linkedAllergenIds);
     setItemAddOnIds(linkedAddonIds);
     setImageFile(null);
@@ -1450,7 +1493,8 @@ export default function MenuManager() {
     setPlacementGroupId(groupId);
 
     if (groupId) {
-      const { data: members } = await fetchPlacementGroupMembers(groupId);
+      const { data: members } = await fetchPlacementGroupMembers(groupId,menuBranch);
+      if(reorderScopeRef.current!==reorderScopeKey)return;
       const extras = hydratePlacementCategoryIds(
         buildExtraPlacementsFromMembers(
           members,
@@ -1604,127 +1648,81 @@ export default function MenuManager() {
     noteDraftChanged, editorBaseline, privateItemEditAvailable, privateItemEditBusy, privateReorderBusy, stagePrivateItemEdit, refreshPrivateItemEdits, reorderScopeKey,
   ]);
 
-  const handleToggleSoldOut = useCallback(async (item) => {
-    if (readOnlyMenu) return;
-    const newVal = !item.sold_out;
-    try {
-      assertMenuBranchAccess(rbac.profile, menuBranch);
-      if (liveAvailability || !isStagingCatalogueMode()) {
-        assertMenuMutation(await toggleSoldOut(item.id, newVal), "toggleSoldOut");
-        const verified = await fetchMenuItemById(item.id);
-        if (verified.error || verified.data?.sold_out !== newVal) throw new Error("Could not verify availability");
-        await noteDraftChanged();
-        await loadMenuForCategory(selectedCatId);
-        showToast(newVal ? "Marked sold out." : "Marked available.");
-        return;
-      }
-      const draftSave = await saveMenuItemDraft({
-        itemId: item.id,
-        branchId: menuBranch,
-        payload: { sold_out: newVal },
-        allergenIds: item.draftAllergenIds,
-      });
-      if (draftSave.error) throw draftSave.error;
-      const verifiedDraft = await readMenuItemDraft(item.id);
-      if (!verifiedDraft.data || Boolean(verifiedDraft.data.payload?.sold_out) !== newVal) {
-        throw new Error("Sold out draft did not persist");
-      }
-      await noteDraftChanged();
-      showToast(
-        newVal
-          ? guestMenuSuccessMessage("Marked sold out in staging draft; guests still see the existing item.")
-          : guestMenuSuccessMessage("Marked available in staging draft; guests still see the existing item."),
-      );
-      await loadMenuForCategory(selectedCatId);
-    } catch (e) {
-      showToast(friendlyActionErrorMessage(e, "Could not update sold out status. Please try again."), "error");
-      await loadMenuForCategory(selectedCatId);
-    }
-  }, [readOnlyMenu, rbac.profile, liveAvailability, menuBranch, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged]);
+  const beginAvailabilityOperation=useCallback(()=>{
+    if(readOnlyMenu || availabilityOperationRef.current || reorderScopeRef.current!==reorderScopeKey)return null;
+    const op={scope:reorderScopeKey};availabilityOperationRef.current=op;setVisibilityLoading(true);return op;
+  },[readOnlyMenu,reorderScopeKey]);
+  const availabilityCurrent=useCallback(op=>Boolean(op && availabilityOperationRef.current===op && reorderScopeRef.current===op.scope),[]);
+  const finishAvailability=useCallback(op=>{
+    if(availabilityCurrent(op)){availabilityOperationRef.current=null;setVisibilityLoading(false);}
+  },[availabilityCurrent]);
 
-  const openVisibilityModal = useCallback((item) => {
-    const untilMs = parseHiddenUntil(item);
-    let mode = "active";
-    if (item.active === false) mode = "indefinite";
-    else if (untilMs != null && untilMs > Date.now()) mode = "datetime";
-    setVisibilityForm({
-      mode,
-      hours: "2",
-      dateTime: untilMs != null && untilMs > Date.now() ? toDatetimeLocalValue(untilMs) : "",
-      soldOut: Boolean(item.sold_out),
-    });
-    setVisibilityTarget(item);
-  }, []);
+  const refreshAvailability=useCallback(async op=>{
+    if(!availabilityCurrent(op))return;
+    await noteDraftChanged();
+    if(availabilityCurrent(op))await loadMenuForCategory(selectedCatIdRef.current);
+  },[availabilityCurrent,noteDraftChanged,loadMenuForCategory]);
 
-  async function handleLiveAvailability() {
-    if (!liveAvailability || readOnlyMenu || !visibilityTarget || visibilityLoading) return;
-    setVisibilityLoading(true);
-    try {
-      assertMenuBranchAccess(rbac.profile, menuBranch);
-      const patch = resolveVisibilityPatch(visibilityForm);
-      assertMenuMutation(await applyMenuItemVisibility(visibilityTarget.id, patch), "applyMenuItemVisibility");
-      const { data, error } = await fetchMenuItemById(visibilityTarget.id);
-      if (error || !data || data.active !== patch.active || Boolean(data.sold_out) !== patch.sold_out ||
-          (data.hidden_until ? Date.parse(data.hidden_until) : null) !== (patch.hidden_until ? Date.parse(patch.hidden_until) : null)) {
-        throw new Error("Could not verify the availability update. Refresh before trying again.");
-      }
-      setVisibilityTarget(null);
-      await noteDraftChanged();
-      showToast("Availability updated.");
-    } catch (error) {
-      showToast(friendlyActionErrorMessage(error, "Could not update availability."), "error");
-    } finally {
-      setVisibilityLoading(false);
-      await loadMenuForCategory(selectedCatId);
-    }
+  const handleToggleSoldOut = useCallback(async item=>{
+    const op=beginAvailabilityOperation();if(!op)return;
+    const soldOut=!item.sold_out;
+    try{
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      if(item.branch_id!==menuBranch)throw new Error("Selected item belongs to another branch. Reload.");
+      if(liveAvailability){
+        const receipt=await applyLinkedMenuAvailability({branchId:menuBranch,item,soldOut,isCurrentScope:()=>availabilityCurrent(op)});
+        if(availabilityCurrent(op))showToast(linkedAvailabilityMessage(receipt,{soldOut}));
+      }else if(isStagingCatalogueMode()){
+        if(!availabilityCurrent(op))return;
+        const saved=await saveMenuItemDraft({itemId:item.id,branchId:menuBranch,payload:{sold_out:soldOut},allergenIds:item.draftAllergenIds});
+        if(saved.error)throw saved.error;
+        const verified=await readMenuItemDraft(item.id);
+        if(!verified.data || Boolean(verified.data.payload?.sold_out)!==soldOut)throw new Error("Sold out draft did not persist.");
+        if(availabilityCurrent(op))showToast("Saved this placement's staging draft only. Guests are not changed.");
+      }else throw new Error(LINKED_AVAILABILITY_UNAVAILABLE);
+    }catch(error){if(availabilityCurrent(op))showToast(friendlyActionErrorMessage(error,"Could not update sold out status. Reload before retrying."),"error");}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
+  },[beginAvailabilityOperation,availabilityCurrent,finishAvailability,refreshAvailability,rbac.profile,menuBranch,liveAvailability,showToast]);
+
+  const openVisibilityModal = useCallback(item=>{
+    if(readOnlyMenu || availabilityOperationRef.current || item.branch_id!==menuBranch)return;
+    const untilMs=parseHiddenUntil(item);
+    setVisibilityForm({mode:"unchanged",visibilityChanged:false,hours:"2",dateTime:untilMs!=null&&untilMs>Date.now()?toDatetimeLocalValue(untilMs):"",soldOut:Boolean(item.sold_out)});
+    setVisibilityTarget({...item,availabilityScope:reorderScopeKey});
+  },[readOnlyMenu,menuBranch,reorderScopeKey]);
+
+  async function handleLiveAvailability(){
+    if(!liveAvailability || !visibilityTarget || visibilityTarget.availabilityScope!==reorderScopeKey)return;
+    const op=beginAvailabilityOperation();if(!op)return;
+    try{
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      const intent=resolveLinkedAvailabilityIntent(visibilityForm,visibilityTarget);
+      if(intent.visibilityAction==null && intent.soldOut==null){showToast("No availability change selected.");return;}
+      const receipt=await applyLinkedMenuAvailability({branchId:menuBranch,item:visibilityTarget,...intent,isCurrentScope:()=>availabilityCurrent(op)});
+      if(availabilityCurrent(op)){setVisibilityTarget(null);showToast(linkedAvailabilityMessage(receipt,intent));}
+    }catch(error){if(availabilityCurrent(op))showToast(friendlyActionErrorMessage(error,"Could not update linked availability. Reload before retrying."),"error");}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
   }
 
-  const handleSaveVisibility = useCallback(async () => {
-    if (!visibilityTarget || readOnlyMenu || visibilityLoading) return;
-    setVisibilityLoading(true);
-    try {
-      const patch = resolveVisibilityPatch(visibilityForm);
-      if (isStagingCatalogueMode()) {
-        const draftSave = await saveMenuItemDraft({
-          itemId: visibilityTarget.id,
-          branchId: menuBranch,
-          payload: patch,
-          allergenIds: visibilityTarget.draftAllergenIds,
-        });
-        if (draftSave.error) throw draftSave.error;
-        const verifiedDraft = await readMenuItemDraft(visibilityTarget.id);
-        if (
-          !verifiedDraft.data
-          || Boolean(verifiedDraft.data.payload?.sold_out) !== Boolean(patch.sold_out)
-          || Boolean(verifiedDraft.data.payload?.active) !== Boolean(patch.active)
-        ) {
-          throw new Error("Visibility draft did not persist");
-        }
-        await noteDraftChanged();
-        setVisibilityTarget(null);
-        showToast(guestMenuSuccessMessage("Visibility saved as a draft. Guests still see the published item."));
-      } else {
-        assertMenuMutation(
-          await applyMenuItemVisibility(visibilityTarget.id, patch),
-          "applyMenuItemVisibility",
-        );
-        const { data: verified, error: verifyErr } = await fetchMenuItemById(visibilityTarget.id);
-        if (verifyErr) throw verifyErr;
-        if (Boolean(verified.sold_out) !== patch.sold_out) {
-          throw new Error("Sold out did not persist");
-        }
-        await noteDraftChanged();
-        setVisibilityTarget(null);
-        showToast(guestMenuSuccessMessage("Visibility saved to current records; guests may already see the change."));
-      }
-      await loadMenuForCategory(selectedCatId);
-    } catch (e) {
-      showToast(friendlyActionErrorMessage(e, "Could not update visibility. Please try again."), "error");
-      await loadMenuForCategory(selectedCatId);
-    } finally {
-      setVisibilityLoading(false);
-    }
-  }, [readOnlyMenu, visibilityLoading, visibilityTarget, visibilityForm, showToast, loadMenuForCategory, selectedCatId, noteDraftChanged, menuBranch]);
+  const handleSaveVisibility=useCallback(async()=>{
+    if(!visibilityTarget || visibilityTarget.availabilityScope!==reorderScopeKey)return;
+    const op=beginAvailabilityOperation();if(!op)return;
+    try{
+      // Staging drafts are explicitly one-placement previews only. Do not fall
+      // back to live item writes if the atomic linked service is unavailable.
+      if(!isStagingCatalogueMode())throw new Error(LINKED_AVAILABILITY_UNAVAILABLE);
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      if(visibilityTarget.branch_id!==menuBranch)throw new Error("Selected item belongs to another branch.");
+      const patch=resolveVisibilityPatch(visibilityForm);
+      if(!availabilityCurrent(op))return;
+      const saved=await saveMenuItemDraft({itemId:visibilityTarget.id,branchId:menuBranch,payload:patch,allergenIds:visibilityTarget.draftAllergenIds});
+      if(saved.error)throw saved.error;
+      const verified=await readMenuItemDraft(visibilityTarget.id);
+      if(!verified.data || Object.entries(patch).some(([key,value])=>verified.data.payload?.[key]!==value))throw new Error("Visibility draft did not persist.");
+      if(availabilityCurrent(op)){setVisibilityTarget(null);showToast("Saved this placement's staging draft only. Guests are not changed.");}
+    }catch(error){if(availabilityCurrent(op))showToast(friendlyActionErrorMessage(error,"Could not update visibility draft."),"error");}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
+  },[visibilityTarget,visibilityForm,reorderScopeKey,beginAvailabilityOperation,availabilityCurrent,finishAvailability,refreshAvailability,rbac.profile,menuBranch,showToast]);
 
   const handleDuplicateItem = useCallback(async (item, e) => {
     e.stopPropagation();
@@ -2042,118 +2040,33 @@ export default function MenuManager() {
     dragSnapshotRef.current = null;
   }, [clearCollapseExpandTimer]);
 
-  const applyBulkVisibility = useCallback(async (ids, patch, label) => {
-    if (!ids.length || readOnlyMenu) return;
-    if (shouldConfirmBulk(patch.active === false || patch.hidden_until ? "hide" : "show", ids.length)) {
-      const ok = window.confirm(`${label} for ${ids.length} items?`);
-      if (!ok) return;
-    }
-    const before = cloneSections(menuData);
-    try {
+  const applyBulkLinkedAvailability=useCallback(async(ids,intent,label)=>{
+    if(!ids.length || readOnlyMenu)return;
+    if(!liveAvailability){showToast(LINKED_AVAILABILITY_UNAVAILABLE,"error");return;}
+    if(!window.confirm(`${label} for the selected exact linked identities in this branch? Independent hidden rows will not be activated.`))return;
+    const op=beginAvailabilityOperation();if(!op)return;
+    let succeeded=0,total=0,changed=0;
+    try{
+      assertMenuBranchAccess(rbac.profile,menuBranch);
+      const targets=linkedAvailabilityTargets(menuData,ids,menuBranch);total=targets.length;
       setOrderStatus("saving");
-      const stagingDrafts = isStagingCatalogueMode();
-      for (const id of ids) {
-        if (stagingDrafts) {
-          const draftSave = await saveMenuItemDraft({
-            itemId: id,
-            branchId: menuBranch,
-            payload: patch,
-          });
-          if (draftSave.error) throw draftSave.error;
-        } else {
-          assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
-        }
+      for(const item of targets){
+        if(!availabilityCurrent(op))return;
+        const result=await applyLinkedMenuAvailability({branchId:menuBranch,item,...intent,isCurrentScope:()=>availabilityCurrent(op)});
+        succeeded++;changed+=result.visibility_changed_count+result.sold_out_changed_count;
       }
-      await noteDraftChanged();
-      await loadMenuForCategory(selectedCatId);
-      setOrderStatus("saved");
-      window.setTimeout(() => setOrderStatus(null), 1400);
-      undoApi.push({
-        label,
-        undo: async () => {
-          // Best-effort restore from prior board snapshot fields.
-          for (const section of before) {
-            for (const item of section.items || []) {
-              if (!ids.includes(item.id)) continue;
-              const priorPatch = {
-                active: item.active !== false,
-                hidden_until: item.hidden_until ?? null,
-                sold_out: Boolean(item.sold_out),
-              };
-              if (stagingDrafts) {
-                const restored = await saveMenuItemDraft({
-                  itemId: item.id,
-                  branchId: menuBranch,
-                  payload: priorPatch,
-                });
-                if (restored.error) throw restored.error;
-              } else {
-                assertMenuMutation(await applyMenuItemVisibility(item.id, priorPatch), "applyMenuItemVisibility");
-              }
-            }
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-        redo: async () => {
-          for (const id of ids) {
-            if (stagingDrafts) {
-              const redone = await saveMenuItemDraft({
-                itemId: id,
-                branchId: menuBranch,
-                payload: patch,
-              });
-              if (redone.error) throw redone.error;
-            } else {
-              assertMenuMutation(await applyMenuItemVisibility(id, patch), "applyMenuItemVisibility");
-            }
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-      });
-    } catch (error) {
-      setOrderStatus(null);
-      showToast(friendlyActionErrorMessage(error, "Bulk update failed"), "error");
-      await loadMenuForCategory(selectedCatId);
-    }
-  }, [menuData, readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged, menuBranch]);
+      if(availabilityCurrent(op)){
+        setOrderStatus("saved");
+        showToast(`${succeeded} exact linked identit${succeeded===1?"y":"ies"} verified; ${changed} placement field updates. ${intent.visibilityAction==="restore_group"?"Only recorded linked hides were restored; use the visibility dialog for independent activation.":"Independent hidden placements remain protected."}`);
+      }
+    }catch(error){if(availabilityCurrent(op)){setOrderStatus(null);showToast(`${succeeded} of ${total} identities verified. ${friendlyActionErrorMessage(error,"Availability update unverified; reload before retrying.")}`,"error");}}
+    finally{try{await refreshAvailability(op);}finally{finishAvailability(op);}}
+    // No inverse bulk undo: that could expose independently hidden placements.
+    // The server-side linked hold can be restored explicitly and safely.
+  },[readOnlyMenu,liveAvailability,beginAvailabilityOperation,availabilityCurrent,finishAvailability,refreshAvailability,rbac.profile,menuBranch,menuData,showToast]);
 
-  const applyBulkSoldOut = useCallback(async (ids, soldOut) => {
-    if (!ids.length || readOnlyMenu) return;
-    const label = soldOut ? `Marked ${ids.length} sold out` : `Marked ${ids.length} available`;
-    try {
-      setOrderStatus("saving");
-      for (const id of ids) {
-        assertMenuMutation(await toggleSoldOut(id, soldOut), "toggleSoldOut");
-      }
-      await noteDraftChanged();
-      await loadMenuForCategory(selectedCatId);
-      setOrderStatus("saved");
-      window.setTimeout(() => setOrderStatus(null), 1400);
-      undoApi.push({
-        label,
-        undo: async () => {
-          for (const id of ids) {
-            assertMenuMutation(await toggleSoldOut(id, !soldOut), "toggleSoldOut");
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-        redo: async () => {
-          for (const id of ids) {
-            assertMenuMutation(await toggleSoldOut(id, soldOut), "toggleSoldOut");
-          }
-          await noteDraftChanged();
-          await loadMenuForCategory(selectedCatId);
-        },
-      });
-    } catch (error) {
-      setOrderStatus(null);
-      showToast(friendlyActionErrorMessage(error, "Bulk sold out update failed"), "error");
-      await loadMenuForCategory(selectedCatId);
-    }
-  }, [readOnlyMenu, loadMenuForCategory, selectedCatId, showToast, undoApi, noteDraftChanged]);
+  const applyBulkVisibility=useCallback((ids,patch,label)=>applyBulkLinkedAvailability(ids,{visibilityAction:patch.active===false?"hide_group":patch.hidden_until?"hide_group_until":"restore_group",hiddenUntil:patch.hidden_until||null},patch.active===false?"Hide linked placements":"Restore recorded linked hides"),[applyBulkLinkedAvailability]);
+  const applyBulkSoldOut=useCallback((ids,soldOut)=>applyBulkLinkedAvailability(ids,{soldOut},soldOut?"Mark linked items sold out":"Clear linked sold out"),[applyBulkLinkedAvailability]);
 
   const moveSelectionToSection = useCallback(async (sectionId) => {
     const ids = selectionApi.selectedIds;
@@ -2247,7 +2160,7 @@ export default function MenuManager() {
       { id: "view-versions", label: "View Menu Versions", group: "Publish", keywords: "history", run: () => setVersionHistoryOpen(true) },
       { id: "compare-live", label: "Compare with Live", group: "Publish", keywords: "diff version", run: () => { setPublishDiffOpen(true); Promise.all([publishIntel.refresh(), refreshPrivateReorders()]); } },
       { id: "hide-selected", label: "Hide selected", group: "Commands", keywords: "visibility", run: () => applyBulkVisibility(selectionApi.selectedIds, { active: false, hidden_until: null }, `Hidden ${selectionApi.count} items`) },
-      { id: "show-selected", label: "Show selected", group: "Commands", keywords: "visibility", run: () => applyBulkVisibility(selectionApi.selectedIds, { active: true, hidden_until: null }, `Showed ${selectionApi.count} items`) },
+      { id: "show-selected", label: "Restore linked hides", group: "Commands", keywords: "visibility", run: () => applyBulkVisibility(selectionApi.selectedIds, { active: true, hidden_until: null }, `Showed ${selectionApi.count} items`) },
       { id: "soldout-selected", label: "Mark selected sold out", group: "Commands", run: () => applyBulkSoldOut(selectionApi.selectedIds, true) },
       { id: "move-selected", label: "Move Selected To…", group: "Commands", run: () => setMoveSheetOpen(true) }];
     categories.forEach((cat) => {
@@ -2256,7 +2169,7 @@ export default function MenuManager() {
         label: `Go to ${cat.name_en}`,
         group: "Navigation",
         keywords: cat.name_en,
-        run: () => setSelectedCatId(cat.id),
+        run: () => handleSelectCategory(cat.id),
       });
     });
     flattenVisibleItems(menuData).forEach((row) => {
@@ -2279,6 +2192,7 @@ export default function MenuManager() {
     selectionApi,
     goToItem,
     handleManualPublish,
+    handleSelectCategory,
     publishIntel]);
 
   useEffect(() => {
@@ -2451,6 +2365,8 @@ export default function MenuManager() {
     () => categories.find((c) => c.id === selectedCatId),
     [categories, selectedCatId]
   );
+
+  const sharedDessertContext=useMemo(()=>resolveSharedDesserts(categories,selectedCategory,dessertHostId,menuBranch),[categories,selectedCategory,dessertHostId,menuBranch]);
 
   const selectedItems = useMemo(() => {
     const idSet = new Set(selectionApi.selectedIds || []);
@@ -2659,7 +2575,7 @@ export default function MenuManager() {
             {showMenuBranchSelector ? (
               <select
                 value={menuBranch}
-                disabled={!rbac.canAccessAllBranches()}
+                disabled={menuBranchOptions.length<2}
                 onChange={(e) => {
                   try {
                     assertMenuBranchAccess(rbac.profile, e.target.value);
@@ -2882,7 +2798,7 @@ export default function MenuManager() {
           <div className="mm-topbar-row">
             <div>
               <h2 className="mm-topbar-title">
-                {selectedCategory ? selectedCategory.name_en : "Menu Manager"}
+                {sharedDessertContext?.viewingShared ? `${sharedDessertContext.host.name_en} / Shared Desserts` : selectedCategory ? selectedCategory.name_en : "Menu Manager"}
               </h2>
               <p className="mm-topbar-subtitle">
                 {selectedCategory
@@ -2947,6 +2863,7 @@ export default function MenuManager() {
           </div>
 
         </div>
+          {activeTab === "menu" && sharedDessertContext && <LinkedDessertContext context={sharedDessertContext} onSelect={handleSelectCategory}/>}
           {activeTab === "menu" && selectedCatId && (
             <div className="mm-search-bar">
               <div className="mm-search-input-wrap">
@@ -3316,6 +3233,7 @@ export default function MenuManager() {
                                     )}
                                     {item.vegetarian && <span className="mm-badge mm-badge-veg">Veg</span>}
                                     {item.vegan && <span className="mm-badge mm-badge-vegan">Vegan</span>}
+                                    {!item.placement_group_id && selectedCategory?.slug === "desserts" && <span className="mm-badge mm-badge-linked" title="Independent placement; matching names are not linked">Single placement</span>}
                                     {linkedBadge && (
                                       <span className="mm-badge mm-badge-linked" title={linkedBadge}>
                                         {linkedBadge}
@@ -3332,6 +3250,7 @@ export default function MenuManager() {
                                   >
                                     <button
                                       className={`mm-item-action-btn ${item.sold_out ? "sold-out-active" : ""}`}
+                                      disabled={visibilityLoading}
                                       onClick={() => handleToggleSoldOut(item)}
                                       title={item.sold_out ? "Mark available" : "Mark sold out"}
                                       aria-label={item.sold_out ? "Mark available on guest menu" : "Mark sold out on guest menu"}
@@ -4009,6 +3928,7 @@ export default function MenuManager() {
             form={visibilityForm}
             setForm={setVisibilityForm}
             live={liveAvailability}
+            draftMode={isStagingCatalogueMode()}
             onConfirm={liveAvailability ? handleLiveAvailability : handleSaveVisibility}
             onCancel={() => setVisibilityTarget(null)}
             loading={visibilityLoading}
