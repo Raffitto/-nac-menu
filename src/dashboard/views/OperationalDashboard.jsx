@@ -33,7 +33,6 @@ import { CATEGORY_NAMES, formatDuration } from "../utils/formatters";
 import { usePlatformFiltersOptional } from "../context/PlatformFiltersContext";
 import { useRbacOptional } from "../context/RbacContext";
 import { resolveOverviewCommercialBranch } from "../utils/overviewCommercialBranch";
-import { branchDashboardName } from "../config/branchDisplayConfig";
 import { generateOperationalDashboardInsights } from "../utils/operationalInsightsIntegrity";
 import { humanizeActivityFeedRow } from "../utils/activityFeedHumanize";
 import {
@@ -303,14 +302,8 @@ function OperationalDashboardBody(props) {
       <ExecutiveCommercialOverview
         branchId={commercialBranchId || "unavailable"}
         enabled={Boolean(session) && active && Boolean(commercialBranchId)}
+        networkOverview={networkOverview}
       />
-      {networkOverview ? (
-        <p className="nac-ent-muted" data-testid="network-overview-note">
-          {commercialBranchId
-            ? "Commercial sales are " + branchDashboardName(commercialBranchId) + " only, not a network total."
-            : "Commercial sales are Unavailable for your branch access."}
-        </p>
-      ) : null}
       {error ? (
         <div className="nac-ops-user-note nac-ops-range-note--warn" role="alert">
           <p>{error}</p>

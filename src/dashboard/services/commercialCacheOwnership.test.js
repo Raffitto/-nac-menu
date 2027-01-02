@@ -8,7 +8,7 @@ const serviceSrc = fs.readFileSync(path.join(__dirname, "liveCommercialDataServi
 
 describe("commercial cache ownership", () => {
   test("only the commercial snapshot service owns the commercial cache key", () => {
-    expect(serviceSrc).toContain('["commercial", branchId, days, ...(options.endDate ? [options.endDate] : [])]');
+    expect(serviceSrc).toContain("commercialCacheKey(branchId,days,options.endDate,accountScope)");
     expect(hookSrc).not.toContain("cachedDashboardQuery");
     expect(prefetchSrc).not.toMatch(/cachedDashboardQuery\(\s*\["commercial"/);
     expect(comparisonSrc).not.toContain("cachedDashboardQuery");

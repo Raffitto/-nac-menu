@@ -437,11 +437,16 @@ function latestReceipt(receiptLines = []) {
   return [...receiptLines].sort((left, right) => String(right.effective_at || right.created_at || "").localeCompare(String(left.effective_at || left.created_at || "")))[0] || null;
 }
 
+function validPurchaseNumber(value, { positive = false } = {}) {
+  if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") return false;
+  const number = Number(value);
+  return Number.isFinite(number) && (positive ? number > 0 : number >= 0);
+}
+
 function hasUsableCanonicalCost(line) {
-  const cost = line.unit_cost_canonical ?? line.canonical_unit_cost ?? line.unit_price;
+  const cost = line.unit_cost_canonical ?? line.canonical_unit_cost;
   const qty = line.canonical_quantity ?? line.canonical_received_quantity;
-  const unit = line.canonical_unit;
-  return cost != null && cost !== "" && qty != null && unit;
+  return validPurchaseNumber(cost) && validPurchaseNumber(qty, { positive: true }) && Boolean(line.canonical_unit);
 }
 
 export function classifyPurchaseEvidence({
@@ -460,23 +465,26 @@ export function classifyPurchaseEvidence({
     return { class: PURCHASE_EVIDENCE_CLASS.OCR_PLACEHOLDER, recoverable: false, proposedCost: null, reason: "Verification / OCR placeholder" };
   }
 
-  const historyWithCost = (costHistory || []).filter((row) => (
-    row.canonical_unit_cost != null || row.weighted_average_cost != null
-  ));
-  const completeReceipts = (receiptLines || []).filter(hasUsableCanonicalCost);
+  const baseUnit = ingredient?.base_inventory_unit || ingredient?.baseInventoryUnit;
+  const compatibleUnit = row => [CONVERSION_STATUS.EXACT, CONVERSION_STATUS.CONVERTED].includes(
+    resolveRecipeLineUom({ quantity: "1", unit: row.canonical_unit, baseUom: baseUnit }).conversionStatus
+  );
+  const pricedHistory = (costHistory || []).filter(row => validPurchaseNumber(row.canonical_unit_cost) || validPurchaseNumber(row.weighted_average_cost));
+  const pricedReceipts = (receiptLines || []).filter(hasUsableCanonicalCost);
+  const historyWithCost = pricedHistory.filter(row => compatibleUnit(row) && Boolean(row.effective_at || row.purchase_date))
+    .sort((left, right) => String(right.effective_at || right.purchase_date || "").localeCompare(String(left.effective_at || left.purchase_date || "")));
+  const completeReceipts = pricedReceipts.filter(row => compatibleUnit(row) && Boolean(row.effective_at || row.created_at));
   const linkedCatalogue = (catalogueItems || []).filter((row) => (row.ingredientId || row.ingredient_id) === ingredient.id);
 
   if (completeReceipts.length || historyWithCost.length) {
     const latest = latestReceipt(completeReceipts);
     const history = historyWithCost[0];
-    const value = latest?.unit_cost_canonical
-      ?? latest?.canonical_unit_cost
-      ?? history?.canonical_unit_cost
-      ?? history?.weighted_average_cost;
-    const unit = latest?.canonical_unit || history?.canonical_unit || ingredient.base_inventory_unit;
-    const method = completeReceipts.length > 1 || history?.weighted_average_cost != null
-      ? "weighted_average"
-      : "last_purchase";
+    const historyHasCanonical = validPurchaseNumber(history?.canonical_unit_cost);
+    const value = latest
+      ? (latest.unit_cost_canonical ?? latest.canonical_unit_cost)
+      : (historyHasCanonical ? history.canonical_unit_cost : history?.weighted_average_cost);
+    const unit = latest ? latest.canonical_unit : history.canonical_unit;
+    const method = latest ? "last_purchase" : historyHasCanonical ? "source_unit_cost" : "weighted_average";
     const sourceTable = latest ? "inventory_purchase_receipt_lines" : "inventory_ingredient_cost_history";
     return {
       class: PURCHASE_EVIDENCE_CLASS.PURCHASE_EVIDENCE_COMPLETE,
@@ -488,12 +496,34 @@ export function classifyPurchaseEvidence({
         currency: "SAR",
         sourceTable,
         sourceId: latest?.id || latest?.receipt_id || history?.id || null,
-        sourceDate: latest?.effective_at || history?.effective_at || history?.purchase_date || null,
+        sourceDate: latest ? (latest.effective_at || latest.created_at || null) : (history.effective_at || history.purchase_date || null),
         method,
         confidence: "source_backed",
         status: "PROPOSED",
       },
       reason: "Posted receipt or cost history already holds a unit cost",
+    };
+  }
+
+  if (pricedHistory.length || pricedReceipts.length) {
+    return {
+      class: PURCHASE_EVIDENCE_CLASS.UOM_CONVERSION_BLOCKED,
+      recoverable: false,
+      proposedCost: null,
+      reason: "Purchase cost exists but its source unit, conversion or evidence date is unverified",
+    };
+  }
+
+  const stateDate = costState?.last_purchase_at || costState?.lastPurchaseAt || null;
+  const stateLastPrice = costState?.last_purchase_price ?? costState?.lastPurchasePrice;
+  const stateWeighted = costState?.weighted_average_cost ?? costState?.weightedAverageCost;
+  if ((stateDate || validPurchaseNumber(stateLastPrice)) && (validPurchaseNumber(stateWeighted) || validPurchaseNumber(stateLastPrice))) {
+    return {
+      class: PURCHASE_EVIDENCE_CLASS.PURCHASE_COST_STATE_ONLY,
+      recoverable: false,
+      proposedCost: null,
+      evidenceDate: stateDate,
+      reason: "Current purchase-backed cost state exists, but the source receipt or cost-history row is not verified in this scan. No new cost proposed.",
     };
   }
 
