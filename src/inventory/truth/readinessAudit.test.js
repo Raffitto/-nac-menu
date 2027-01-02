@@ -424,3 +424,18 @@ describe("readiness audit orchestration", () => {
     expect(Number(result.costs.rows[0].theoreticalQuantity)).toBeGreaterThanOrEqual(Number(steakCut.theoreticalQuantity));
   });
 });
+
+test("latest valid receipt unit cost is not mislabeled weighted average and invalid price/quantity cannot become evidence",()=>{
+  const ingredient=gramIng("honey","Honey");
+  const receipt=(id,unit_cost_canonical,canonical_quantity,effective_at)=>({id,unit_cost_canonical,canonical_quantity,canonical_unit:"gram",effective_at});
+  const row=classifyPurchaseEvidence({ingredient,receiptLines:[receipt("old","2","5","2026-09-01"),receipt("new","4","5","2026-09-30"),receipt("invalid","-5","3","2026-12-01"),receipt("zero-qty","5","0","2026-12-02")]});
+  expect(row.proposedCost).toMatchObject({value:"4",method:"last_purchase",sourceId:"new",sourceDate:"2026-09-30",unit:"gram"});
+  const invalid=classifyPurchaseEvidence({ingredient,receiptLines:[receipt("negative","-1","5","2026-12-01"),receipt("zero-qty","1","0","2026-12-02"),{id:"ocr",unit_price:"9",canonical_quantity:"1",canonical_unit:"gram"}]});
+  expect(invalid.recoverable).toBe(false);
+  expect(invalid.proposedCost).toBeNull();
+});
+
+test("dated purchase-backed cost state is disclosed but does not manufacture a recoverable cost",()=>{
+  const row=classifyPurchaseEvidence({ingredient:gramIng("honey","Honey"),costState:{weighted_average_cost:"2",last_purchase_price:"2",last_purchase_at:"2026-09-30"}});
+  expect(row).toMatchObject({class:PURCHASE_EVIDENCE_CLASS.PURCHASE_COST_STATE_ONLY,recoverable:false,proposedCost:null,evidenceDate:"2026-09-30"});
+});

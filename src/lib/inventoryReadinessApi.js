@@ -49,16 +49,15 @@ export async function fetchVersionAuditRows(client = requireClient()) {
 
 async function fetchPaged(buildQuery, { pageSize = 1000, maxRows = 20000, context = "Fetch rows" } = {}) {
   const rows = [];
-  let from = 0;
-  while (from < maxRows) {
-    const to = Math.min(from + pageSize - 1, maxRows - 1);
-    const { data, error } = await buildQuery().range(from, to);
+  while (rows.length <= maxRows) {
+    const from = rows.length;
+    const take = Math.min(pageSize, maxRows - from + 1);
+    const { data, error } = await buildQuery().order("id", { ascending: true }).range(from, from + take - 1);
     if (error) throw new Error(`${context}: ${error.message}`);
-    rows.push(...(data || []));
-    if (!data || data.length < pageSize) break;
-    from += pageSize;
+    if (!data?.length) return rows;
+    rows.push(...data);
   }
-  return rows;
+  throw new Error(`${context}: source exceeds safe scan limit; narrow the scope before interpreting counts`);
 }
 
 export const INVENTORY_READINESS_SELECTS = Object.freeze({
@@ -71,6 +70,27 @@ export const INVENTORY_READINESS_SELECTS = Object.freeze({
   INVOICE_SELECT,
 });
 
+// A purchase line is evidence only if its parent is visible in the requested
+// scope. In particular, missing receipt parents must not become network rows.
+export function scopeReadinessPurchaseEvidence({ branchId, rbacProfile, invoices, invoiceLines, receipts, receiptLines }) {
+  const inBranch = row => !branchId || row.branch_id === branchId;
+  const usableInvoiceStates = new Set(["uploaded", "extracted", "needs_review", "ready_to_approve", "approved", "posted"]);
+  const invoiceParents = filterRowsByRbacProfile(rbacProfile, invoices || [])
+    .filter(row => inBranch(row) && usableInvoiceStates.has(String(row.status || "").toLowerCase()));
+  const receiptParents = filterRowsByRbacProfile(rbacProfile, receipts || [])
+    .filter(row => inBranch(row) && String(row.status || "").toLowerCase() === "posted");
+  const invoiceById = new Map(invoiceParents.map(row => [row.id, row]));
+  const receiptById = new Map(receiptParents.map(row => [row.id, row]));
+  return {
+    invoiceLines: (invoiceLines || []).filter(row => invoiceById.has(row.invoice_id)),
+    receiptLines: (receiptLines || []).filter(row => receiptById.has(row.receipt_id)).map(row => ({
+      ...row,
+      effective_at: receiptById.get(row.receipt_id).effective_at || null,
+      branch_id: receiptById.get(row.receipt_id).branch_id || null,
+    })),
+  };
+}
+
 export async function fetchInventoryReadinessAudit({
   branchId = null,
   periodStart,
@@ -79,6 +99,7 @@ export async function fetchInventoryReadinessAudit({
   rbacProfile = null,
 } = {}) {
   const clamped = clampInventoryTruthBranch({ requestedBranch: branchId, access, rbacProfile });
+  if (!clamped) throw new Error("Select an authorized branch for inventory readiness; purchase evidence is not combined across branches.");
   const client = requireClient();
   const [foundation, sales, menuItems, versions, costHistory, invoiceLines, invoices, receiptLines, receipts] = await Promise.all([
     fetchInventoryTruthFoundation({ branchId: clamped, access, rbacProfile }),
@@ -118,18 +139,11 @@ export async function fetchInventoryReadinessAudit({
     ),
   ]);
 
-  const receiptAt = Object.fromEntries((receipts || []).map((row) => [row.id, row]));
-  const invoiceIds = new Set((invoices || []).map((row) => row.id));
-  const scopedInvoiceLines = (invoiceLines || []).filter((row) => !clamped || invoiceIds.has(row.invoice_id));
-  const datedReceiptLines = (receiptLines || [])
-    .map((row) => ({
-      ...row,
-      effective_at: receiptAt[row.receipt_id]?.effective_at || null,
-      branch_id: receiptAt[row.receipt_id]?.branch_id || null,
-    }))
-    .filter((row) => !clamped || !row.branch_id || row.branch_id === clamped);
+  const scopedEvidence = scopeReadinessPurchaseEvidence({
+    branchId: clamped, rbacProfile, invoices, invoiceLines, receipts, receiptLines,
+  });
 
-  const scopedHistory = filterRowsByRbacProfile(rbacProfile, costHistory || []);
+  const scopedHistory = filterRowsByRbacProfile(rbacProfile, costHistory || []).filter(row => row.branch_id === clamped);
   const audit = runInventoryReadinessAudit({
     recipes: foundation.recipes,
     versions: versions || foundation.versions,
@@ -140,8 +154,8 @@ export async function fetchInventoryReadinessAudit({
     catalogueItems: foundation.catalogueItems,
     costStateByIngredientId: foundation.costStateByIngredientId,
     costHistory: scopedHistory,
-    invoiceLines: scopedInvoiceLines,
-    receiptLines: datedReceiptLines,
+    invoiceLines: scopedEvidence.invoiceLines,
+    receiptLines: scopedEvidence.receiptLines,
     branchId: clamped,
   });
 

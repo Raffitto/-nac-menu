@@ -1,8 +1,14 @@
-export const INVENTORY_BRANCHES = Object.freeze([
-  { id: "khobar", label: "Khobar" },
-  { id: "riyadh", label: "Riyadh" },
-  { id: "jeddah", label: "Jeddah" },
-]);
+import { CANONICAL_BRANCH_IDS, normalizeBranchId } from "../dashboard/utils/branchIdentity";
+import { branchDashboardName } from "../dashboard/config/branchDisplayConfig";
+
+export const INVENTORY_BRANCHES = Object.freeze(CANONICAL_BRANCH_IDS.map(id => ({ id, label: branchDashboardName(id) })));
+
+export function authorizedInventoryBranches(access) {
+  if (["ceo", "super_admin", "ops_manager"].includes(access?.vaultRole)) return INVENTORY_BRANCHES;
+  const allowed = new Set([access?.primaryBranchId, ...(access?.branchIds || [])].map(normalizeBranchId).filter(Boolean));
+  return INVENTORY_BRANCHES.filter(branch => allowed.has(branch.id));
+}
+
 
 export const INVENTORY_TABS = Object.freeze([
   { id: "invoices", label: "Invoice Review" },
@@ -17,7 +23,7 @@ export const INVENTORY_TABS = Object.freeze([
 
 export function inventoryBranchFromLocation(defaultBranch = "khobar") {
   if (typeof window === "undefined") return defaultBranch;
-  const requested = new URLSearchParams(window.location.search).get("branch");
+  const requested = normalizeBranchId(new URLSearchParams(window.location.search).get("branch"));
   return INVENTORY_BRANCHES.some(({ id }) => id === requested) ? requested : defaultBranch;
 }
 

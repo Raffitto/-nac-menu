@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import NacAnalyticsSignIn from "../dashboard/components/NacAnalyticsSignIn";
 import { usePlatformSession } from "../dashboard/hooks/usePlatformSession";
 import { supabase } from "../lib/supabase";
+import { fetchInventoryStaffAccess } from "../lib/inventoryApi";
 import InvoiceIntakeView from "./InvoiceIntakeView";
 import ManagerReceivingView from "./ManagerReceivingView";
 import IngredientMasterView from "./IngredientMasterView";
@@ -13,7 +14,7 @@ import RecipeReviewWorkspace from "./review/RecipeReviewWorkspace";
 import IngredientVerificationWorkspace from "./review/IngredientVerificationWorkspace";
 import RecipeVersionWorkspace from "./review/RecipeVersionWorkspace";
 import {
-  INVENTORY_BRANCHES,
+  authorizedInventoryBranches,
   INVENTORY_TABS,
   inventoryBranchFromLocation,
   inventoryTabFromLocation,
@@ -26,13 +27,7 @@ import NacActionPresenter from "../dashboard/components/NacActionPresenter";
 
 export default function InventoryApp({ embedded = false }) {
   const { session, checked, issue } = usePlatformSession();
-  const [branchId, setBranchId] = useState(inventoryBranchFromLocation);
-  const [activeTab, setActiveTab] = useState(inventoryTabFromLocation);
-
-  useEffect(() => {
-    if (embedded) return;
-    syncInventoryLocation({ branchId, activeTab });
-  }, [branchId, activeTab, embedded]);
+  const activeTab = inventoryTabFromLocation();
 
   if (!checked || !session) {
     return (
@@ -56,6 +51,34 @@ export default function InventoryApp({ embedded = false }) {
       </>
     );
   }
+
+  return <InventoryAuthenticated key={session?.user?.id || session?.user?.email || "session"} embedded={embedded} session={session} />;
+}
+
+function InventoryAuthenticated({ embedded, session }) {
+  const [requestedBranch, setBranchId] = useState(inventoryBranchFromLocation);
+  const [activeTab, setActiveTab] = useState(inventoryTabFromLocation);
+  const [access, setAccess] = useState(null);
+  const [accessError, setAccessError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setAccess(null);
+    setAccessError("");
+    fetchInventoryStaffAccess().then(result => {
+      if (current) setAccess(result || {});
+    }).catch(error => {
+      if (current) setAccessError(error?.message || "Inventory branch access is unavailable.");
+    });
+    return () => { current = false; };
+  }, [attempt]);
+  const authorized = authorizedInventoryBranches(access);
+  const branchId = authorized.some(branch => branch.id === requestedBranch)
+    ? requestedBranch : authorized.find(branch => branch.id === access?.primaryBranchId)?.id || authorized[0]?.id || null;
+  useEffect(() => {
+    if (embedded || !branchId) return;
+    syncInventoryLocation({ branchId, activeTab });
+  }, [branchId, activeTab, embedded]);
 
   return (
     <>
@@ -87,11 +110,13 @@ export default function InventoryApp({ embedded = false }) {
           <label>
             <span>Branch</span>
             <select
-              value={branchId}
+              value={branchId || ""}
+              disabled={!branchId}
               aria-label="Inventory branch"
               onChange={(event) => setBranchId(event.target.value)}
             >
-              {INVENTORY_BRANCHES.map((branch) => (
+              {!branchId ? <option value="">No authorized branch</option> : null}
+              {authorized.map((branch) => (
                 <option key={branch.id} value={branch.id}>{branch.label}</option>
               ))}
             </select>
@@ -102,14 +127,17 @@ export default function InventoryApp({ embedded = false }) {
         </div>
       </header>
 
-      {activeTab === "invoices" ? (
+      {!access && !accessError ? <p className="inv-empty" role="status">Checking inventory branch access…</p> : null}
+      {accessError ? <div className="inv-truth-state"><p className="inv-error" role="alert">{accessError}</p><button type="button" className="inv-button inv-button--ghost" onClick={() => setAttempt(value=>value+1)}>Retry branch access</button></div> : null}
+      {access && !branchId ? <p className="inv-empty" role="status">No authorized inventory branch is assigned.</p> : null}
+      {branchId ? (activeTab === "invoices" ? (
         <InvoiceIntakeView embedded branchId={branchId} setBranchId={setBranchId} />
       ) : activeTab === "receiving" ? (
         <ManagerReceivingView branchId={branchId} />
       ) : activeTab === "ingredients" ? (
         <IngredientMasterView branchId={branchId} />
       ) : activeTab === "truth" ? (
-        <InventoryTruthView branchId={branchId} />
+        <InventoryTruthView branchId={branchId} access={access} scopeIdentity={session?.user?.id || session?.user?.email || null} />
       ) : activeTab === "recipe-review" ? (
         <RecipeReviewWorkspace branchId={branchId} />
       ) : activeTab === "ingredient-verification" ? (
@@ -119,9 +147,10 @@ export default function InventoryApp({ embedded = false }) {
       ) : (
         <FoodBibleView
           branchId={branchId}
+          scopeIdentity={session?.user?.id || null}
           onOpenIngredients={() => setActiveTab("ingredients")}
         />
-      )}
+      )) : null}
     </main>
     {!embedded ? <NacActionPresenter /> : null}
     </>
