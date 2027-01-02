@@ -29,6 +29,7 @@ import { classifyDataState } from "./dataStateTaxonomy";
 import { queryDeadline } from "./queryDeadline";
 import { fetchAllPagedRows } from "./postgrestPagedQuery";
 import { cachedDashboardQuery, cachedRpcQuery } from "./dashboardQueryCache";
+import { assertDashboardSession, commercialCacheKey, dashboardSessionIdentity, readDashboardSession, DashboardAccountScopeError } from "./dashboardAccountScope";
 import { enrichReconciliationRows } from "./cashUpReconciliation";
 
 export const UNAVAILABLE_LABEL = "Unavailable";
@@ -804,14 +805,34 @@ export async function fetchLiveCommercialSnapshot(options = {}) {
   const branchId = options.branchId || "khobar";
   const days = options.days || 30;
   const supabaseClient = options.supabaseClient === undefined ? supabase : options.supabaseClient;
-  if (!supabaseClient || supabaseClient === supabase) {
-    return cachedDashboardQuery(
-      ["commercial", branchId, days, ...(options.endDate ? [options.endDate] : [])],
-      () => fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient }),
-      { bypass: Boolean(options.bypassCache), shouldCache: (value) => !value?.errors?.length },
-    );
+  if (!supabaseClient || supabaseClient !== supabase) {
+    return fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient });
   }
-  return fetchLiveCommercialSnapshotUncached({ ...options, branchId, days, supabaseClient });
+  const identity=dashboardSessionIdentity(await readDashboardSession(supabaseClient));
+  if(!identity||(options.accountIdentity&&identity!==options.accountIdentity)){
+    throw new DashboardAccountScopeError("Commercial account changed or is unavailable; sign in and retry.");
+  }
+  // A direct service caller may not have a resolved profile. Its cache is
+  // still session-qualified but cannot reuse a permission-scoped hook entry.
+  const accountScope=options.accountIdentity===identity&&options.accountScope
+    ? options.accountScope : JSON.stringify([identity,"direct"]);
+  const result=await cachedDashboardQuery(
+    commercialCacheKey(branchId,days,options.endDate,accountScope),
+    async()=>{
+      const snapshot=await fetchLiveCommercialSnapshotUncached({
+        ...options,branchId,days,supabaseClient,accountScope,
+        onPartialSnapshot:typeof options.onPartialSnapshot==="function"?partial=>{
+          assertDashboardSession(supabaseClient,identity).then(()=>options.onPartialSnapshot(partial)).catch(()=>{});
+        }:undefined,
+      });
+      await assertDashboardSession(supabaseClient,identity);
+      return snapshot;
+    },
+    {bypass:Boolean(options.bypassCache),shouldCache:value=>!value?.errors?.length},
+  );
+  // Also verify callers waiting on an in-flight or warm result.
+  await assertDashboardSession(supabaseClient,identity);
+  return result;
 }
 
 async function fetchLiveCommercialSnapshotUncached({
@@ -819,6 +840,7 @@ async function fetchLiveCommercialSnapshotUncached({
   days = 30,
   endDate = null,
   onPartialSnapshot,
+  accountScope = null,
   supabaseClient = supabase,
 } = {}) {
   const branch = normalizeBranch(branchId);
@@ -994,7 +1016,7 @@ async function fetchLiveCommercialSnapshotUncached({
       ? safeQuery("get_admin_menu_calendar_rollup", () =>
           readCalendarMenuReport(supabaseClient,{branchId:branch,start:windowStart,end:orderAnchor,legacyHours:orderAnchor===commercialBusinessDate()?windowDays*24:null}))
       : safeQuery("get_bi_dashboard_from_rollup", () =>
-          cachedRpcQuery(supabaseClient, "get_bi_dashboard_from_rollup", { p_branch: branch, p_hours: windowDays * 24 }),
+          cachedRpcQuery(supabaseClient, "get_bi_dashboard_from_rollup", { p_branch: branch, p_hours: windowDays * 24 }, { accountScope }),
         ),
     safeQuery("google_review_tracking_entries", () => {
       if(endDate) return fetchAllPagedRows(() => supabaseClient.from("google_review_tracking_entries")
