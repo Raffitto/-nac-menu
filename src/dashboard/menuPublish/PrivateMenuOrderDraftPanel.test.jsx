@@ -1,9 +1,9 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import PrivateMenuOrderDraftPanel from "./PrivateMenuOrderDraftPanel";
-const draft=(id,section)=>({id,branch_id:"khobar",section_id:section,base_order:[section+"1",section+"2"],desired_order:[section+"2",section+"1"]});
+const draft=(id,section)=>({id,branch_id:"khobar",section_id:section,base_order:[section+"1",section+"2"],base_display_order:[section+"1",section+"2"],base_guest_order_mode:"legacy",desired_order:[section+"2",section+"1"]});
 const drafts=[draft("a","desserts"),draft("b","mains")];
-const snapshot={sections:[{id:"desserts",name_en:"Desserts"},{id:"mains",name_en:"Mains"}],menu_items:[{id:"desserts1",section_id:"desserts",name_en:"Cookie",sort_order:1},{id:"desserts2",section_id:"desserts",name_en:"Brownie",sort_order:2},{id:"mains1",section_id:"mains",name_en:"Steak",sort_order:1},{id:"mains2",section_id:"mains",name_en:"Chicken",sort_order:2}]};
+const snapshot={sections:[{id:"desserts",name_en:"Desserts",guest_order_mode:"legacy"},{id:"mains",name_en:"Mains",guest_order_mode:"legacy"}],menu_items:[{id:"desserts1",section_id:"desserts",name_en:"Cookie",sort_order:1},{id:"desserts2",section_id:"desserts",name_en:"Brownie",sort_order:2},{id:"mains1",section_id:"mains",name_en:"Steak",sort_order:1},{id:"mains2",section_id:"mains",name_en:"Chicken",sort_order:2}]};
 test("private order selection sends exactly selected section draft, no historical rows",()=>{
  const onAction=jest.fn();
  render(<PrivateMenuOrderDraftPanel drafts={drafts} available snapshot={snapshot} onAction={onAction}/>);

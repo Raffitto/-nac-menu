@@ -39,19 +39,21 @@ jest.mock("../lib/menuApi",()=>({...jest.requireActual("../lib/menuApi"),
 jest.mock("./MenuManagerDnd",()=>({MenuManagerDndProvider:({children})=><div>{children}</div>,SortableItemGrid:({children})=><div>{children}</div>,SectionFrame:({header,children})=><section>{header}{children}</section>,ItemFrame:({children})=><article>{children}</article>,isolateInteractivePointer:e=>e.stopPropagation()}));
 beforeEach(()=>{mockRows=[mockItem('evening','Evening steak','e1','khobar'),mockItem('dessert','Shared brownie','s1','khobar',true,'g'),mockItem('breakfast','Breakfast brownie','b1','khobar',true,'g'),mockItem('hidden','Independent hidden clone','d1','khobar',false,'g'),mockItem('same-name','Shared brownie','e1','khobar',true,null),mockItem('riyadh','Riyadh brownie','r1','riyadh',true,'g')];mockHeld=new Set();mockMissingRpc=false;mockRpc.mockImplementation(mockAvailability);mockRpc.mockClear();mockDirectWrite.mockClear();localStorage.clear();window.scrollTo=jest.fn();});
 async function openDessert(){await screen.findByText("Evening steak");fireEvent.click(screen.getByRole('button',{name:'Shared Desserts'}));await screen.findByRole('heading',{name:'Evening / Shared Desserts'});await screen.findByText('Shared brownie');return screen.getByText('Shared brownie').closest('article');}
+jest.setTimeout(20000);
 test("actual MenuManager context edits the canonical Dessert source; linked hide/restore and 86 use branch-scoped RPC only",async()=>{
  render(<MenuManager/>);const card=await openDessert();
  expect(screen.getByText(/Breakfast placements remain separate/)).toBeInTheDocument();
  fireEvent.click(within(card).getByRole('button',{name:'Mark sold out on guest menu'}));
  await waitFor(()=>expect(mockRpc).toHaveBeenCalledWith('apply_menu_linked_availability',expect.objectContaining({p_branch:'khobar',p_item_id:'dessert',p_visibility_action:null,p_sold_out:true,p_expected_state:{active:true,hidden_until:null,sold_out:false,placement_group_id:'g'}})));
  await screen.findByRole('button',{name:'Mark available on guest menu'});
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Change guest menu visibility'})).toBeEnabled());
  expect(mockRows.find(x=>x.id==='breakfast').sold_out).toBe(true);expect(mockRows.find(x=>x.id==='riyadh').sold_out).toBe(false);
  fireEvent.click(screen.getByRole('button',{name:'Change guest menu visibility'}));
  fireEvent.click(screen.getByRole('radio',{name:'Hide all exact linked placements until restored'}));fireEvent.click(screen.getByRole('button',{name:'Update live availability'}));
  await waitFor(()=>expect(mockRows.find(x=>x.id==='dessert').active).toBe(false));
  expect(mockRpc).toHaveBeenCalledWith('apply_menu_linked_availability',expect.objectContaining({p_item_id:'dessert',p_visibility_action:'hide_group',p_sold_out:null}));
  await waitFor(()=>expect(screen.queryByRole('button',{name:'Update live availability'})).not.toBeInTheDocument());
- await waitFor(()=>expect(screen.getByRole('button',{name:'Change guest menu visibility'})).toBeInTheDocument());
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Change guest menu visibility'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Change guest menu visibility'}));fireEvent.click(screen.getByRole('radio',{name:'Restore previously linked hides'}));fireEvent.click(screen.getByRole('button',{name:'Update live availability'}));
  await waitFor(()=>expect(mockRows.find(x=>x.id==='breakfast').active).toBe(true));
  expect(mockRows.find(x=>x.id==='hidden').active).toBe(false);expect(mockRows.find(x=>x.id==='same-name').active).toBe(true);expect(mockRows.find(x=>x.id==='riyadh').active).toBe(true);

@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { sortDessertItems } from "./menuPresentation";
 
 /**
  * Private reorder RPCs. Never fall back to canonical menu_items writes when
@@ -43,6 +44,23 @@ export function canonicalOrder(items = []) {
   }).map(item => item.id);
 }
 
+export const knownGuestOrderMode = mode => mode === "legacy" || mode === "canonical";
+
+/** Legacy guest ranking matches the deployed presentation rule; CAS still uses
+ * raw sort_order/UUID order. Inactive placements are included in the admin view. */
+export function guestDisplayOrder(section) {
+  const items=section?.items || [];
+  const raw=canonicalOrder(items);
+  if (section?.guest_order_mode === "canonical") return raw;
+  const byId=new Map(items.map(item=>[item.id,item]));
+  return sortDessertItems(raw.map(id=>({id,en:byId.get(id)?.name_en}))).map(row=>row.id);
+}
+
+export function orderDraftMatchesSection(draft,section) {
+  return Boolean(section && knownGuestOrderMode(section.guest_order_mode) && section.guest_order_mode===draft.base_guest_order_mode
+    && sameOrder(canonicalOrder(section.items||[]),draft.base_order) && sameOrder(guestDisplayOrder(section),draft.base_display_order));
+}
+
 export function singleSectionPermutation(beforeSections, afterSections) {
   const beforeIds = ids(beforeSections);
   const afterIds = ids(afterSections);
@@ -60,10 +78,10 @@ export function singleSectionPermutation(beforeSections, afterSections) {
 
 function normalizeDraft(row, branch) {
   if (!row || typeof row.id !== "string" || typeof row.section_id !== "string"
-    || row.branch_id !== branch || !sameMembership(row.base_order, row.desired_order)) {
+    || row.branch_id !== branch || !knownGuestOrderMode(row.base_guest_order_mode) || !sameMembership(row.base_order, row.desired_order) || !sameMembership(row.base_order,row.base_display_order)) {
     throw new Error("Invalid private reorder draft response. No further changes were attempted.");
   }
-  return { ...row, base_order: [...row.base_order], desired_order: [...row.desired_order] };
+  return { ...row, base_order: [...row.base_order], base_display_order:[...row.base_display_order], desired_order: [...row.desired_order] };
 }
 
 export function previewPrivateReorderDrafts(sections, drafts = []) {
@@ -71,10 +89,11 @@ export function previewPrivateReorderDrafts(sections, drafts = []) {
   return sections.map(section => {
     const draft = bySection.get(section.id);
     const items = section.items || [];
-    const current = canonicalOrder(items);
-    if (!draft || !sameOrder(current, draft.base_order) || !sameMembership(current, draft.desired_order)) return section;
     const byId = new Map(items.map(item => [item.id, item]));
-    return { ...section, items: draft.desired_order.map(id => byId.get(id)) };
+    const display = draft && orderDraftMatchesSection(draft,section) && sameMembership(draft.base_order,draft.desired_order)
+      ? draft.desired_order : guestDisplayOrder(section);
+    if (sameOrder(items.map(item=>item.id),display)) return section;
+    return { ...section, items: display.map(id=>byId.get(id)) };
   });
 }
 
@@ -82,13 +101,12 @@ export function describeOrderDraft(draft, snapshot) {
   const section = (snapshot?.sections || []).find(row => row.id === draft.section_id);
   const items = (snapshot?.menu_items || []).filter(row => row.section_id === draft.section_id);
   const byId = new Map(items.map(row => [row.id, row.name_en]));
-  const current = canonicalOrder(items);
-  const comparable = !!section && sameOrder(current, draft.base_order);
+  const comparable = orderDraftMatchesSection(draft,section?{...section,items}:null);
   return {
     sectionName: section?.name_en || "Section details unavailable",
     comparable,
     movements: draft.desired_order.flatMap((id, index) => {
-      const from = draft.base_order.indexOf(id);
+      const from = draft.base_display_order.indexOf(id);
       if (from === index) return [];
       return [{ id, name: byId.get(id) || "Placement " + id, from: from + 1, to: index + 1 }];
     }),
@@ -112,14 +130,14 @@ export async function listMenuReorderDrafts(branch, client = supabase) {
   return data.map(row => normalizeDraft(row, branch));
 }
 
-export async function stageMenuReorder({ branch, sectionId, desiredOrder, baseOrder, expectedDraftId = null }, client = supabase) {
-  if (!validIds(desiredOrder) || !sameMembership(desiredOrder, baseOrder) || sameOrder(desiredOrder, baseOrder))
+export async function stageMenuReorder({ branch, sectionId, desiredOrder, baseOrder, expectedDraftId = null, expectedGuestOrderMode, baseDisplayOrder }, client = supabase) {
+  if (!knownGuestOrderMode(expectedGuestOrderMode) || !validIds(desiredOrder) || !sameMembership(desiredOrder, baseOrder) || !sameMembership(baseOrder,baseDisplayOrder) || sameOrder(desiredOrder, baseDisplayOrder))
     throw new Error("A private reorder requires a changed complete section order.");
   const data = normalizeDraft(await rpc("stage_menu_reorder", {
     p_branch: branch, p_section_id: sectionId, p_item_ids: desiredOrder,
-    p_expected_order: baseOrder, p_expected_draft_id: expectedDraftId,
+    p_expected_order: baseOrder, p_expected_draft_id: expectedDraftId, p_expected_guest_order_mode: expectedGuestOrderMode,
   }, client), branch);
-  if (data.section_id !== sectionId || !sameOrder(data.base_order, baseOrder) || !sameOrder(data.desired_order, desiredOrder))
+  if (data.section_id !== sectionId || data.base_guest_order_mode!==expectedGuestOrderMode || !sameOrder(data.base_order, baseOrder) || !sameOrder(data.base_display_order,baseDisplayOrder) || !sameOrder(data.desired_order, desiredOrder))
     throw new Error("Private draft response differs from requested order. Reload before retrying.");
   return data;
 }
@@ -142,5 +160,5 @@ export async function discardMenuReorderDrafts(branch, selectedDraftIds, client 
 
 export function verifySelectedReorderSnapshot(snapshot, drafts) {
   if (!snapshot || !Array.isArray(snapshot.menu_items)) return false;
-  return drafts.every(draft => sameOrder(canonicalOrder(snapshot.menu_items.filter(item => item.section_id === draft.section_id)), draft.desired_order));
+  return drafts.every(draft => (snapshot.sections||[]).some(section=>section.id===draft.section_id&&section.guest_order_mode==="canonical") && sameOrder(canonicalOrder(snapshot.menu_items.filter(item => item.section_id === draft.section_id)), draft.desired_order));
 }

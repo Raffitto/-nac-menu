@@ -74,7 +74,7 @@ import usePrivateMenuReorder from "./hooks/usePrivateMenuReorder";
 import usePrivateMenuItemEdit from "./hooks/usePrivateMenuItemEdit";
 import { draftForItem, ITEM_EDIT_UNAVAILABLE, prepareItemEdit, readItemEditBase, unsupportedItemEditorChanges, verifyItemEditRows } from "../lib/menuItemEditDrafts";
 import InlinePrivateItemEdit from "./menuPublish/InlinePrivateItemEdit";
-import { previewPrivateReorderDrafts, verifySelectedReorderSnapshot, REORDER_UNAVAILABLE } from "../lib/menuReorderDrafts";
+import { previewPrivateReorderDrafts, verifySelectedReorderSnapshot, REORDER_UNAVAILABLE, knownGuestOrderMode, guestDisplayOrder, canonicalOrder, sameOrder } from "../lib/menuReorderDrafts";
 import MenuPublishDiffSheet from "./menuPublish/MenuPublishDiffSheet";
 import InlinePrivateMenuOrder from "./menuPublish/InlinePrivateMenuOrder";
 import MenuPublishPreviewPanel from "./menuPublish/MenuPublishPreviewPanel";
@@ -800,12 +800,11 @@ export default function MenuManager() {
     const requestId = ++menuLoadRequestRef.current;
     setItemsLoading(true);
     try {
-      const { data: sections, error: secErr } = await supabase
-        .from("sections")
-        .select("id, name_en, name_ar, category_id, sort_order, branch_id")
-        .eq("category_id", catId)
-        .eq("branch_id", menuBranch)
-        .order("sort_order");
+      const querySections = columns => supabase.from("sections").select(columns).eq("category_id",catId).eq("branch_id",menuBranch).order("sort_order");
+      let {data:sections,error:secErr}=await querySections("id, name_en, name_ar, category_id, sort_order, branch_id, guest_order_mode");
+      // A pre-migration server may still display the catalogue, but must not
+      // expose order mutations until the real marker and RPC are verified.
+      if (secErr && ["42703","PGRST204"].includes(secErr.code)) ({data:sections,error:secErr}=await querySections("id, name_en, name_ar, category_id, sort_order, branch_id"));
       if (secErr) throw secErr;
 
       const secIds = (sections || []).map((s) => s.id);
@@ -1423,7 +1422,8 @@ export default function MenuManager() {
     showToast, readOnlyMenu, noteDraftChanged]);
 
   const openEditItem = useCallback(async (item) => {
-    if (readOnlyMenu || item.branch_id!==menuBranch || reorderScopeRef.current!==reorderScopeKey) return;
+    if (readOnlyMenu) return;
+    if (item.branch_id!==menuBranch || reorderScopeRef.current!==reorderScopeKey) return;
     editorContentBase.current = null;
     setEditorItemScope("placement");
     let record = item;
@@ -1769,7 +1769,7 @@ export default function MenuManager() {
 
   const handleReorderItem = useCallback(async (sectionId, itemId, direction) => {
     if (readOnlyMenu || privateReorderBusy || privateItemEditBusy || baselineLock.current) return;
-    if (!privateReorderAvailable) { showToast(REORDER_UNAVAILABLE, "error"); return; }
+    if (!privateReorderAvailable || !knownGuestOrderMode(menuData.find(section=>section.id===sectionId)?.guest_order_mode)) { showToast(REORDER_UNAVAILABLE, "error"); return; }
     if (searchQuery.trim() || activeFilter !== "all") { showToast("Clear filters before staging a full section order.", "error"); return; }
     const loc = findItemLocation(menuData, itemId);
     if (!loc || loc.sectionId !== sectionId) return;
@@ -1798,10 +1798,10 @@ export default function MenuManager() {
   const dndEnabled = useMemo(
     () =>
       !readOnlyMenu &&
-      !publishInFlight && privateReorderAvailable && !privateReorderBusy &&
+      !publishInFlight && privateReorderAvailable && !privateReorderBusy && menuData.every(section=>knownGuestOrderMode(section.guest_order_mode)) &&
       !searchQuery.trim() &&
       activeFilter === "all",
-    [readOnlyMenu, publishInFlight, privateReorderAvailable, privateReorderBusy, searchQuery, activeFilter],
+    [readOnlyMenu, publishInFlight, privateReorderAvailable, privateReorderBusy, menuData, searchQuery, activeFilter],
   );
 
   const clearCollapseExpandTimer = useCallback(() => {
@@ -1821,7 +1821,7 @@ export default function MenuManager() {
         setMenuData(afterSections);
         if (!silent) {
           setOrderStatus("draft");
-          showToast("Private order draft saved. Guests still see the canonical order.", "success");
+          showToast("Private order draft saved. Guests still see the current displayed order.", "success");
         }
         if (pushUndo) {
           undoApi.push({
@@ -2563,7 +2563,7 @@ export default function MenuManager() {
           pendingChangeCount={publishDiff?.counts?.total || 0}
           privateDraftCount={privateOrderDrafts.length}
           privateItemEditCount={privateItemEdits.length}
-          privateDraftStatus={readOnlyMenu ? "unavailable" : privateReorderLoading || privateItemEdit.loading ? "loading" : privateReorderAvailable && privateItemEditAvailable ? "ready" : "unavailable"}
+          privateDraftStatus={readOnlyMenu ? "unavailable" : privateReorderLoading || privateItemEdit.loading ? "loading" : privateReorderAvailable && privateItemEditAvailable && menuData.every(section=>knownGuestOrderMode(section.guest_order_mode)) ? "ready" : "unavailable"}
         />
 
         {showOnboarding ? (
@@ -2812,7 +2812,7 @@ export default function MenuManager() {
                   <span className="mm-order-status" data-testid="order-status-saving"> · Saving…</span>
                 )}
                 {orderStatus === "draft" && <span className="mm-order-status is-saved"> · Private order saved</span>}
-                {!privateReorderAvailable && !readOnlyMenu && <span className="mm-order-status"> · {privateReorderLoading ? "Checking private reorder service…" : "Private reorder unavailable; no order changes can be made"}</span>}
+                {(!privateReorderAvailable || menuData.some(section=>!knownGuestOrderMode(section.guest_order_mode))) && !readOnlyMenu && <span className="mm-order-status"> · {privateReorderLoading ? "Checking private reorder service…" : "Private reorder unavailable; no order changes can be made"}</span>}
                 {orderStatus === "saved" && (
                   <span className="mm-order-status is-saved" data-testid="order-status-saved"> · Saved</span>
                 )}
@@ -3091,6 +3091,7 @@ export default function MenuManager() {
                       </div>
                       )}
                     >
+                      {!readOnlyMenu && rawSection && !orderDraft && rawSection.guest_order_mode!=="canonical" && !sameOrder(canonicalOrder(rawSection.items||[]),guestDisplayOrder(rawSection)) && <p className="mm-legacy-order-note">Current guest/TV order follows the legacy dessert priority. A published section order switches only this section to its selected order.</p>}
                       {!readOnlyMenu && orderDraft && rawSection && (
                         <InlinePrivateMenuOrder key={orderDraft.id} draft={orderDraft} section={rawSection}
                           disabled={publishInFlight || privateReorderBusy || privateReorderLoading || !privateReorderAvailable || Boolean(searchQuery.trim()) || activeFilter !== "all"}
@@ -3291,7 +3292,7 @@ export default function MenuManager() {
                                     <button
                                       className="mm-item-action-btn mm-reorder-fallback"
                                       onClick={(e) => { e.stopPropagation(); handleReorderItem(section.id, item.id, -1); }}
-                                      disabled={publishInFlight || itemIdx === 0 || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                                      disabled={publishInFlight || itemIdx === 0 || !knownGuestOrderMode(section.guest_order_mode) || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
                                       title="Stage private move up"
                                       aria-label={`Move ${item.name_en || "item"} up`}
                                     >
@@ -3300,7 +3301,7 @@ export default function MenuManager() {
                                     <button
                                       className="mm-item-action-btn mm-reorder-fallback"
                                       onClick={(e) => { e.stopPropagation(); handleReorderItem(section.id, item.id, 1); }}
-                                      disabled={publishInFlight || itemIdx === section.items.length - 1 || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
+                                      disabled={publishInFlight || itemIdx === section.items.length - 1 || !knownGuestOrderMode(section.guest_order_mode) || !privateReorderAvailable || privateReorderBusy || Boolean(searchQuery.trim()) || activeFilter !== "all"}
                                       title="Stage private move down"
                                       aria-label={`Move ${item.name_en || "item"} down`}
                                     >

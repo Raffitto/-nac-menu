@@ -7,10 +7,10 @@ jest.mock("../../lib/menuReorderDrafts",()=>{
 });
 jest.mock("../../lib/supabase",()=>({supabase:null}));
 const cookie={id:"cookie",sort_order:1};const brownie={id:"brownie",sort_order:2};const hidden={id:"hidden",sort_order:3};
-const canonical=[{id:"desserts",items:[cookie,brownie,hidden]}];
-const arranged=[{id:"desserts",items:[brownie,cookie,hidden]}];
-const arranged2=[{id:"desserts",items:[brownie,hidden,cookie]}];
-const draft=(id,order)=>({id,branch_id:"khobar",section_id:"desserts",base_order:["cookie","brownie","hidden"],desired_order:order});
+const canonical=[{id:"desserts",guest_order_mode:"legacy",items:[cookie,brownie,hidden]}];
+const arranged=[{id:"desserts",guest_order_mode:"legacy",items:[brownie,cookie,hidden]}];
+const arranged2=[{id:"desserts",guest_order_mode:"legacy",items:[brownie,hidden,cookie]}];
+const draft=(id,order)=>({id,branch_id:"khobar",section_id:"desserts",base_order:["cookie","brownie","hidden"],base_display_order:["cookie","brownie","hidden"],base_guest_order_mode:"legacy",desired_order:order});
 beforeEach(()=>jest.clearAllMocks());
 test("stage then replace exact optimistic draft; undo to canonical discards only private draft",async()=>{
  listMenuReorderDrafts.mockResolvedValue([]);
@@ -19,9 +19,9 @@ test("stage then replace exact optimistic draft; undo to canonical discards only
  const {result}=renderHook(()=>usePrivateMenuReorder({branch:"khobar",accountScope:"person-a",enabled:true}));
  await act(async()=>{await result.current.refresh();});
  await act(async()=>{await result.current.stageTransition(canonical,arranged);});
- expect(stageMenuReorder).toHaveBeenNthCalledWith(1,{branch:"khobar",sectionId:"desserts",desiredOrder:["brownie","cookie","hidden"],baseOrder:["cookie","brownie","hidden"],expectedDraftId:null});
+ expect(stageMenuReorder).toHaveBeenNthCalledWith(1,{branch:"khobar",sectionId:"desserts",desiredOrder:["brownie","cookie","hidden"],baseOrder:["cookie","brownie","hidden"],baseDisplayOrder:["cookie","brownie","hidden"],expectedGuestOrderMode:"legacy",expectedDraftId:null});
  await act(async()=>{await result.current.stageTransition(arranged,arranged2);});
- expect(stageMenuReorder).toHaveBeenNthCalledWith(2,{branch:"khobar",sectionId:"desserts",desiredOrder:["brownie","hidden","cookie"],baseOrder:["cookie","brownie","hidden"],expectedDraftId:"a"});
+ expect(stageMenuReorder).toHaveBeenNthCalledWith(2,{branch:"khobar",sectionId:"desserts",desiredOrder:["brownie","hidden","cookie"],baseOrder:["cookie","brownie","hidden"],baseDisplayOrder:["cookie","brownie","hidden"],expectedGuestOrderMode:"legacy",expectedDraftId:"a"});
  await act(async()=>{await result.current.stageTransition(arranged2,canonical);});
  expect(discardMenuReorderDrafts).toHaveBeenCalledWith("khobar",["b"]);
  expect(result.current.drafts).toEqual([]);

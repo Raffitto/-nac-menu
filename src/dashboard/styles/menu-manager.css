@@ -3852,3 +3852,4 @@
 .mm-item-edit-scope p { margin: 5px 0; }
 .mm-item-edit-scope-warning { padding: 9px; margin-top: 8px; background: rgba(200,157,70,.13); border-radius: 8px; overflow-wrap: anywhere; }
 .mm-item-edit-scope-warning ul { padding-inline-start: 18px; margin: 5px 0; }
+.mm-legacy-order-note { padding: 4px 12px; margin: 5px 0; font-size: .79rem; line-height: 1.4; opacity: .86; }

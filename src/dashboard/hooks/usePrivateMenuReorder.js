@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { withDeadline } from "../../lib/fetchDeadline";
 import {
-  REORDER_UNAVAILABLE, canonicalOrder, sameOrder, singleSectionPermutation,
+  REORDER_UNAVAILABLE, canonicalOrder, sameOrder, singleSectionPermutation, guestDisplayOrder, knownGuestOrderMode, orderDraftMatchesSection,
   listMenuReorderDrafts, stageMenuReorder, publishMenuReorderDrafts, discardMenuReorderDrafts,
 } from "../../lib/menuReorderDrafts";
 
@@ -77,19 +77,22 @@ export default function usePrivateMenuReorder({ branch, accountScope, enabled })
       const draft = previousState.drafts.find(row => row.section_id === change.sectionId);
       const section = beforeSections.find(row => row.id === change.sectionId);
       const currentCanonical = canonicalOrder(section?.items || []);
-      // Never stage over a newer draft or a changed canonical base.
-      if (draft ? !sameOrder(draft.base_order, currentCanonical) || !sameOrder(draft.desired_order, change.previous)
-        : !sameOrder(currentCanonical, change.previous))
+      const currentDisplay = guestDisplayOrder(section);
+      if (!knownGuestOrderMode(section?.guest_order_mode)) throw new Error(REORDER_UNAVAILABLE);
+      // Raw CAS and displayed legacy order are distinct. Never stage over a
+      // newer rank/mode or changed canonical base.
+      if (draft ? !orderDraftMatchesSection(draft,section) || !sameOrder(draft.desired_order, change.previous)
+        : !sameOrder(currentDisplay, change.previous))
         throw new Error("Order changed since review. Reload the menu to edit the latest private draft.");
       const baseOrder = draft ? draft.base_order : currentCanonical;
-      if (sameOrder(baseOrder, change.desired)) {
+      if (sameOrder(currentDisplay, change.desired)) {
         if (!draft) return null;
         await discardMenuReorderDrafts(branch, [draft.id]);
         commit({ ...previousState, drafts: previousState.drafts.filter(row => row.id !== draft.id) });
         return { discarded: true };
       }
       const next = await stageMenuReorder({ branch, sectionId: change.sectionId,
-        desiredOrder: change.desired, baseOrder, expectedDraftId: draft?.id || null });
+        desiredOrder: change.desired, baseOrder, baseDisplayOrder:currentDisplay, expectedGuestOrderMode:section.guest_order_mode, expectedDraftId: draft?.id || null });
       commit({ ...previousState, drafts: [...previousState.drafts.filter(row => row.section_id !== change.sectionId), next] });
       return next;
     } finally { release(token); }
