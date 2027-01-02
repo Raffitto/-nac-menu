@@ -24,9 +24,10 @@ function MenuPublishStatusBar({
   lastPublishedLabel,
   liveVersion = null,
   pendingChangeCount = 0,
+  privateDraftCount = 0,
 }) {
-  const publishDisabled = publishing || readOnly || (state === "live" && pendingChangeCount < 1);
-  const quietPublish = state === "live" && pendingChangeCount < 1;
+  const publishDisabled = publishing || readOnly || (state === "live" && pendingChangeCount < 1 && privateDraftCount < 1);
+  const quietPublish = state === "live" && pendingChangeCount < 1 && privateDraftCount < 1;
 
   return (
     <div
@@ -63,11 +64,12 @@ function MenuPublishStatusBar({
               {" "}
               · {pendingChangeCount > 0
                 ? `${pendingChangeCount} tracked difference${pendingChangeCount === 1 ? "" : "s"}.`
-                : "tracked differences."}
+                : "No tracked differences."}
+              {privateDraftCount > 0 ? ` · ${privateDraftCount} private order draft${privateDraftCount === 1 ? "" : "s"}` : ""}
             </span>
           </span>
           {!readOnly ? (
-            <MenuManagerTooltip label="Review current records against the verified version. Selective publishing is not yet available.">
+            <MenuManagerTooltip label="Review tracked current records and isolated private order drafts.">
               <button
                 type="button"
                 className="mm-btn mm-btn-primary mm-publish-bar-action"

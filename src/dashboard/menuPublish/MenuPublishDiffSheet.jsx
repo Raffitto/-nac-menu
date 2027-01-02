@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { summarizeDiffForPublish } from "../../lib/menuPublishDiff";
+import PrivateMenuOrderDraftPanel from "./PrivateMenuOrderDraftPanel";
 
 export default function MenuPublishDiffSheet({
   open, diff, liveVersion = null, publishing = false, readOnly = false,
   loading = false, error = "", onClose,
+  privateDrafts = [], privateAvailable = false, privateLoading = false, privateError = "", privateBusy = false, currentSnapshot = null, onPrivateAction,
 }) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState([]);
@@ -18,16 +20,18 @@ export default function MenuPublishDiffSheet({
   const selected = picked.filter(id => rows.some(row => row.id === id));
   return (
     <div className="mm-sheet-backdrop" onClick={onClose} data-testid="publish-diff-sheet">
-      <div className="mm-sheet mm-publish-diff-sheet" role="dialog" aria-modal="true" aria-label="Review menu differences" onClick={e=>e.stopPropagation()}>
+      <div className="mm-sheet mm-publish-diff-sheet" role="dialog" aria-modal="true" aria-label="Review private orders and tracked menu differences" onClick={e=>e.stopPropagation()}>
         <div className="mm-sheet-header">
           <div><h3>{loading ? "Loading change review…" : error ? "Change review unavailable" : `${rows.length} tracked item differences`}</h3>
             <p className="mm-publish-diff-meta">{liveVersion != null ? `Compared to last verified version ${liveVersion}` : "No verified publication baseline"}</p>
           </div>
           <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose} aria-label="Close"><X size={14}/></button>
         </div>
+        <PrivateMenuOrderDraftPanel drafts={privateDrafts} available={privateAvailable} loading={privateLoading} error={privateError} busy={privateBusy} snapshot={currentSnapshot} readOnly={readOnly} onAction={onPrivateAction} />
+        <h3>Historical tracked differences</h3>
         <div className="mm-publish-diff-risk" role="status">
           <AlertTriangle size={16} aria-hidden="true"/>
-          The current publisher verifies the entire branch, not individual changes. These differences are not guaranteed to be unpublished or hidden from guests. Selection is for review only; publish and discard are disabled until isolated publishing is supported. No records will be changed here.
+          These historical differences are not guaranteed to be unpublished or hidden from guests. Selection below is for review only; publish and discard are disabled for these historical rows. Use only the separate private order draft section for isolated publishing or discard.
         </div>
         {loading ? <p role="status">Loading current branch and verified version…</p> : error ? <p role="alert">{error}</p> : <>
           {summary.bullets.length > 0 && <ul className="mm-publish-diff-bullets">{summary.bullets.map(bullet => <li key={bullet}>{bullet}</li>)}</ul>}
@@ -47,7 +51,7 @@ export default function MenuPublishDiffSheet({
         </>}
         <div className="mm-sheet-actions">
           <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose}>Keep editing</button>
-          <button type="button" className="mm-btn mm-btn-primary" data-testid="confirm-publish-changes" disabled title="Selective publication requires verified server-side isolation">{publishing ? "Publishing…" : "Publish selection unavailable"}</button>
+          <button type="button" className="mm-btn mm-btn-primary" data-testid="confirm-publish-changes" disabled title="Selective publication requires verified server-side isolation">{publishing ? "Publishing…" : "Publish historical selection unavailable"}</button>
         </div>
       </div>
     </div>

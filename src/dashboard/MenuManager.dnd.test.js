@@ -26,7 +26,8 @@ describe("MenuManager Apple-style drag and drop", () => {
     expect(componentSource).toContain("ItemFrame");
     expect(componentSource).toContain("handleBoardDragEnd");
     expect(componentSource).toContain("persistItemBoardChange");
-    expect(componentSource).toContain("moveMenuItemToSection");
+    expect(componentSource).toContain("stagePrivateReorder");
+    expect(componentSource).not.toContain("moveMenuItemToSection(");
     expect(dndSource).toContain("@dnd-kit/core");
     expect(dndSource).toContain("@dnd-kit/sortable");
     expect(dndSource).toContain("TouchSensor");
@@ -121,8 +122,11 @@ describe("MenuManager Apple-style drag and drop", () => {
     expect(canMoveItemToSection(moved.sections, "olives", "plates").ok).toBe(true);
   });
 
-  test("legacy order mutations are reviewed without unsafe whole-branch publication", () => {
-    expect(componentSource).toContain("noteDraftChanged");
+  test("order mutations route only to private section staging and never whole-branch publication", () => {
+    expect(componentSource).toContain("stagePrivateReorder(snapshot, result.sections)");
+    expect(componentSource).toContain("stagePrivateReorder(beforeSections, afterSections)");
+    expect(componentSource).not.toContain("reorderItems(");
+    expect(componentSource).not.toContain("reorderSections(");
     expect(componentSource).toContain("handleManualPublish");
     expect(componentSource).not.toContain("publishCurrentMenu(");
     expect(componentSource).not.toContain("publishAndVerifyMenuBranch(");

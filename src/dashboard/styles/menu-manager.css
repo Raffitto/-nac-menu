@@ -3798,3 +3798,21 @@
   .mm-cat-list { flex-wrap: wrap; overflow-x: visible; }
   .mm-cat-item { flex: 1 1 132px; min-width: 0; }
 }
+
+/* Private order drafts and historical snapshot review must remain visually distinct. */
+.mm-private-order-drafts {
+  padding: 12px;
+  margin: 10px 0 16px;
+  border: 1px solid rgba(105, 188, 160, .45);
+  border-radius: 12px;
+  background: rgba(40, 104, 81, .08);
+  min-width: 0;
+}
+.mm-private-order-drafts h3 { margin: 0 0 6px; }
+.mm-private-order-drafts p { font-size: .82rem; line-height: 1.45; margin: 6px 0; }
+.mm-private-order-choice { display: flex; align-items: flex-start; gap: 10px; }
+.mm-private-order-choice input { margin-top: 4px; }
+.mm-private-order-choice small { display: block; }
+.mm-private-order-list { max-height: 220px; }
+.mm-private-order-drafts .mm-sheet-actions { flex-wrap: wrap; }
+.mm-publish-diff-sheet { max-height: min(92dvh, 860px); overflow-y: auto; }

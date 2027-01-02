@@ -31,8 +31,8 @@ describe("Menu Manager publish intelligence", () => {
     expect(manager).toContain("mm-badge-publish");
     expect(manager).toContain("MenuPublishPreviewPanel");
     expect(manager).toContain("MenuVersionHistorySheet");
-    expect(manager).toContain('label: "Preview Live Menu"');
-    expect(manager).toContain('label: "Preview Draft Menu"');
+    expect(manager).toContain('label: "Preview Last Verified Snapshot"');
+    expect(manager).toContain('label: "Preview Current Menu Records"');
     expect(manager).toContain('label: "View Menu Versions"');
   });
 
