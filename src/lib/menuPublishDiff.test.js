@@ -34,6 +34,43 @@ describe("menuPublishDiff", () => {
     expect(itemPublishBadge("a", diff)).toBeNull();
   });
 
+  test("verified baseline with 219 SAR display strings and 55 nonnumeric calories has no phantom changes", () => {
+    const rows = Array.from({ length: 220 }, (_, i) => ({
+      id: `fixture-${i}`, name_en: `Item ${i}`, section_id: "sec-mains",
+      category_id: "cat-1", active: true, sort_order: i,
+      price: i === 219 ? "59" : `${35 + (i % 25)} SAR`,
+      calories: i < 55 ? "-" : String(100 + i),
+    }));
+    const diff = diffMenuSnapshots(snap(rows, sections, categories),
+      snap(JSON.parse(JSON.stringify(rows)), sections, categories));
+    expect(diff.hasChanges).toBe(false);
+    expect(diff.reviewChanges).toHaveLength(0);
+    expect(diff.counts.price).toBe(0);
+  });
+
+  test("equivalent SAR price representations compare equal, invalid and missing values remain distinct", () => {
+    const row = { id: "p", name_en: "Fixture", price: "59 SAR", calories: "-",
+      section_id: "sec-mains", category_id: "cat-1", active: true, sort_order: 0 };
+    const diff = (before, after) => diffMenuSnapshots(snap([{ ...row, ...before }], sections, categories),
+      snap([{ ...row, ...after }], sections, categories));
+    expect(diff({}, { price: 59 }).hasChanges).toBe(false);
+    expect(diff({}, { price: "SAR 59.00" }).hasChanges).toBe(false);
+    expect(diff({ price: "quoted", calories: "varies" }, { price: "quoted", calories: "varies" }).hasChanges).toBe(false);
+    expect(diff({ calories: "100" }, { calories: 100 }).hasChanges).toBe(false);
+    expect(diff({ price: null }, { price: 0 }).counts.price).toBe(1);
+    expect(diff({ price: null }, { price: "" }).counts.price).toBe(1);
+    expect(diff({ price: null }, { price: "quoted" }).counts.price).toBe(1);
+    expect(diff({}, { price: "59 USD" }).counts.price).toBe(1);
+    expect(diff({}, { price: "SAR 59 SAR" }).counts.price).toBe(1);
+    expect(diff({ price: "quoted" }, { price: "market" }).counts.price).toBe(1);
+    expect(diff({ calories: "-" }, { calories: "120" }).reviewChanges[0].fieldChanges)
+      .toContainEqual({ field: "calories", from: "-", to: 120 });
+    const changed = diff({}, { price: "62 SAR", active: false });
+    expect(changed.counts.price).toBe(1);
+    expect(changed.reviewChanges[0].summaryLines).toContain("Price: 59 SAR → 62 SAR");
+    expect(changed.reviewChanges[0].fieldChanges).toContainEqual({ field: "active", from: true, to: false });
+  });
+
   test("price change and move are human-readable", () => {
     const live = snap(
       [

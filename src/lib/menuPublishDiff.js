@@ -34,6 +34,28 @@ function normBool(value) {
   return Boolean(value);
 }
 
+// The canonical menu stores formatted display text (e.g. "59 SAR", "-").
+// Preserve unsupported values instead of converting them to NaN, which is
+// unequal to itself and previously made a verified snapshot appear changed.
+function comparableMetric(value, isPrice = false) {
+  if (value == null) return null;
+  const raw = String(value);
+  const match = raw.trim().match(isPrice
+    ? /^(?:SAR\s*)?([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s*SAR)?$/i
+    : /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
+  // Do not accept a doubled currency prefix/suffix as an equivalent price.
+  if (match && (!isPrice || (raw.match(/SAR/gi) || []).length <= 1)) {
+    const numeric = Number(match[1]);
+    if (Number.isFinite(numeric)) return numeric;
+  }
+  return raw;
+}
+
+function displayPrice(value) {
+  if (value == null || value === "") return "—";
+  return typeof value === "number" ? `${value} SAR` : String(value);
+}
+
 function comparableItem(item) {
   if (!item) return null;
   return {
@@ -42,8 +64,8 @@ function comparableItem(item) {
     name_ar: normStr(item.name_ar),
     desc_en: normStr(item.desc_en),
     desc_ar: normStr(item.desc_ar),
-    price: item.price == null || item.price === "" ? null : Number(item.price),
-    calories: item.calories == null || item.calories === "" ? null : Number(item.calories),
+    price: comparableMetric(item.price, true),
+    calories: comparableMetric(item.calories),
     image: normStr(item.image),
     sold_out: normBool(item.sold_out),
     active: item.active !== false,
@@ -85,8 +107,10 @@ function fieldChanges(before, after, fields) {
     const left = before?.[field];
     const right = after?.[field];
     const same =
-      field === "price" || field === "calories" || field === "sort_order"
-        ? Number(left) === Number(right) || (left == null && right == null)
+      field === "price" || field === "calories"
+        ? left === right
+        : field === "sort_order"
+          ? Number(left) === Number(right) || (left == null && right == null)
         : field === "sold_out" ||
             field === "active" ||
             field === "featured" ||
@@ -156,7 +180,7 @@ function humanizeEntry(entry, ctx) {
   } else {
     (entry.fieldChanges || []).forEach((change) => {
       if (change.field === "price") {
-        lines.push(`Price: ${change.from ?? "—"} SAR → ${change.to ?? "—"} SAR`);
+        lines.push(`Price: ${displayPrice(change.from)} → ${displayPrice(change.to)}`);
       } else if (change.field === "calories") {
         lines.push(`Calories: ${change.from ?? "—"} → ${change.to ?? "—"}`);
       } else if (change.field === "section_id") {
