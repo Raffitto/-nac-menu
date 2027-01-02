@@ -86,7 +86,7 @@ begin
  if previous.id is distinct from p_expected_draft_id then
   raise exception 'Item draft changed; refresh before replacing' using errcode='40001'; end if;
  -- An existing stale draft cannot be silently rebased by a different edit.
- if previous.id is not null and (previous.base_values is distinct from nac_menu_reorder_private.item_snapshot(b,g,previous.changes,case when previous.scope='placement' then previous.item_id else null end)) then
+ if previous.id is not null and (previous.group_key is distinct from g or previous.base_values is distinct from nac_menu_reorder_private.item_snapshot(b,g,previous.changes,case when previous.scope='placement' then previous.item_id else null end)) then
   raise exception 'Existing item draft is stale; discard and restage explicitly' using errcode='40001'; end if;
  if previous.id is not null then delete from nac_menu_reorder_private.item_edit_drafts where id=previous.id; end if;
  insert into nac_menu_reorder_private.item_edit_drafts(branch_id,item_id,group_key,scope,scope_key,placement_ids,changes,base_values,actor_id)

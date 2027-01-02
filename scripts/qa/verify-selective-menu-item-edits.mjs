@@ -84,6 +84,6 @@ await assert.rejects(()=>stageDefault(b,{price:'44'},{[b]:{price:'45'}}),/overla
 await discard([linked.id]);
 const staleIdentity=await stageDefault(b,{price:'48'},{[b]:{price:'45'}});
 await db.exec('reset role');await db.query('update public.menu_items set placement_group_id=null where id=$1',[b]);await identity();
-const beforeIdentity=await rows();await assert.rejects(()=>publish([staleIdentity.id],'stale-placement'),/selected fields changed/);assert.deepEqual(await rows(),beforeIdentity);await discard([staleIdentity.id]);pass('explicit linked blocks overlap, changed placement-group identity rejects single-item publish');
+const beforeIdentity=await rows();await assert.rejects(()=>stageDefault(b,{price:'49'},{[b]:{price:'45'}},staleIdentity.id),/stale/);await assert.rejects(()=>publish([staleIdentity.id],'stale-placement'),/selected fields changed/);assert.deepEqual(await rows(),beforeIdentity);await discard([staleIdentity.id]);pass('explicit linked blocks overlap, changed placement-group identity rejects single-item publish');
 await assert.rejects(()=>stage(a,{price:'65'},{[a]:{price:'59'}},null,'khobar','unknown'),/scope required/);pass('unknown and implicit cross-placement scopes rejected');
 await db.close();console.log(passes+' independent item edit checks passed.');
