@@ -33,6 +33,10 @@ export function commercialCacheKey(branchId, days, endDate, accountScope) {
   return ["commercial", branchId, days, ...(endDate ? [endDate] : []), "account", accountScope];
 }
 
+export function coverageCacheKey(branchId, asOfDate, accountScope) {
+  return ["coverage", branchId, asOfDate || "", "account", accountScope];
+}
+
 export function weeklyCacheKey(branchId, weekEnding, accountScope) {
   return ["weekly", branchId, weekEnding, "account", accountScope];
 }

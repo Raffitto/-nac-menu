@@ -18,7 +18,7 @@ export async function prefetchManagementSnapshots({branchId="khobar",profile,inc
     if(!identity||!accountScope)return;
     // The service owns and verifies this account's commercial cache key.
     fetchLiveCommercialSnapshot({branchId:branch,days:30,endDate:commercialBusinessDate(),accountIdentity:identity,accountScope}).catch(()=>{});
-    fetchOperationalCoverage({branchId:branch}).catch(()=>{});
+    fetchOperationalCoverage({branchId:branch,accountIdentity:identity,accountScope}).catch(()=>{});
     if(!includeWeekly||!assertReportAccess({profile,branchId:branch}).ok)return;
     const weekEnding=latestCompletedWeekEnding();
     cachedDashboardQuery(

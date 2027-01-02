@@ -8,6 +8,7 @@
 import { supabase } from "../../lib/supabase";
 import { UNAVAILABLE_LABEL, toFiniteNumber } from "./liveCommercialDataService";
 import { cachedDashboardQuery } from "./dashboardQueryCache";
+import { assertDashboardSession,coverageCacheKey,dashboardSessionIdentity,readDashboardSession,DashboardAccountScopeError } from "./dashboardAccountScope";
 
 export const COVERAGE_STATES = Object.freeze({
   FRESH: "fresh",
@@ -448,13 +449,24 @@ async function fetchOperationalCoverageUncached({
 }
 
 export async function fetchOperationalCoverage(options = {}) {
-  const branchId = options.branchId || "khobar";
-  if (options.supabaseClient && options.supabaseClient !== supabase) {
-    return fetchOperationalCoverageUncached(options);
+  const branchId=options.branchId||"khobar";
+  const client=options.supabaseClient===undefined?supabase:options.supabaseClient;
+  if(!client||client!==supabase)return fetchOperationalCoverageUncached({...options,supabaseClient:client});
+  const identity=dashboardSessionIdentity(await readDashboardSession(client));
+  if(!identity||(options.accountIdentity&&options.accountIdentity!==identity)){
+    throw new DashboardAccountScopeError("Coverage account changed or is unavailable; sign in and retry.");
   }
-  return cachedDashboardQuery(
-    ["coverage", branchId, options.asOfDate || ""],
-    () => fetchOperationalCoverageUncached(options),
-    { bypass: Boolean(options.bypassCache) },
+  const accountScope=options.accountIdentity===identity&&options.accountScope
+    ? options.accountScope:JSON.stringify([identity,"direct"]);
+  const result=await cachedDashboardQuery(
+    coverageCacheKey(branchId,options.asOfDate,accountScope),
+    async()=>{
+      const result=await fetchOperationalCoverageUncached(options);
+      await assertDashboardSession(client,identity);
+      return result;
+    },
+    {bypass:Boolean(options.bypassCache),shouldCache:value=>!value?.errors?.length},
   );
+  await assertDashboardSession(client,identity);
+  return result;
 }

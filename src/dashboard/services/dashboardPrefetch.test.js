@@ -24,6 +24,7 @@ test("prefetch uses the same account and explicit business date as the 30-day Ov
   const scope=dashboardAccountScope(profile,mockSession);
   await prefetchManagementSnapshots({branchId:"khobar",profile,includeWeekly:true});
   expect(fetchLiveCommercialSnapshot).toHaveBeenCalledWith({branchId:"khobar",days:30,endDate:commercialBusinessDate(),accountIdentity:"account",accountScope:scope});
+  expect(fetchOperationalCoverage).toHaveBeenCalledWith({branchId:"khobar",accountIdentity:"account",accountScope:scope});
   await waitFor(()=>expect(peekDashboardQueryCache(weeklyCacheKey("khobar","2026-12-26",scope))?.ok).toBe(true));
   expect(fetchWeeklyReportingSnapshot).toHaveBeenCalledTimes(1);
 });
