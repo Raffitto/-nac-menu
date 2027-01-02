@@ -7,7 +7,6 @@ import React, {
   lazy,
   Suspense,
 } from "react";
-import { beginGuardedAction, endGuardedAction } from "../lib/nacActionGuard";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
@@ -65,13 +64,12 @@ import {
   uploadMenuImage,
   deleteMenuImage,
   duplicateMenuItem,
-  publishAndVerifyMenuBranch,
   getMenuPublishStatus,
   MENU_PUBLISH_STAGES,
 } from "../lib/menuApi";
 import { usesLiveAvailability } from "./menuAvailability";
 import { useMobileIntelligenceLayout } from "./hooks/useMobileIntelligenceLayout";
-import { deleteMenuItemDraft, listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
+import { listMenuItemDrafts, overlayMenuDraft, readMenuItemDraft, saveMenuItemDraft } from "../lib/menuItemDrafts";
 import { isStagingCatalogueMode } from "../lib/stagingCatalogueGuard";
 import { setItemAllergens, updateMenuItem } from "../lib/menuApi";
 import { itemPublishBadge } from "../lib/menuPublishDiff";
@@ -486,8 +484,8 @@ export default function MenuManager() {
   const [publishStage, setPublishStage] = useState(null);
   const [publishStatus, setPublishStatus] = useState(null);
   const [publishError, setPublishError] = useState("");
-  const [retryPublish, setRetryPublish] = useState(null);
-  const [publishInFlight, setPublishInFlight] = useState(false);
+  const retryPublish = null;
+  const publishInFlight = false;
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [editorBaseline, setEditorBaseline] = useState(null);
 
@@ -644,79 +642,6 @@ export default function MenuManager() {
     }
   }, [menuBranch]);
 
-  const publishCurrentMenu = useCallback(async (
-    changeSummary,
-    expected = null,
-    key = null,
-    options = {},
-  ) => {
-    const { silentToast = false } = options;
-    if (!beginGuardedAction({ id: "menu-publish", scope: "global", label: "Publishing menu…" })) return null;
-    try {
-    const idempotencyKey =
-      key ||
-      `${menuBranch}:${changeSummary?.action || "publish"}:${
-        window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
-      }`;
-    setPublishError("");
-    setRetryPublish(null);
-    setPublishInFlight(true);
-    if (isStagingCatalogueMode()) {
-      const pending = await listMenuItemDrafts(menuBranch);
-      if (pending.error) throw pending.error;
-      for (const draft of pending.data) {
-        const { placements, ...livePayload } = draft.payload || {};
-        const applied = await updateMenuItem(draft.item_id, livePayload);
-        if (applied.error) throw applied.error;
-        if (placements) {
-          await updateMenuItemPlacements({
-            itemId: draft.item_id,
-            contentPayload: livePayload,
-            primarySectionId: placements.primarySectionId,
-            extraPlacements: placements.extraPlacements || [],
-            removePlacementItemIds: placements.removePlacementItemIds || [],
-            syncLinked: Boolean(placements.syncLinked),
-            placementGroupId: placements.placementGroupId || null,
-            allergenIds: draft.allergen_ids,
-            addonIds: [],
-          });
-        }
-        if (Array.isArray(draft.allergen_ids)) {
-          const allergens = await setItemAllergens(draft.item_id, draft.allergen_ids);
-          if (allergens.error) throw allergens.error;
-        }
-        const cleared = await deleteMenuItemDraft(draft.item_id);
-        if (cleared.error) throw cleared.error;
-      }
-    }
-    const result = await publishAndVerifyMenuBranch({
-      branchId: menuBranch,
-      changeSummary,
-      expected,
-      idempotencyKey,
-      onStage: setPublishStage,
-    });
-    await loadPublishStatus();
-    setPublishInFlight(false);
-    if (result.error) {
-      console.error("[MenuManager] publish failed:", result.error);
-      setPublishError(result.error.message);
-      setRetryPublish({ changeSummary, expected, idempotencyKey });
-      throw result.error;
-    }
-    const publishedAt = Date.now();
-    if (!silentToast) {
-      setToast({
-        message: `✓ Guest menu updated successfully. ${formatRelativeTimestamp(publishedAt, publishedAt)}`,
-        type: "success",
-      });
-    }
-    return result.data;
-    } finally {
-      endGuardedAction("menu-publish");
-    }
-  }, [menuBranch, loadPublishStatus]);
-
   const publishIntel = useMenuPublishIntelligence({
     branchId: menuBranch,
     enabled: !loading,
@@ -754,50 +679,9 @@ export default function MenuManager() {
     setPublishDiffOpen(true);
   }, [readOnlyMenu, publishInFlight, refreshPublishIntel]);
 
-  const confirmPublishFromDiff = useCallback(async () => {
-    if (readOnlyMenu || publishInFlight) return;
-    try {
-      const summary = {
-        action: "manual_publish",
-        entity_type: "menu",
-        entity_id: menuBranch,
-        changed_fields: {
-          change_count: publishDiff?.counts?.total || 0,
-          categories: publishDiff?.counts || {},
-        },
-      };
-      const data = await publishCurrentMenu(summary);
-      setPublishDiffOpen(false);
-      await refreshPublishIntel();
-      if (data?.version != null) {
-        showToast(`Version ${data.version} published`, "success");
-      }
-    } catch {
-      /* friendly error shown in status bar */
-    }
-  }, [readOnlyMenu, publishInFlight, publishCurrentMenu, menuBranch, publishDiff, refreshPublishIntel, showToast]);
-
-  const handleRetryPublish = useCallback(async () => {
-    if (readOnlyMenu || publishInFlight) return;
-    const pending = retryPublish || {
-      changeSummary: {
-        action: "retry_publish",
-        entity_type: "menu",
-        entity_id: menuBranch,
-      },
-      expected: null,
-      idempotencyKey: null,
-    };
-    try {
-      await publishCurrentMenu(
-        pending.changeSummary,
-        pending.expected,
-        pending.idempotencyKey,
-      );
-    } catch {
-      /* friendly error shown in status bar */
-    }
-  }, [readOnlyMenu, publishInFlight, retryPublish, publishCurrentMenu, menuBranch]);
+  // The existing RPC publishes the whole current branch, not selected edits.
+  // Keep retries in review and do not send an unsafe whole-branch publication.
+  const handleRetryPublish = handleManualPublish;
 
   // ── Data Loading ──
 
@@ -4335,7 +4219,8 @@ export default function MenuManager() {
         publishing={publishInFlight}
         readOnly={readOnlyMenu}
         onClose={() => setPublishDiffOpen(false)}
-        onConfirmPublish={confirmPublishFromDiff}
+        loading={publishIntel.loading}
+        error={publishIntel.error}
       />
 
       <MenuVersionHistorySheet

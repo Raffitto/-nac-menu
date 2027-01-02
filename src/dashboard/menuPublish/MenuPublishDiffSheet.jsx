@@ -1,101 +1,53 @@
-import React, { useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, X } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, X } from "lucide-react";
 import { summarizeDiffForPublish } from "../../lib/menuPublishDiff";
 
 export default function MenuPublishDiffSheet({
-  open,
-  diff,
-  liveVersion = null,
-  publishing = false,
-  readOnly = false,
-  onClose,
-  onConfirmPublish,
+  open, diff, liveVersion = null, publishing = false, readOnly = false,
+  loading = false, error = "", onClose,
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState([]);
+  const rows = diff?.reviewChanges || diff?.changes || [];
   const summary = useMemo(() => summarizeDiffForPublish(diff), [diff]);
-
+  const visible = rows.filter((row) =>
+    [row.title, row.category, ...(row.summaryLines || []), ...(row.fieldChanges || []).map(c => c.field)]
+      .join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  useEffect(() => { setPicked([]); setQuery(""); }, [open, diff]);
   if (!open) return null;
-
-  const risky = summary.risk?.largeBatch || summary.risk?.manyPrices || summary.risk?.manyHidden;
-
+  const selected = picked.filter(id => rows.some(row => row.id === id));
   return (
     <div className="mm-sheet-backdrop" onClick={onClose} data-testid="publish-diff-sheet">
-      <div
-        className="mm-sheet mm-publish-diff-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Publish changes summary"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="mm-sheet mm-publish-diff-sheet" role="dialog" aria-modal="true" aria-label="Review menu differences" onClick={e=>e.stopPropagation()}>
         <div className="mm-sheet-header">
-          <div>
-            <h3>{summary.headline}</h3>
-            {liveVersion != null ? (
-              <p className="mm-publish-diff-meta">Compared to live version {liveVersion}</p>
-            ) : (
-              <p className="mm-publish-diff-meta">First verified publication for this branch</p>
-            )}
+          <div><h3>{loading ? "Loading change review…" : error ? "Change review unavailable" : `${rows.length} tracked item differences`}</h3>
+            <p className="mm-publish-diff-meta">{liveVersion != null ? `Compared to last verified version ${liveVersion}` : "No verified publication baseline"}</p>
           </div>
-          <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose} aria-label="Close">
-            <X size={14} />
-          </button>
+          <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose} aria-label="Close"><X size={14}/></button>
         </div>
-
-        {summary.bullets.length ? (
-          <ul className="mm-publish-diff-bullets">
-            {summary.bullets.map((bullet) => (
-              <li key={bullet}>{bullet}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mm-publish-diff-empty">Nothing guest-facing differs from the last published version.</p>
-        )}
-
-        {risky ? (
-          <div className="mm-publish-diff-risk" role="status">
-            <AlertTriangle size={14} aria-hidden="true" />
-            Large or sensitive batch — review details before publishing.
-          </div>
-        ) : null}
-
-        <button
-          type="button"
-          className="mm-publish-diff-expand"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-        >
-          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          {expanded ? "Hide details" : "Show details"}
-        </button>
-
-        {expanded ? (
+        <div className="mm-publish-diff-risk" role="status">
+          <AlertTriangle size={16} aria-hidden="true"/>
+          The current publisher verifies the entire branch, not individual changes. These differences are not guaranteed to be unpublished or hidden from guests. Selection is for review only; publish and discard are disabled until isolated publishing is supported. No records will be changed here.
+        </div>
+        {loading ? <p role="status">Loading current branch and verified version…</p> : error ? <p role="alert">{error}</p> : <>
+          {summary.bullets.length > 0 && <ul className="mm-publish-diff-bullets">{summary.bullets.map(bullet => <li key={bullet}>{bullet}</li>)}</ul>}
+          <label>Find an item or change <input type="search" aria-label="Find an item or change" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Brownie, reorder, price…" style={{width:"100%",margin:"6px 0"}} /></label>
+          <p role="status">{visible.length} of {rows.length} tracked differences · {selected.length} selected for review</p>
+          <button type="button" className="mm-btn mm-btn-secondary" onClick={()=>setPicked([])} disabled={!selected.length}>Clear review selection</button>
           <ul className="mm-publish-diff-details">
-            {(diff?.changes || []).map((change) => (
-              <li key={change.id}>
-                <strong>{change.title}</strong>
-                <ul>
-                  {(change.summaryLines || []).map((line) => (
-                    <li key={`${change.id}-${line}`}>{line}</li>
-                  ))}
-                </ul>
-              </li>
-            ))}
+          {visible.map(change => <li key={change.id} style={{padding:"8px 0"}}>
+            <label style={{display:"flex",gap:8,alignItems:"flex-start"}}>
+              <input type="checkbox" checked={selected.includes(change.id)} onChange={e=>setPicked(prev=>e.target.checked?[...prev,change.id]:prev.filter(id=>id!==change.id))}/>
+              <span><strong>{change.title}</strong> · {change.category || change.kind}</span>
+            </label>
+            <ul>{(change.summaryLines || []).map((line,index)=><li key={index}>{line}</li>)}</ul>
+          </li>)}
           </ul>
-        ) : null}
-
+          {!visible.length && <p className="mm-publish-diff-empty">No matching tracked differences.</p>}
+        </>}
         <div className="mm-sheet-actions">
-          <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose}>
-            Keep editing
-          </button>
-          <button
-            type="button"
-            className="mm-btn mm-btn-primary"
-            data-testid="confirm-publish-changes"
-            disabled={readOnly || publishing || !diff?.hasChanges}
-            onClick={onConfirmPublish}
-          >
-            {publishing ? "Publishing…" : "Publish changes"}
-          </button>
+          <button type="button" className="mm-btn mm-btn-secondary" onClick={onClose}>Keep editing</button>
+          <button type="button" className="mm-btn mm-btn-primary" data-testid="confirm-publish-changes" disabled title="Selective publication requires verified server-side isolation">{publishing ? "Publishing…" : "Publish selection unavailable"}</button>
         </div>
       </div>
     </div>

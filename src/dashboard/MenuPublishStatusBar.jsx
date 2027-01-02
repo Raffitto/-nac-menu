@@ -50,7 +50,7 @@ function MenuPublishStatusBar({
                 · {lastPublishedLabel}
               </span>
             ) : null}
-            <span className="mm-publish-bar-meta"> · No unpublished guest-facing changes.</span>
+            <span className="mm-publish-bar-meta"> · No tracked differences.</span>
           </span>
         </>
       )}
@@ -63,8 +63,8 @@ function MenuPublishStatusBar({
             <span className="mm-publish-bar-meta">
               {" "}
               · {pendingChangeCount > 0
-                ? `${pendingChangeCount} unpublished guest-facing change${pendingChangeCount === 1 ? "" : "s"}.`
-                : "Unpublished guest-facing changes."}
+                ? `${pendingChangeCount} tracked difference${pendingChangeCount === 1 ? "" : "s"}.`
+                : "tracked differences."}
             </span>
           </span>
           {!readOnly ? (
@@ -74,10 +74,10 @@ function MenuPublishStatusBar({
                 className="mm-btn mm-btn-primary mm-publish-bar-action"
                 onClick={onPublish}
                 disabled={publishDisabled}
-                aria-label="Publish menu changes to guest menu"
+                aria-label="Review tracked menu changes"
                 data-testid="publish-menu-button"
               >
-                Publish changes
+                Review changes
               </button>
             </MenuManagerTooltip>
           ) : null}
@@ -129,7 +129,7 @@ function MenuPublishStatusBar({
               disabled={publishing}
               data-testid="retry-publish-button"
             >
-              Retry
+              Review changes
             </button>
           ) : null}
         </>
@@ -176,7 +176,7 @@ function MenuPublishStatusBar({
             data-testid="publish-menu-button"
             aria-label="Publish disabled — no unpublished changes"
           >
-            Publish
+            Review
           </button>
         ) : null}
         {liveMenuUrl ? (
